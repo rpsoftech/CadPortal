@@ -33,6 +33,12 @@ Make these for each portal server. Use the server's name in the monitor name (st
 | Staging heartbeat | Push | Heartbeat interval **300** s, retries 1. Copy its **Push URL**. |
 | Staging backup | Push | Heartbeat interval **93600** s (26 hours; for several backups a day use a little over the longest gap), retries 0. Copy its Push URL. |
 
+| Staging resources | Push | Heartbeat interval **600** s (the watchdog runs every 5 minutes), retries 0. Copy its Push URL into `WATCHDOG_PUSH_URL` in the portal's `.env` (no restart needed: the watchdog reads `.env` on every run). |
+
+The **resources** monitor is fed by the server's watchdog (`scripts/watchdog.sh`): it is down while the watchdog reports
+a problem (CPU, memory, disk, containers, web address; the message names it) and its graph shows the CPU % (Kuma labels
+it "ms": read it as percent). If the server or the watchdog stops, no push arrives and Kuma alerts.
+
 The **site check** tells you the address is reachable from outside (DNS, Caddy, the certificate, the web container).
 The two **push** monitors tell you the API and the backup service are alive: the portal calls them, so the server needs
 no open port for this.
