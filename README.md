@@ -454,7 +454,7 @@ that lasts is reported once and again after 6 hours, and a message tells you whe
 |---|---|
 | Backup service | after every good backup (info; `ALERT_BACKUP_OK=false` keeps only failures), and when a backup fails (critical; the first failure, then at most once in 6 hours) |
 | API | the database stops answering for two minutes (critical) and is back (info); 5 server errors (HTTP 5xx) within 5 minutes (warning, with the route and request id, then quiet for 30 minutes) |
-| Watchdog on the server | disk at 85% (warning) or 95% (critical), memory at 90% / 96%, a portal container stopped, unhealthy or restarting (critical), the web address not answering (critical) |
+| Watchdog on the server | CPU busy 85% (warning) or 95% (critical) for 15 minutes, memory at 90% for 15 minutes (warning) or 96% (critical, at once), disk at 85% / 95%, a portal container stopped, unhealthy or restarting (critical), the web address not answering (critical). CPU and memory messages name the busiest containers |
 
 **Set up Telegram (about 5 minutes).**
 1. In Telegram, talk to **@BotFather**: `/newbot`, choose a name; it gives you a token.
@@ -483,7 +483,10 @@ sudo cp deploy/systemd/cadportal-watchdog.{service,timer} /etc/systemd/system/  
 sudo systemctl daemon-reload && sudo systemctl enable --now cadportal-watchdog.timer
 ```
 
-Thresholds are `WATCHDOG_DISK_WARN/CRIT` and `WATCHDOG_MEM_WARN/CRIT` in `.env`. The watchdog reads only the names it
+Thresholds are `WATCHDOG_CPU_WARN/CRIT`, `WATCHDOG_MEM_WARN/CRIT` and `WATCHDOG_DISK_WARN/CRIT` in `.env`;
+`WATCHDOG_SUSTAIN_RUNS` (default 3) is how many runs in a row CPU and memory warnings must last, so a short spike
+never alerts. With `WATCHDOG_PUSH_URL` (an Uptime Kuma push monitor) every run also reports there, so Kuma shows the
+CPU history and alerts if the watchdog itself stops. The watchdog reads only the names it
 needs from `.env`; if `COMPOSE_PROJECT_NAME` is set there it looks at that project's containers.
 
 **What alerts cannot do:** if the whole server loses power or its network, nothing on it can send a message. Keep
