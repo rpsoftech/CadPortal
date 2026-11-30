@@ -67,6 +67,9 @@ jobs:
           images: ghcr.io/${{ github.repository }}-${{ matrix.name }}
           # v1.2.3 gives 1.2.3 and 1.2; a pre-release (v1.2.3-rc1) gets only its own tag. There is no
           # "latest": production pins an exact version, and :staging belongs to staging.yml.
+          # metadata-action adds "latest" to semver tags unless told not to (flavor latest=auto).
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
