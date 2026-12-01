@@ -20,7 +20,7 @@ RUN go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
 # The backup service needs pg_dump, which the distroless API image deliberately lacks, so it is a separate
 # image (build it with --target backup). The postgres image brings pg_dump and pg_restore at the same major
 # version as the database; it runs as the unprivileged postgres user.
-FROM postgres:18-alpine AS backup
+FROM postgres:19-alpine AS backup
 COPY --from=build /out/backup /app/backup
 # Room for a dump while it is checked and uploaded; mount a volume here so it is not kept in memory.
 RUN mkdir /scratch && chown postgres:postgres /scratch
