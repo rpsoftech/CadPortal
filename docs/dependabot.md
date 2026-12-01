@@ -35,7 +35,11 @@ shows only the checks that apply to it. Skipped jobs are normal. What to look at
   next `:staging` publish.
 - **Docker images.** The images are built from these files in `docker-stack`, so a green run covers the build.
   The base image that matters most is Postgres: read the release notes before accepting a major version, and
-  never let a major database upgrade ride along with a routine merge.
+  never let a major database upgrade ride along with a routine merge. Dependabot is told to ignore Postgres
+  major versions (`.github/dependabot.yml`) because one needs a planned upgrade: back up, dump and restore (or
+  `pg_upgrade`) the data volume, and move the database (`docker-compose*.yml`) and the backup image
+  (`backend/Dockerfile`, whose `pg_dump`/`pg_restore` must match the database) together. A green CI run does not
+  prove it: CI always starts from an empty database.
 - **Accessibility tooling.** `@axe-core/playwright` brings a newer `axe-core`, and a newer rule set can flag
   problems that were always in the app. When the `a11y` scans fail after such an update, fix the app, not the
   tool. Do not pin the old version or ignore the update. Example: `axe-core` 4.14 reported
