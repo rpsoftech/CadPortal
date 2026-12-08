@@ -40,6 +40,9 @@ shows only the checks that apply to it. Skipped jobs are normal. What to look at
   `pg_upgrade`) the data volume, and move the database (`docker-compose*.yml`) and the backup image
   (`backend/Dockerfile`, whose `pg_dump`/`pg_restore` must match the database) together. A green CI run does not
   prove it: CI always starts from an empty database.
+  Node major versions are ignored too: Node is only the build stage of the web image, odd majors never become
+  LTS, and Angular supports only certain Node majors. Move to the next LTS (for example 26) by hand, after
+  checking that Angular supports it, and update `CLAUDE.md` with the supported versions.
 - **Accessibility tooling.** `@axe-core/playwright` brings a newer `axe-core`, and a newer rule set can flag
   problems that were always in the app. When the `a11y` scans fail after such an update, fix the app, not the
   tool. Do not pin the old version or ignore the update. Example: `axe-core` 4.14 reported

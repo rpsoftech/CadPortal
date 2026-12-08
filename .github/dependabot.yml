@@ -33,6 +33,11 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    # Node is only the build stage of the web image. Its odd majors (25, 27) never become LTS, and Angular
+    # supports only certain Node majors: move to the next LTS by hand (docs/dependabot.md).
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker-compose
     directory: /
     schedule:
