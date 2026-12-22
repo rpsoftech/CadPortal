@@ -19,7 +19,7 @@ for the domain model, formulas and stages; this page covers how to work here.
 
 ## Checking a change locally (no Docker needed)
 
-- **Go:** from `backend/`, set `GOTOOLCHAIN=go1.27.4` (go.mod needs it) and `TEST_DATABASE_URL` to a local Postgres,
+- **Go:** from `backend/`, set `GOTOOLCHAIN=go1.27.5` (go.mod needs it) and `TEST_DATABASE_URL` to a local Postgres,
   then `gofmt -l . && go vet ./... && go test -count=1 -p 1 ./...`. `govulncheck` needs `vuln.go.dev`, so CI is
   where it runs.
 - **sqlc:** build sqlc 1.31.1 with `go install`, run `sqlc generate` in `backend/`; a clean tree must show no diff.

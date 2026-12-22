@@ -43,6 +43,8 @@ shows only the checks that apply to it. Skipped jobs are normal. What to look at
   Node major versions are ignored too: Node is only the build stage of the web image, odd majors never become
   LTS, and Angular supports only certain Node majors. Move to the next LTS (for example 26) by hand, after
   checking that Angular supports it, and update `CLAUDE.md` with the supported versions.
+  TypeScript majors are ignored for the same reason: each Angular release supports a fixed TypeScript range
+  (TypeScript 7 fails `ng build` with Angular 22). Take a new TypeScript major with the Angular update that supports it.
 - **Accessibility tooling.** `@axe-core/playwright` brings a newer `axe-core`, and a newer rule set can flag
   problems that were always in the app. When the `a11y` scans fail after such an update, fix the app, not the
   tool. Do not pin the old version or ignore the update. Example: `axe-core` 4.14 reported
@@ -51,10 +53,10 @@ shows only the checks that apply to it. Skipped jobs are normal. What to look at
 
 ## What Dependabot does not watch
 
-- **The Go version.** `backend/go.mod` pins it (`go 1.27.4`), and CI builds with exactly that. When
+- **The Go version.** `backend/go.mod` pins it (`go 1.27.5`), and CI builds with exactly that. When
   `govulncheck` (the `vulncheck` job, also run weekly) reports a standard-library advisory, the fix is a new Go
   patch release: raise the `go` line to the version it names under "Fixed in" and merge that first, because it turns
-  every open pull request red until then. Example: GO-2026-6859 (`net/http`) was fixed in 1.27.4.
+  every open pull request red until then. Examples: GO-2026-6859 (`net/http`) was fixed in 1.27.4; GO-2026-7037 to 7052 (`net/http`, HTTP/2, `mime/multipart`, `encoding/json`) in 1.27.5.
 - **Test images in scripts.** `scripts/backup_service_test.sh` runs against RustFS. It is pinned by digest because
   its `latest` changed behaviour (it refused `CreateBucket` with the region `auto`) and failed the backup test with
   no change in this repository. Move the digest on purpose: pull the newer image, run the test, then update it.
