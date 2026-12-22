@@ -16,6 +16,11 @@ updates:
     groups:
       angular:
         patterns: ["@angular/*", "@angular-devkit/*"]
+    # Angular supports only certain TypeScript versions: move to a new TypeScript major together with the
+    # Angular release that supports it (docs/dependabot.md).
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
