@@ -20,10 +20,11 @@ var importNumberRE = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
 // ImportRow is one line of an import file.
 //
-// A design starts on a row that has a category. Its Code is normally left empty and is assigned
-// automatically (LR0001, LR0002, ...). A code may be given to bring over designs that already
-// have numbers, for example an earlier export, but it must be the category's prefix followed by
-// digits. A row with no category and no code adds a variation to the design above it, and so
+// A design starts on a row that has a category. Its Code may be left empty and is then assigned
+// automatically (LR0001, LR0002, ...). A code may also be given: either the category's prefix
+// followed by digits (an earlier export; it pushes the automatic counter past it), or any code in
+// the manual format, e.g. Lakshmiji-1-1 (see NormalizeManualCode). Capitals do not count when
+// codes are compared. A row with no category and no code adds a variation to the design above it, and so
 // does a row repeating that design's code. Each row with a base input adds one variation.
 type ImportRow struct {
 	Line       int    `json:"line"`
@@ -52,7 +53,7 @@ type ImportResult struct {
 
 type importDesign struct {
 	code     string // empty until assigned for an automatic design
-	number   int32  // the numeric part of an explicit code
+	number   int32  // the numeric part of an explicit prefix + digits code; 0 for any other code
 	name     string
 	category db.Category
 	tagIDs   []int64
@@ -106,7 +107,7 @@ func (s *Service) ImportDesigns(ctx context.Context, rows []ImportRow, dryRun bo
 	}
 
 	var all []*importDesign              // file order
-	byCode := map[string]*importDesign{} // explicit codes
+	byCode := map[string]*importDesign{} // explicit codes, by lower(code)
 	var cur *importDesign                // the design a continuation row belongs to
 	for i, r := range rows {
 		line := r.Line
@@ -120,8 +121,8 @@ func (s *Service) ImportDesigns(ctx context.Context, rows []ImportRow, dryRun bo
 
 		var d *importDesign
 		switch {
-		case code != "" && byCode[code] != nil:
-			d = byCode[code] // another variation of a design given earlier
+		case code != "" && byCode[strings.ToLower(code)] != nil:
+			d = byCode[strings.ToLower(code)] // another variation of a design given earlier
 		case code == "" && catName == "" && name == "" && !hasTags:
 			if cur == nil {
 				bad(line, "the first row needs a category")
@@ -134,20 +135,22 @@ func (s *Service) ImportDesigns(ctx context.Context, rows []ImportRow, dryRun bo
 			switch {
 			case !known:
 				bad(line, "unknown category %q", catName)
-			case !cat.CodePrefix.Valid || cat.CodePrefix.String == "":
-				bad(line, "category %q has no code prefix; set one in Master data first", cat.Name)
+			case code == "" && (!cat.CodePrefix.Valid || cat.CodePrefix.String == ""):
+				bad(line, "category %q has no code prefix; set one in Master data first, or give the design a code", cat.Name)
 			default:
 				d.category = cat
 			}
 			if code != "" {
 				d.code = code
-				byCode[code] = d
-				if d.category.ID != 0 {
-					n, ok := codeNumber(d.category.CodePrefix.String, code)
-					if !ok {
-						bad(line, "code %q must be %s followed by digits, or left empty to be assigned", code, d.category.CodePrefix.String)
-					}
+				byCode[strings.ToLower(code)] = d
+				n, ok := int32(0), false
+				if d.category.ID != 0 && d.category.CodePrefix.Valid && d.category.CodePrefix.String != "" {
+					n, ok = codeNumber(d.category.CodePrefix.String, code)
+				}
+				if ok {
 					d.number = n
+				} else if _, err := NormalizeManualCode(code); err != nil {
+					bad(line, "%s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
 				}
 			}
 			d.tagIDs = resolveImportTags(r.Tags, tagByName, tagByQualified, func(msg string) { bad(line, "%s", msg) })
@@ -185,7 +188,9 @@ func (s *Service) ImportDesigns(ctx context.Context, rows []ImportRow, dryRun bo
 		return res, mapErr(err)
 	}
 	for _, c := range taken {
-		bad(byCode[c].line, "design %s already exists (codes of deleted designs stay reserved)", c)
+		if d := byCode[strings.ToLower(c)]; d != nil {
+			bad(d.line, "design %s already exists (capitals do not count, and codes of deleted designs stay reserved)", c)
+		}
 	}
 
 	if len(errs) > 0 {
@@ -208,8 +213,10 @@ func (s *Service) ImportDesigns(ctx context.Context, rows []ImportRow, dryRun bo
 			if d.code == "" {
 				continue
 			}
-			if err := q.RaiseCategoryNumber(ctx, db.RaiseCategoryNumberParams{ID: d.category.ID, NextSeq: d.number}); err != nil {
-				return err
+			if d.number > 0 {
+				if err := q.RaiseCategoryNumber(ctx, db.RaiseCategoryNumberParams{ID: d.category.ID, NextSeq: d.number}); err != nil {
+					return err
+				}
 			}
 			if err := s.createImported(ctx, q, d); err != nil {
 				return err

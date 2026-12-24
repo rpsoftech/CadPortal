@@ -427,10 +427,8 @@ func (h *H) createDesign(c *gin.Context) {
 		badRequest(c, "invalid JSON body")
 		return
 	}
-	if strings.TrimSpace(in.Code) != "" {
-		badRequest(c, "design codes are assigned automatically; leave code out")
-		return
-	}
+	// code is optional: empty gets the category's next automatic code, a typed one (Lakshmiji-1-1)
+	// is checked against the one format and, ignoring capitals, against every existing code.
 	out, err := h.S.CreateDesign(c, in.input())
 	if err == nil {
 		auditNote(c, "design", idStr(out.ID), out.Code)

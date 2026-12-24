@@ -178,9 +178,9 @@ func TestImportDesignsReportsEveryProblemAndWritesNothing(t *testing.T) {
 		{Line: 11, Category: "Rings", RefWeightG: "1"},
 		{Line: 12, Category: "Rings", RefWeightG: "1", RefMetal: "24KZ"},
 		{Line: 13, Code: "LR0200", Category: "Rings"},
-		{Line: 14, Code: "LR0201", Category: "Rings"},
+		{Line: 14, Code: "lr0201", Category: "Rings"}, // capitals do not count
 		{Line: 15, Code: "LR0901", Name: "x", Category: "Rings"},
-		{Line: 16, Code: "LE0001", Category: "Rings"},
+		{Line: 16, Code: "LE 0001", Category: "Rings"},
 		{Line: 17, Category: "Bangles"},
 	}
 	res, err := s.ImportDesigns(ctx, rows, false)
@@ -195,10 +195,10 @@ func TestImportDesignsReportsEveryProblemAndWritesNothing(t *testing.T) {
 		byLine[e.Line] += e.Message + "|"
 	}
 	for line, frag := range map[int]string{
-		3: "must be LR followed by digits", 4: "unknown category", 5: `unknown tag "nope"`, 6: "several groups",
+		3: "may only use letters and digits", 4: "unknown category", 5: `unknown tag "nope"`, 6: "several groups",
 		7: "not a number", 8: "more than 3 decimal", 9: "greater than 0", 10: "not both",
 		11: "both required", 12: "unknown ref_metal", 13: "already exists", 14: "already exists",
-		15: "differs from line 2", 16: "must be LR followed by digits", 17: "no code prefix",
+		15: "differs from line 2", 16: "no spaces", 17: "no code prefix",
 	} {
 		if !strings.Contains(byLine[line], frag) {
 			t.Errorf("line %d: want %q, got %q", line, frag, byLine[line])

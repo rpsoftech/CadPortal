@@ -16,7 +16,10 @@ import (
 )
 
 type DesignInput struct {
-	Code       string // leave empty: the code is assigned from the category. Ignored on update
+	// Code is empty for the automatic code from the category (prefix + number), or a code typed
+	// by hand (Lakshmiji-1-1) that passes NormalizeManualCode. A code never changes after the
+	// design is created: QR labels and orders point at it. Ignored on update.
+	Code       string
 	Name       string
 	CategoryID int64
 	TagIDs     []int64
@@ -28,11 +31,27 @@ func (s *Service) CreateDesign(ctx context.Context, in DesignInput) (db.MasterDe
 	}
 	var d db.MasterDesign
 	err := s.inTx(ctx, func(q *db.Queries) error {
-		var err error
-		code := in.Code
-		if code == "" { // the normal case: the number is assigned
+		code, err := NormalizeManualCode(in.Code)
+		if err != nil {
+			return err
+		}
+		if code == "" { // no code given: the number is assigned
 			if code, err = allocateCode(ctx, q, in.CategoryID); err != nil {
 				return err
+			}
+		} else {
+			if _, err := q.GetCategory(ctx, in.CategoryID); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return invalid("unknown category")
+				}
+				return err
+			}
+			taken, err := q.DesignCodeTaken(ctx, code)
+			if err != nil {
+				return err
+			}
+			if taken {
+				return conflictf("design code %s already exists (capitals do not count, and codes of deleted designs stay reserved)", code)
 			}
 		}
 		if d, err = q.CreateDesign(ctx, db.CreateDesignParams{Code: code, Name: in.Name, CategoryID: in.CategoryID}); err != nil {

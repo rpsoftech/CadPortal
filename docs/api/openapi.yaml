@@ -687,7 +687,7 @@ paths:
     post:
       tags: [Designs]
       summary: Create a design (designer, admin)
-      description: The code is assigned automatically (category prefix + 4-digit number). Sending `code` is a 400.
+      description: Leave `code` out to get the category's next automatic code (prefix + 4-digit number), or send a typed code such as `Lakshmiji-1-1` (letters and digits joined by single `-` or `_`, 2 to 40 characters, no spaces, not ending in `-V1`). Typed codes are kept as typed; a code that differs from an existing one only in capitals is a 409. A typed code needs no category prefix. The code never changes after creation.
       requestBody:
         required: true
         content:
@@ -2156,7 +2156,7 @@ components:
       type: object
       required: [name, category_id]
       properties:
-        code: {type: string, description: Must be left out on create}
+        code: {type: string, description: "Optional on create: a typed code such as Lakshmiji-1-1, or left out for the automatic code. Ignored on update", example: Lakshmiji-1-1}
         name: {type: string}
         category_id: {type: integer, format: int64}
         tag_ids: {type: array, items: {type: integer, format: int64}}

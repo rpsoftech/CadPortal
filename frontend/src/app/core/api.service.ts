@@ -221,7 +221,7 @@ export class ApiService {
     );
   }
   /** The design code is assigned by the server from the category prefix. */
-  createDesign(body: { name: string; category_id: number; tag_ids: number[] }) {
+  createDesign(body: { name: string; category_id: number; tag_ids: number[]; code?: string }) {
     return this.http.post<{ id: number; code: string }>(`${BASE}/designs`, body);
   }
   /** A rejected import is a normal outcome (HTTP 422 with every problem), not an error. */

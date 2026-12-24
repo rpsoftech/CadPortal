@@ -129,7 +129,7 @@ Expected totals: 37 pcs, 0.3470 ct (0.069 g), and 18KR gross 3.119 g.
 - STAR stone price: 0.55 per piece (550 per 1000 pieces) for 1.00 to 1.50 mm; ready to import as
   `docs/imports/cz-stone-weights-star-priced.csv`.
 - Storage: Cloudflare R2 in production (bucket `cad-vault`, keys `cad/<design>/<variation>/<id>.<kind>.gz`); local disk (`STORAGE=local`) for development only.
-- Design codes are automatic and sequential: category prefix (1 to 6 letters, set by an admin) plus a 4-digit number, e.g. `LR0001`, `LR0002`, counted per category. Nobody types a code: the API refuses one on create, and an import may only bring a code that is the category's prefix plus digits. A category without a prefix cannot take designs.
+- Design codes are automatic and sequential by default: category prefix (1 to 6 letters, set by an admin) plus a 4-digit number, e.g. `LR0001`, `LR0002`, counted per category. Since the GGJS exhibition work (Dec 2026, owner's decision) a code may also be typed by hand, uploaded in the import or sent through the API, e.g. `Lakshmiji-1-1` (design-variant-size): one format (`NormalizeManualCode`: letters and digits joined by single `-` or `_`, 2 to 40 characters, not ending in `-V1`), kept as typed, unique ignoring capitals (migration 000021, `lower(code)` index), and never changed after creation. A category without a prefix can take only designs with a typed code.
 - CAD file types: `.stl` and one native file per variation, a `.3dm` or a `.jcd` (JewelCAD). A `.jcd` is kept in the
   native slot (`kind` `3dm`, `file_3dm_*` columns) under its own file name and is zipped with its own extension; the
   API kinds stay `3dm` and `stl`. No migration.

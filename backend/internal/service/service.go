@@ -25,6 +25,10 @@ var (
 	ErrInvalid  = errors.New("invalid input")
 )
 
+func conflictf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrConflict, fmt.Sprintf(format, a...))
+}
+
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }

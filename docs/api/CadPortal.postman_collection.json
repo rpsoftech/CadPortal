@@ -1248,7 +1248,7 @@
               ],
               "query": []
             },
-            "description": "The code is assigned automatically (category prefix + 4-digit number). Sending `code` is a 400.\n\nResponses: 201: Created; 400: Invalid input",
+            "description": "Leave `code` out to get the category's next automatic code (prefix + 4-digit number), or send a typed code such as `Lakshmiji-1-1` (letters and digits joined by single `-` or `_`, 2 to 40 characters, no spaces, not ending in `-V1`). Typed codes are kept as typed; a code that differs from an existing one only in capitals is a 409. A typed code needs no category prefix. The code never changes after creation.\n\nResponses: 201: Created; 400: Invalid input",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Solitaire band\",\n  \"category_id\": 1,\n  \"tag_ids\": [\n    1,\n    4\n  ]\n}",

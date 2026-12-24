@@ -262,8 +262,8 @@ SET file_stl_sha256 = NULL, file_stl_key = NULL, file_stl_name = NULL, file_stl_
 WHERE id = $1;
 
 -- name: ListExistingDesignCodes :many
--- Codes already taken, deleted designs included (their codes stay reserved).
-SELECT code FROM master_designs WHERE code = ANY($1::text[]);
+-- Codes already taken, deleted designs included (their codes stay reserved). Capitals do not count.
+SELECT code FROM master_designs WHERE lower(code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c);
 
 -- name: ListDesignExportRows :many
 -- One row per variation, plus one row for a design that has none, in the same shape the

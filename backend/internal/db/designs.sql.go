@@ -898,10 +898,10 @@ func (q *Queries) ListDesigns(ctx context.Context, arg ListDesignsParams) ([]Lis
 }
 
 const listExistingDesignCodes = `-- name: ListExistingDesignCodes :many
-SELECT code FROM master_designs WHERE code = ANY($1::text[])
+SELECT code FROM master_designs WHERE lower(code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c)
 `
 
-// Codes already taken, deleted designs included (their codes stay reserved).
+// Codes already taken, deleted designs included (their codes stay reserved). Capitals do not count.
 func (q *Queries) ListExistingDesignCodes(ctx context.Context, dollar_1 []string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listExistingDesignCodes, dollar_1)
 	if err != nil {
