@@ -98,6 +98,32 @@ type CostingSheet struct {
 	OrderID          pgtype.Int8        `json:"order_id"`
 }
 
+type Customer struct {
+	ID                int64              `json:"id"`
+	Name              string             `json:"name"`
+	Mobile            string             `json:"mobile"`
+	City              string             `json:"city"`
+	ShopName          string             `json:"shop_name"`
+	CustomerType      string             `json:"customer_type"`
+	GstNumber         string             `json:"gst_number"`
+	WhatsappConsent   bool               `json:"whatsapp_consent"`
+	ConsentAt         pgtype.Timestamptz `json:"consent_at"`
+	FirstExhibitionID pgtype.Int8        `json:"first_exhibition_id"`
+	Source            string             `json:"source"`
+	CreatedBy         pgtype.Int8        `json:"created_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CustomerRemark struct {
+	ID           int64              `json:"id"`
+	CustomerID   int64              `json:"customer_id"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	Body         string             `json:"body"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type DesignMedium struct {
 	ID          int64              `json:"id"`
 	DesignID    int64              `json:"design_id"`
@@ -119,6 +145,60 @@ type DesignMedium struct {
 type DesignTag struct {
 	DesignID int64 `json:"design_id"`
 	TagID    int64 `json:"tag_id"`
+}
+
+type Exhibition struct {
+	ID               int64              `json:"id"`
+	Name             string             `json:"name"`
+	Place            string             `json:"place"`
+	StartsOn         pgtype.Date        `json:"starts_on"`
+	EndsOn           pgtype.Date        `json:"ends_on"`
+	AnnouncementLink string             `json:"announcement_link"`
+	VisitorToken     string             `json:"visitor_token"`
+	FormOpen         bool               `json:"form_open"`
+	CreatedBy        pgtype.Int8        `json:"created_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ExhibitionOrder struct {
+	ID             int64              `json:"id"`
+	Seq            int32              `json:"seq"`
+	Number         string             `json:"number"`
+	ExhibitionID   int64              `json:"exhibition_id"`
+	CustomerID     int64              `json:"customer_id"`
+	Status         string             `json:"status"`
+	Notes          string             `json:"notes"`
+	WhatsappSentAt pgtype.Timestamptz `json:"whatsapp_sent_at"`
+	CreatedBy      pgtype.Int8        `json:"created_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ExhibitionOrderLine struct {
+	ID         int64       `json:"id"`
+	OrderID    int64       `json:"order_id"`
+	Position   int32       `json:"position"`
+	DesignID   pgtype.Int8 `json:"design_id"`
+	DesignCode string      `json:"design_code"`
+	DesignName string      `json:"design_name"`
+	Pieces     int32       `json:"pieces"`
+	Purity     string      `json:"purity"`
+}
+
+type ExhibitionOrderNumbering struct {
+	ID      bool  `json:"id"`
+	NextSeq int32 `json:"next_seq"`
+}
+
+type ExhibitionVisit struct {
+	ID           int64              `json:"id"`
+	ExhibitionID int64              `json:"exhibition_id"`
+	CustomerID   int64              `json:"customer_id"`
+	Interest     string             `json:"interest"`
+	Source       string             `json:"source"`
+	FirstSeenAt  pgtype.Timestamptz `json:"first_seen_at"`
+	LastSeenAt   pgtype.Timestamptz `json:"last_seen_at"`
 }
 
 type MaintenanceClaim struct {
@@ -302,4 +382,17 @@ type WeightRecalcJob struct {
 	EnqueuedAt pgtype.Timestamptz `json:"enqueued_at"`
 	StartedAt  pgtype.Timestamptz `json:"started_at"`
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+type WhatsappMessage struct {
+	ID                int64              `json:"id"`
+	CustomerID        pgtype.Int8        `json:"customer_id"`
+	ExhibitionOrderID pgtype.Int8        `json:"exhibition_order_id"`
+	Kind              string             `json:"kind"`
+	ToNumber          string             `json:"to_number"`
+	Body              string             `json:"body"`
+	Status            string             `json:"status"`
+	Error             string             `json:"error"`
+	SentBy            pgtype.Int8        `json:"sent_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }

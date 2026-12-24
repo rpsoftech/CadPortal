@@ -9,11 +9,11 @@ import (
 
 func TestNormalizeManualCode(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                "",
+		"":                 "",
 		"  Lakshmiji-1-1 ": "Lakshmiji-1-1",
-		"GANESH_2_3":      "GANESH_2_3",
-		"LR0001":          "LR0001",
-		"Ab":              "Ab",
+		"GANESH_2_3":       "GANESH_2_3",
+		"LR0001":           "LR0001",
+		"Ab":               "Ab",
 	} {
 		got, err := NormalizeManualCode(in)
 		if err != nil || got != want {

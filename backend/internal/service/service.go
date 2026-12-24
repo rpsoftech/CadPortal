@@ -100,6 +100,11 @@ type Service struct {
 	CADZipMaxFiles int
 	CADZipMaxBytes int64
 
+	// ExhibitionTZ is the time zone an exhibition day is counted in (nil = Asia/Kolkata).
+	ExhibitionTZ *time.Location
+	// WhatsApp sends exhibition order messages; nil turns sending off (the buttons say why).
+	WhatsApp WhatsAppSender
+
 	mailWG sync.WaitGroup
 }
 
