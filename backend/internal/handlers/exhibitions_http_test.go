@@ -14,7 +14,10 @@ import (
 
 type waRecorder struct{ to []string }
 
-func (w *waRecorder) SendText(_ context.Context, to, _ string) error { w.to = append(w.to, to); return nil }
+func (w *waRecorder) SendText(_ context.Context, to, _ string) error {
+	w.to = append(w.to, to)
+	return nil
+}
 func (w *waRecorder) SendDocument(_ context.Context, to, _ string, data []byte, _ string) error {
 	if !bytes.HasPrefix(data, []byte("%PDF")) {
 		return fmt.Errorf("not a PDF")
