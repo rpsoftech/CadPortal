@@ -1,0 +1,296 @@
+import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable, map } from 'rxjs';
+
+const BASE = '/api/v1';
+
+/** An exhibition (GGJS and later ones), each with its own visitor form. */
+export interface Exhibition {
+  id: number;
+  name: string;
+  place: string;
+  starts_on: string;
+  ends_on: string;
+  announcement_link: string;
+  visitor_token: string;
+  /** /visit/<token>: the page the stall QR code opens. */
+  visitor_path: string;
+  /** The same with the portal's public address, when the server knows it. */
+  visitor_url: string;
+  form_open: boolean;
+  visitors: number;
+  orders: number;
+}
+
+export interface ExhibitionInput {
+  name: string;
+  place: string;
+  starts_on: string;
+  ends_on: string;
+  announcement_link: string;
+  form_open?: boolean;
+}
+
+export type CustomerType = '' | 'retail' | 'wholesale';
+
+export interface Customer {
+  id: number;
+  name: string;
+  /** Digits with the country code, e.g. 919876543210. */
+  mobile: string;
+  city: string;
+  shop_name: string;
+  customer_type: CustomerType;
+  gst_number: string;
+  whatsapp_consent: boolean;
+  source: 'staff' | 'visitor_form' | 'import';
+  created_at: string;
+  /** Only when adding: the mobile number was already in the list (the record was not changed). */
+  existing?: boolean;
+}
+
+export interface CustomerInput {
+  name: string;
+  mobile: string;
+  city: string;
+  shop_name: string;
+  customer_type: CustomerType;
+  gst_number?: string;
+  whatsapp_consent: boolean;
+}
+
+export interface Visitor {
+  visit_id: number;
+  interest: '' | 'interested' | 'not_interested';
+  visit_source: 'staff' | 'visitor_form';
+  first_seen_at: string;
+  last_seen_at: string;
+  id: number;
+  name: string;
+  mobile: string;
+  city: string;
+  shop_name: string;
+  customer_type: CustomerType;
+  whatsapp_consent: boolean;
+  orders: number;
+}
+
+export interface ExOrderLineInput {
+  design_code: string;
+  pieces: number;
+  purity: string;
+}
+
+export interface ExOrderLine extends ExOrderLineInput {
+  position: number;
+  design_id: number | null;
+  design_name: string;
+}
+
+export interface WhatsAppMessage {
+  id: number;
+  kind: 'order' | 'greeting';
+  to_number: string;
+  status: 'sent' | 'failed';
+  error: string;
+  created_at: string;
+  sent_by_name: string;
+}
+
+export interface ExOrder {
+  id: number;
+  number: string;
+  status: 'asked' | 'dropped';
+  notes: string;
+  exhibition_id: number;
+  exhibition_name: string;
+  customer: Customer;
+  lines: ExOrderLine[];
+  pieces: number;
+  whatsapp_sent_at: string | null;
+  created_at: string;
+  created_by_name: string;
+  messages: WhatsAppMessage[];
+}
+
+export interface ExOrderRow {
+  id: number;
+  number: string;
+  status: 'asked' | 'dropped';
+  notes: string;
+  customer_id: number;
+  customer_name: string;
+  customer_mobile: string;
+  customer_city: string;
+  customer_consent: boolean;
+  whatsapp_sent_at: string | null;
+  created_at: string;
+  created_by_name: string;
+  pieces: number;
+  line_count: number;
+}
+
+export interface CustomerDetail extends Customer {
+  visits: {
+    id: number;
+    exhibition_id: number;
+    exhibition_name: string;
+    interest: string;
+    first_seen_at: string;
+  }[];
+  remarks: {
+    id: number;
+    body: string;
+    created_at: string;
+    created_by_name: string;
+    exhibition_name: string;
+  }[];
+  orders: {
+    id: number;
+    number: string;
+    status: string;
+    exhibition_name: string;
+    created_at: string;
+  }[];
+  messages: WhatsAppMessage[];
+}
+
+export interface PublicExhibition {
+  name: string;
+  place: string;
+  starts_on: string;
+  ends_on: string;
+  open: boolean;
+}
+
+export interface CustomerPage {
+  items: Customer[];
+  total: number;
+}
+
+/** Formats 919876543210 as +91 98765 43210 (other countries: + and the digits). */
+export function formatMobile(m: string): string {
+  if (/^91[6-9]\d{9}$/.test(m)) return `+91 ${m.slice(2, 7)} ${m.slice(7)}`;
+  return m ? `+${m}` : '';
+}
+
+/** The wa.me chat link for a number, for staff who want to open the chat themselves. */
+export function chatLink(m: string): string {
+  return `https://wa.me/${m}`;
+}
+
+@Injectable({ providedIn: 'root' })
+export class ExhibitionsApi {
+  private readonly http = inject(HttpClient);
+
+  list(): Observable<Exhibition[]> {
+    return this.http.get<Exhibition[]>(`${BASE}/exhibitions`);
+  }
+  get(id: number): Observable<Exhibition> {
+    return this.http.get<Exhibition>(`${BASE}/exhibitions/${id}`);
+  }
+  create(body: ExhibitionInput): Observable<Exhibition> {
+    return this.http.post<Exhibition>(`${BASE}/exhibitions`, body);
+  }
+  update(id: number, body: ExhibitionInput): Observable<Exhibition> {
+    return this.http.put<Exhibition>(`${BASE}/exhibitions/${id}`, body);
+  }
+  newVisitorToken(id: number): Observable<Exhibition> {
+    return this.http.post<Exhibition>(`${BASE}/exhibitions/${id}/visitor-token`, {});
+  }
+  visitorPoster(id: number): Observable<Blob> {
+    return this.http.get(`${BASE}/exhibitions/${id}/visitor-poster.pdf`, { responseType: 'blob' });
+  }
+  visitors(id: number): Observable<Visitor[]> {
+    return this.http.get<Visitor[]>(`${BASE}/exhibitions/${id}/visitors`);
+  }
+  setInterest(id: number, customerId: number, interest: Visitor['interest']): Observable<unknown> {
+    return this.http.put(`${BASE}/exhibitions/${id}/visitors/${customerId}/interest`, { interest });
+  }
+  orders(id: number, day = '', customerId = 0): Observable<ExOrderRow[]> {
+    let params = new HttpParams();
+    if (day) params = params.set('day', day);
+    if (customerId) params = params.set('customer_id', customerId);
+    return this.http.get<ExOrderRow[]>(`${BASE}/exhibitions/${id}/orders`, { params });
+  }
+  dayPdf(id: number, day: string): Observable<Blob> {
+    const params = day ? new HttpParams().set('day', day) : undefined;
+    return this.http.get(`${BASE}/exhibitions/${id}/orders.pdf`, { params, responseType: 'blob' });
+  }
+  createOrder(
+    exhibitionId: number,
+    body: { customer_id: number; notes: string; lines: ExOrderLineInput[] },
+  ): Observable<ExOrder> {
+    return this.http.post<ExOrder>(`${BASE}/exhibitions/${exhibitionId}/orders`, body);
+  }
+  order(id: number): Observable<ExOrder> {
+    return this.http.get<ExOrder>(`${BASE}/exhibition-orders/${id}`);
+  }
+  updateOrder(
+    id: number,
+    body: { notes: string; status?: string; lines?: ExOrderLineInput[] },
+  ): Observable<ExOrder> {
+    return this.http.put<ExOrder>(`${BASE}/exhibition-orders/${id}`, body);
+  }
+  slip(id: number): Observable<Blob> {
+    return this.http.get(`${BASE}/exhibition-orders/${id}/slip.pdf`, { responseType: 'blob' });
+  }
+  sendWhatsApp(id: number, again = false): Observable<ExOrder> {
+    return this.http.post<ExOrder>(`${BASE}/exhibition-orders/${id}/whatsapp`, { again });
+  }
+  whatsappStatus(): Observable<{ enabled: boolean }> {
+    return this.http.get<{ enabled: boolean }>(`${BASE}/whatsapp/status`);
+  }
+  customers(q: string, limit = 50, offset = 0, exhibitionId = 0): Observable<CustomerPage> {
+    let params = new HttpParams().set('limit', limit).set('offset', offset);
+    if (q) params = params.set('q', q);
+    if (exhibitionId) params = params.set('exhibition_id', exhibitionId);
+    return this.http
+      .get<Customer[]>(`${BASE}/customers`, { params, observe: 'response' })
+      .pipe(
+        map((r: HttpResponse<Customer[]>) => ({
+          items: r.body ?? [],
+          total: Number(r.headers.get('X-Total-Count') ?? 0),
+        })),
+      );
+  }
+  addCustomer(body: CustomerInput & { exhibition_id?: number }): Observable<Customer> {
+    return this.http.post<Customer>(`${BASE}/customers`, body);
+  }
+  customer(id: number): Observable<CustomerDetail> {
+    return this.http.get<CustomerDetail>(`${BASE}/customers/${id}`);
+  }
+  updateCustomer(id: number, body: CustomerInput): Observable<Customer> {
+    return this.http.put<Customer>(`${BASE}/customers/${id}`, body);
+  }
+  addRemark(id: number, body: string, exhibitionId = 0): Observable<unknown> {
+    return this.http.post(`${BASE}/customers/${id}/remarks`, { body, exhibition_id: exhibitionId });
+  }
+  /** Design codes that start with or contain the typed text, for the order line suggestions. */
+  suggestDesigns(q: string): Observable<{ code: string; name: string; cover_url: string }[]> {
+    const params = new HttpParams().set('q', q).set('limit', 8);
+    return this.http.get<{ code: string; name: string; cover_url: string }[]>(`${BASE}/designs`, {
+      params,
+    });
+  }
+
+  // The public visitor form (no sign-in).
+  publicVisit(token: string): Observable<PublicExhibition> {
+    return this.http.get<PublicExhibition>(`${BASE}/public/visit/${encodeURIComponent(token)}`);
+  }
+  submitVisit(
+    token: string,
+    body: CustomerInput & { website: string },
+  ): Observable<{ announcement_link: string }> {
+    return this.http.post<{ announcement_link: string }>(
+      `${BASE}/public/visit/${encodeURIComponent(token)}`,
+      body,
+    );
+  }
+}
+
+/** Today's date at the exhibition (India), as the server counts a day: 2026-12-26. */
+export function exhibitionToday(now = new Date()): string {
+  const ist = new Date(now.getTime() + (5 * 60 + 30) * 60_000);
+  return ist.toISOString().slice(0, 10);
+}

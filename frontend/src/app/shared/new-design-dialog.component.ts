@@ -62,8 +62,12 @@ export interface NewDesignData {
           <mat-label>Category</mat-label>
           <mat-select formControlName="categoryId">
             @for (c of data.categories; track c.id) {
-              <mat-option [value]="c.id" [disabled]="!data.design && !c.code_prefix && !typedCode()">
-                {{ c.name }}{{ data.design || c.code_prefix ? '' : ' (no code prefix yet: type a code)' }}
+              <mat-option
+                [value]="c.id"
+                [disabled]="!data.design && !c.code_prefix && !typedCode()"
+              >
+                {{ c.name
+                }}{{ data.design || c.code_prefix ? '' : ' (no code prefix yet: type a code)' }}
               </mat-option>
             }
           </mat-select>
@@ -72,17 +76,30 @@ export interface NewDesignData {
         @if (!data.design) {
           <mat-form-field appearance="outline">
             <mat-label>Design code (optional)</mat-label>
-            <input matInput formControlName="code" class="mono" autocomplete="off" placeholder="Lakshmiji-1-1" />
-            <mat-hint>Leave empty for the next automatic code. Letters and digits joined by - or _, no spaces.</mat-hint>
-            <mat-error>Letters and digits joined by single - or _, no spaces, not ending in -V1</mat-error>
+            <input
+              matInput
+              formControlName="code"
+              class="mono"
+              autocomplete="off"
+              placeholder="Lakshmiji-1-1"
+            />
+            <mat-hint
+              >Leave empty for the next automatic code. Letters and digits joined by - or _, no
+              spaces.</mat-hint
+            >
+            <mat-error
+              >Letters and digits joined by single - or _, no spaces, not ending in -V1</mat-error
+            >
           </mat-form-field>
           <p class="code-note" aria-live="polite">
             @if (typedCode(); as typed) {
-              Design code: <strong class="mono">{{ typed }}</strong> (as typed; it cannot be changed later)
+              Design code: <strong class="mono">{{ typed }}</strong> (as typed; it cannot be changed
+              later)
             } @else if (nextCode(); as next) {
               Design code: <strong class="mono">{{ next }}</strong> (assigned automatically)
             } @else {
-              Choose a category: the design code is assigned automatically from its prefix, or type one above.
+              Choose a category: the design code is assigned automatically from its prefix, or type
+              one above.
             }
           </p>
         }

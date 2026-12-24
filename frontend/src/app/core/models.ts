@@ -3,7 +3,7 @@
 
 export type Dec = string;
 
-export type UserRole = 'admin' | 'designer' | 'production';
+export type UserRole = 'admin' | 'designer' | 'production' | 'reception';
 
 export interface User {
   id: number;
