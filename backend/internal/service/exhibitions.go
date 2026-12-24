@@ -788,3 +788,8 @@ func (s *Service) exhibitionTZ() *time.Location {
 func (s *Service) ExhibitionDay(now time.Time) string {
 	return now.In(s.exhibitionTZ()).Format(dateLayout)
 }
+
+// DesignPhoto is the design's cover thumbnail (JPEG) for slips, or nil when it has none.
+func (s *Service) DesignPhoto(ctx context.Context, designID int64) []byte {
+	return s.jobBagPhoto(ctx, designID, 0)
+}

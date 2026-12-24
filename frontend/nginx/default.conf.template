@@ -10,6 +10,9 @@ resolver 127.0.0.11 valid=10s ipv6=off;
 limit_req_zone $binary_remote_addr zone=login:2m rate=10r/m;
 # Password reset requests and reset attempts: 5 a minute per client address, with a burst of 10.
 limit_req_zone $binary_remote_addr zone=reset:2m rate=5r/m;
+# The exhibition visitor form needs no login. Visitors at a stall can share one mobile network address, so
+# the limit is generous: it stops a script, not a queue of people.
+limit_req_zone $binary_remote_addr zone=visitor:2m rate=30r/m;
 
 # One JSON line per request, with the id that is also passed to the API (X-Request-Id), so a request can be
 # followed from here into the API log. $uri has no query string: signed links carry their token there.
@@ -72,6 +75,12 @@ server {
     }
     location = /api/v1/auth/reset-password {
         limit_req zone=reset burst=10 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/api-proxy.conf;
+    }
+
+    location ^~ /api/v1/public/ {
+        limit_req zone=visitor burst=30 nodelay;
         limit_req_status 429;
         include /etc/nginx/api-proxy.conf;
     }

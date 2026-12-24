@@ -20,15 +20,25 @@ const (
 	Admin      Role = "admin"
 	Designer   Role = "designer"
 	Production Role = "production"
+	// Reception is stall staff at an exhibition: visitors, customers and exhibition orders, and the
+	// catalog to look designs up. Never CAD files, costing, wastage, stone rates or master data.
+	Reception Role = "reception"
 )
 
-// AllRoles is every signed-in role, for routes any authenticated user may call.
+// AllRoles is every role of the CAD portal proper, for routes any of them may call. Reception is left
+// out on purpose: it gets only the routes that name it (see SignedIn and Stall).
 var AllRoles = []Role{Admin, Designer, Production}
+
+// SignedIn is every role there is, for the account routes and the catalog reads stall staff need.
+var SignedIn = []Role{Admin, Designer, Production, Reception}
+
+// Stall is who works with exhibitions, customers and exhibition orders.
+var Stall = []Role{Admin, Designer, Reception}
 
 // Editors may change designs, variations and seats.
 var Editors = []Role{Admin, Designer}
 
-func (r Role) Valid() bool { return r == Admin || r == Designer || r == Production }
+func (r Role) Valid() bool { return r == Admin || r == Designer || r == Production || r == Reception }
 
 type Claims struct {
 	Role Role `json:"role"`

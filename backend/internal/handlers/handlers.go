@@ -59,6 +59,8 @@ const (
 func (h *H) Register(r *gin.Engine) {
 	a := &auth.Authenticator{Secret: h.JWTSecret, Validate: h.Validate, Session: h.Session}
 	anyRole := a.Require(auth.AllRoles...)
+	signedIn := a.Require(auth.SignedIn...) // anyRole plus stall staff (reception)
+	stall := a.Require(auth.Stall...)
 	editor := a.Require(auth.Editors...)
 	admin := a.Require(auth.Admin)
 
@@ -74,9 +76,9 @@ func (h *H) Register(r *gin.Engine) {
 
 	// Accounts
 	v1.POST("/auth/login", h.login)
-	v1.GET("/auth/me", anyRole, h.me)
-	v1.POST("/auth/change-password", anyRole, h.changePassword)
-	v1.POST("/auth/logout", anyRole, h.logout)
+	v1.GET("/auth/me", signedIn, h.me)
+	v1.POST("/auth/change-password", signedIn, h.changePassword)
+	v1.POST("/auth/logout", signedIn, h.logout)
 	v1.GET("/auth/config", h.authConfig)
 	v1.POST("/auth/forgot-password", h.forgotPassword)
 	v1.POST("/auth/reset-password", h.resetWithToken)
@@ -88,13 +90,13 @@ func (h *H) Register(r *gin.Engine) {
 
 	// Master data
 	m := v1.Group("/masters")
-	m.GET("/categories", anyRole, h.listCategories)
+	m.GET("/categories", signedIn, h.listCategories)
 	m.POST("/categories", admin, h.createCategory)
 	m.PUT("/categories/:id", admin, h.updateCategory)
-	m.GET("/tags", anyRole, h.listTags)
+	m.GET("/tags", signedIn, h.listTags)
 	m.POST("/tags", admin, h.createTag)
 	m.PUT("/tags/:id", admin, h.updateTag)
-	m.GET("/metals", anyRole, h.listMetals)
+	m.GET("/metals", signedIn, h.listMetals)
 	m.POST("/metals", admin, h.createMetal)
 	m.PUT("/metals/:id", admin, h.updateMetal)
 	m.GET("/stone-codes", anyRole, h.listStoneCodes)
@@ -111,8 +113,8 @@ func (h *H) Register(r *gin.Engine) {
 	// Designs, variations, seats
 	v1.POST("/designs", editor, h.createDesign)
 	v1.POST("/designs/import", editor, h.importDesigns)
-	v1.GET("/designs", anyRole, h.listDesigns)
-	v1.GET("/designs/:code", anyRole, h.getDesign)
+	v1.GET("/designs", signedIn, h.listDesigns)
+	v1.GET("/designs/:code", signedIn, h.getDesign)
 	v1.PUT("/designs/:id", editor, h.updateDesign)
 	v1.DELETE("/designs/:id", editor, h.deleteDesign)
 	v1.POST("/designs/:id/duplicate", editor, h.duplicateDesign)
@@ -192,9 +194,16 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/orders/:id/package", anyRole, h.orderDownload(true))
 	v1.GET("/orders/:id/package/link", anyRole, h.orderDownloadLink(true))
 	v1.GET("/downloads/order-zip/file", h.orderZipFile)
+
+	h.registerExhibitions(v1, stall, admin)
 }
 
 func fail(c *gin.Context, err error) {
+	var ude *service.UnknownDesignsError
+	if errors.As(err, &ude) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": ude.Error(), "unknown_codes": ude.Codes})
+		return
+	}
 	var mme *calc.MissingMatrixError
 	if errors.As(err, &mme) {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": mme.Error(), "missing": mme.Pairs})
@@ -320,7 +329,7 @@ func (h *H) createTag(c *gin.Context) {
 
 func (h *H) listMetals(c *gin.Context) {
 	out, err := h.S.ListMetals(c)
-	if err == nil && auth.RoleFrom(c) == auth.Production {
+	if r := auth.RoleFrom(c); err == nil && (r == auth.Production || r == auth.Reception) {
 		for i := range out { // wastage % is commercially sensitive
 			out[i].WastagePct = decimal.NullDecimal{}
 		}

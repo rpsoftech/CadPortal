@@ -77,6 +77,10 @@ services:
       # "Forgot password" by email. Empty SMTP_HOST means off: people are told to ask an admin for a reset link
       # (Users screen). APP_BASE_URL is the public address, used in the emailed link and in the job-bag QR code.
       APP_BASE_URL: ${APP_BASE_URL:-}
+      # Exhibition order slips on WhatsApp (your WhatsApp HTTP API 2 server); empty means off.
+      WHATSAPP_API_URL: ${WHATSAPP_API_URL:-}
+      WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
+      EXHIBITION_TZ: ${EXHIBITION_TZ:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_TLS: ${SMTP_TLS:-}

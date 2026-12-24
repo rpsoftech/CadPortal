@@ -1,0 +1,537 @@
+package handlers
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/rpsoftech/cad-portal/backend/internal/export"
+	"github.com/rpsoftech/cad-portal/backend/internal/service"
+)
+
+// Exhibitions, the customer list, exhibition orders and the public visitor form. Stall staff
+// (reception), designers and admins use the staff routes; only admins create and change exhibitions.
+func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFunc) {
+	v1.GET("/exhibitions", stall, h.listExhibitions)
+	v1.POST("/exhibitions", admin, h.createExhibition)
+	v1.GET("/exhibitions/:id", stall, h.getExhibition)
+	v1.PUT("/exhibitions/:id", admin, h.updateExhibition)
+	v1.POST("/exhibitions/:id/visitor-token", admin, h.newVisitorToken)
+	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
+	v1.GET("/exhibitions/:id/visitors", stall, h.listVisitors)
+	v1.PUT("/exhibitions/:id/visitors/:customer_id/interest", stall, h.setVisitInterest)
+	v1.GET("/exhibitions/:id/orders", stall, h.listExOrders)
+	v1.POST("/exhibitions/:id/orders", stall, h.createExOrder)
+	v1.GET("/exhibitions/:id/orders.pdf", stall, h.exOrdersDayPDF)
+	v1.GET("/exhibition-orders/:id", stall, h.getExOrder)
+	v1.PUT("/exhibition-orders/:id", stall, h.updateExOrder)
+	v1.GET("/exhibition-orders/:id/slip.pdf", stall, h.exOrderSlip)
+	v1.POST("/exhibition-orders/:id/whatsapp", stall, h.sendExOrder)
+	v1.GET("/whatsapp/status", stall, h.whatsappStatus)
+	v1.GET("/customers", stall, h.listCustomers)
+	v1.POST("/customers", stall, h.addCustomer)
+	v1.GET("/customers/:id", stall, h.getCustomer)
+	v1.PUT("/customers/:id", stall, h.updateCustomer)
+	v1.POST("/customers/:id/remarks", stall, h.addRemark)
+
+	// The visitor form: no login, only adds, never shows a customer. Limited per client address here
+	// as well as in the web container.
+	v1.GET("/public/visit/:token", h.publicVisit)
+	v1.POST("/public/visit/:token", h.visitLimiter().middleware(), h.submitVisit)
+}
+
+func uid(c *gin.Context) int64 {
+	id, _ := callerID(c)
+	return id
+}
+
+func printedAt() string { return time.Now().UTC().Format("2006-01-02 15:04") + " UTC" }
+
+// ---------- Exhibitions ----------
+
+func (h *H) listExhibitions(c *gin.Context) {
+	out, err := h.S.ListExhibitions(c)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) createExhibition(c *gin.Context) {
+	var in service.ExhibitionInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.CreateExhibition(c, in, uid(c))
+	if err == nil {
+		auditNote(c, "exhibition", idStr(out.ID), out.Name)
+	}
+	respond(c, http.StatusCreated, out, err)
+}
+
+func (h *H) getExhibition(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.GetExhibition(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) updateExhibition(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in service.ExhibitionInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.UpdateExhibition(c, id, in)
+	if err == nil {
+		auditNote(c, "exhibition", idStr(id), out.Name)
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) newVisitorToken(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.NewVisitorToken(c, id)
+	if err == nil {
+		auditNote(c, "exhibition", idStr(id), "new visitor form address")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) visitorPoster(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	e, err := h.S.GetExhibition(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	link := e.VisitorURL
+	if link == "" { // no APP_BASE_URL: the address this request came to
+		scheme := "https"
+		if c.Request.TLS == nil && c.GetHeader("X-Forwarded-Proto") == "" {
+			scheme = "http"
+		} else if p := c.GetHeader("X-Forwarded-Proto"); p != "" {
+			scheme = p
+		}
+		link = scheme + "://" + c.Request.Host + e.VisitorPath
+	}
+	dates := e.StartsOn
+	if e.EndsOn != e.StartsOn {
+		dates += " to " + e.EndsOn
+	}
+	pdf, err := export.RenderVisitorPoster(e.Name, e.Place, dates, link)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "visitor-form-qr.pdf"))
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+func (h *H) listVisitors(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.ListExhibitionVisitors(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) setVisitInterest(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	cid, err := strconv.ParseInt(c.Param("customer_id"), 10, 64)
+	if err != nil || cid <= 0 {
+		badRequest(c, "invalid customer id")
+		return
+	}
+	var in struct {
+		Interest string `json:"interest"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SetVisitInterest(c, id, cid, in.Interest)
+	respond(c, http.StatusOK, out, err)
+}
+
+// ---------- Exhibition orders ----------
+
+func (h *H) listExOrders(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	f := service.ExOrderFilter{Day: c.Query("day")}
+	if v, err := optInt(c, "customer_id"); err != nil {
+		badRequest(c, err.Error())
+		return
+	} else if v != nil {
+		f.CustomerID = *v
+	}
+	out, err := h.S.ListExhibitionOrders(c, id, f)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) createExOrder(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in service.ExOrderInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.CreateExhibitionOrder(c, id, in, uid(c))
+	if err == nil {
+		auditNote(c, "exhibition_order", idStr(out.ID), out.Number)
+	}
+	respond(c, http.StatusCreated, out, err)
+}
+
+func (h *H) getExOrder(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.GetExhibitionOrder(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) updateExOrder(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in service.ExOrderInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.UpdateExhibitionOrder(c, id, in)
+	if err == nil {
+		auditNote(c, "exhibition_order", idStr(id), out.Number+" "+out.Status)
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) slipPDF(c *gin.Context, d service.ExOrderDetail) ([]byte, error) {
+	photos := map[int64][]byte{}
+	for _, l := range d.Lines {
+		if l.DesignID != nil {
+			if _, done := photos[*l.DesignID]; !done {
+				photos[*l.DesignID] = h.S.DesignPhoto(c, *l.DesignID)
+			}
+		}
+	}
+	return export.RenderExOrderSlip(d, photos, printedAt())
+}
+
+func (h *H) exOrderSlip(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	d, err := h.S.GetExhibitionOrder(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	pdf, err := h.slipPDF(c, d)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", d.Number+".pdf"))
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+// exOrdersDayPDF prints one day's orders of an exhibition (today at the exhibition when day is left out).
+func (h *H) exOrdersDayPDF(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	e, err := h.S.GetExhibition(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	day := c.Query("day")
+	if day == "" {
+		day = h.S.ExhibitionDay(time.Now())
+	}
+	rows, err := h.S.ListExhibitionOrders(c, id, service.ExOrderFilter{Day: day})
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	orders := make([]service.ExOrderDetail, 0, len(rows))
+	for _, r := range rows {
+		d, err := h.S.GetExhibitionOrder(c, r.ID)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		orders = append(orders, d)
+	}
+	pdf, err := export.RenderExOrdersDay(e.Name, day, orders, printedAt())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "orders-"+day+".pdf"))
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+// sendExOrder sends the order slip and text to the customer on WhatsApp. Body {"again": true} sends an
+// order that was already sent.
+func (h *H) sendExOrder(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Again bool `json:"again"`
+	}
+	_ = c.ShouldBindJSON(&in) // an empty body is a first send
+	if !h.S.WhatsAppEnabled() {
+		fail(c, service.ErrWhatsAppOff)
+		return
+	}
+	d, err := h.S.GetExhibitionOrder(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	pdf, err := h.slipPDF(c, d)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := h.S.SendExhibitionOrder(c, id, uid(c), pdf, in.Again)
+	auditNote(c, "exhibition_order", idStr(id), d.Number+" whatsapp")
+	if err != nil && out.ID != 0 && errors.Is(err, service.ErrConflict) {
+		// The attempt is logged on the order: answer with it, so the screen shows why.
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "order": out})
+		return
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) whatsappStatus(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"enabled": h.S.WhatsAppEnabled()})
+}
+
+// ---------- Customers ----------
+
+func (h *H) listCustomers(c *gin.Context) {
+	f := service.CustomerFilter{Query: c.Query("q")}
+	for name, dst := range map[string]*int32{"limit": &f.Limit, "offset": &f.Offset} {
+		if s := c.Query(name); s != "" {
+			v, err := strconv.ParseInt(s, 10, 32)
+			if err != nil {
+				badRequest(c, name+" must be an integer")
+				return
+			}
+			*dst = int32(v)
+		}
+	}
+	if v, err := optInt(c, "exhibition_id"); err != nil {
+		badRequest(c, err.Error())
+		return
+	} else if v != nil {
+		f.ExhibitionID = *v
+	}
+	out, total, err := h.S.ListCustomers(c, f)
+	if err == nil {
+		c.Header("X-Total-Count", strconv.Itoa(int(total)))
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) addCustomer(c *gin.Context) {
+	var in struct {
+		service.CustomerInput
+		ExhibitionID int64 `json:"exhibition_id"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.AddCustomer(c, in.ExhibitionID, in.CustomerInput, uid(c))
+	status := http.StatusCreated
+	if err == nil {
+		auditNote(c, "customer", idStr(out.ID), "")
+		if out.Existing {
+			status = http.StatusOK
+		}
+	}
+	respond(c, status, out, err)
+}
+
+func (h *H) getCustomer(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.GetCustomer(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) updateCustomer(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in service.CustomerInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.UpdateCustomer(c, id, in)
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) addRemark(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Body         string `json:"body"`
+		ExhibitionID int64  `json:"exhibition_id"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.AddCustomerRemark(c, id, in.ExhibitionID, in.Body, uid(c))
+	respond(c, http.StatusCreated, out, err)
+}
+
+// ---------- The public visitor form ----------
+
+func (h *H) publicVisit(c *gin.Context) {
+	out, err := h.S.GetPublicExhibition(c, c.Param("token"))
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) submitVisit(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxJSONBody)
+	var in struct {
+		Name     string `json:"name"`
+		Mobile   string `json:"mobile"`
+		City     string `json:"city"`
+		ShopName string `json:"shop_name"`
+		Type     string `json:"customer_type"`
+		Consent  bool   `json:"whatsapp_consent"`
+		Website  string `json:"website"` // a field people never see: only bots fill it
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(in.Website) != "" {
+		c.JSON(http.StatusOK, service.VisitorFormResult{}) // look accepted, store nothing
+		return
+	}
+	out, err := h.S.SubmitVisitorForm(c, c.Param("token"), service.CustomerInput{
+		Name: in.Name, Mobile: in.Mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.Type, WhatsappConsent: in.Consent,
+	})
+	respond(c, http.StatusOK, out, err)
+}
+
+// visitLimiter allows each client address a burst of visitor form submissions, then one every few
+// seconds. Visitors at a stall may share one mobile network address, so it is generous; it is there
+// to stop a script, not people.
+type rateLimiter struct {
+	mu     sync.Mutex
+	burst  float64
+	every  time.Duration
+	tokens map[string]*bucket
+	last   time.Time
+}
+
+type bucket struct {
+	n    float64
+	seen time.Time
+}
+
+var (
+	visitLimiterOnce sync.Once
+	visitLimiterInst *rateLimiter
+)
+
+func (h *H) visitLimiter() *rateLimiter {
+	visitLimiterOnce.Do(func() {
+		visitLimiterInst = &rateLimiter{burst: 30, every: 2 * time.Second, tokens: map[string]*bucket{}}
+	})
+	return visitLimiterInst
+}
+
+func (l *rateLimiter) allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now.Sub(l.last) > 10*time.Minute { // forget quiet addresses now and then
+		for k, b := range l.tokens {
+			if now.Sub(b.seen) > 10*time.Minute {
+				delete(l.tokens, k)
+			}
+		}
+		l.last = now
+	}
+	b := l.tokens[key]
+	if b == nil {
+		b = &bucket{n: l.burst, seen: now}
+		l.tokens[key] = b
+	}
+	b.n += now.Sub(b.seen).Seconds() / l.every.Seconds()
+	if b.n > l.burst {
+		b.n = l.burst
+	}
+	b.seen = now
+	if b.n < 1 {
+		return false
+	}
+	b.n--
+	return true
+}
+
+func (l *rateLimiter) middleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		key := c.ClientIP()
+		if ip := net.ParseIP(key); ip != nil && ip.To4() == nil {
+			key = ip.Mask(net.CIDRMask(64, 128)).String() // an IPv6 client owns its whole /64
+		}
+		if !l.allow(key, time.Now()) {
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "too many forms from this address; please wait a minute"})
+			return
+		}
+		c.Next()
+	}
+}

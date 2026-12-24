@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // exhibition days and slips are counted in India time; the image may have no zone data
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,6 +30,7 @@ import (
 	"github.com/rpsoftech/cad-portal/backend/internal/migrate"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 	"github.com/rpsoftech/cad-portal/backend/internal/storage"
+	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 )
 
 // shutdownGrace is how long in-flight requests (uploads included) may finish after SIGTERM.
@@ -156,6 +158,18 @@ func run() error {
 	if sender != nil {
 		svc.Mail, svc.AppBaseURL = sender, baseURL
 		log.Printf("password reset by email is on (SMTP host %s)", os.Getenv("SMTP_HOST"))
+	}
+	// Exhibition order messages go through the owner's WhatsApp HTTP API 2 server; unset means off.
+	if wa := whatsapp.New(os.Getenv("WHATSAPP_API_URL"), os.Getenv("WHATSAPP_API_TOKEN")); wa != nil {
+		svc.WhatsApp = wa
+		log.Printf("WhatsApp sending is on (%s)", wa.BaseURL)
+	}
+	if tz := strings.TrimSpace(os.Getenv("EXHIBITION_TZ")); tz != "" {
+		loc, err := time.LoadLocation(tz)
+		if err != nil {
+			return fmt.Errorf("EXHIBITION_TZ: %w", err)
+		}
+		svc.ExhibitionTZ = loc
 	}
 	bucket, err := backupBucket(os.Getenv)
 	if err != nil {
