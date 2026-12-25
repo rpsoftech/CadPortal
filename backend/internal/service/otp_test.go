@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -186,12 +187,44 @@ func TestVisitorFormWithWhatsAppCode(t *testing.T) {
 	if _, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "X", Mobile: "9876500002", OTPProof: ok.Proof}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("proof used for another number: %v", err)
 	}
-	// Three codes per number per quarter hour.
-	if _, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: "9876543210"}, "10.0.0.3"); err != nil {
-		t.Fatal(err)
+	// Five codes per number per five minutes: two went above, three more go, the sixth waits.
+	for i := 0; i < 3; i++ {
+		if _, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: "9876543210"}, "10.0.0.3"); err != nil {
+			t.Fatalf("code %d: %v", i+3, err)
+		}
 	}
 	if _, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: "9876543210"}, "10.0.0.3"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("fourth code in the window: %v", err)
+		t.Fatalf("sixth code in the window: %v", err)
+	}
+	// Codes older than five minutes no longer count for the number.
+	if _, err := s.Pool.Exec(ctx, `UPDATE otp_challenges SET created_at = now() - interval '6 minutes' WHERE mobile = '9876543210'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: "9876543210"}, "10.0.0.3"); err != nil {
+		t.Fatalf("after five minutes: %v", err)
+	}
+}
+
+// One address on the public form gets 60 codes per quarter hour across numbers; staff are not
+// limited by address, and visitors on other addresses are not held up.
+func TestCodesPerAddress(t *testing.T) {
+	s := newTestService(t)
+	s.WhatsApp = &fakeWA{}
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	for i := 0; i < otpPerIP; i++ {
+		if _, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: fmt.Sprintf("98765%05d", i)}, "203.0.113.7"); err != nil {
+			t.Fatalf("code %d: %v", i+1, err)
+		}
+	}
+	if _, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: "9876599999"}, "203.0.113.7"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("code %d from one address: %v", otpPerIP+1, err)
+	}
+	if _, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: "9876599999"}, "203.0.113.8"); err != nil {
+		t.Fatalf("another address: %v", err)
+	}
+	if _, err := s.SendOTP(ctx, OTPPurposeStaff, 0, "", OTPInput{Mobile: "9876599998"}, "203.0.113.7", 0); err != nil {
+		t.Fatalf("staff: %v", err)
 	}
 }
 

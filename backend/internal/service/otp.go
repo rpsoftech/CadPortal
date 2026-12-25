@@ -25,11 +25,15 @@ const (
 	OTPPurposeVisitor = "visitor"
 	OTPPurposeStaff   = "staff"
 
-	otpTTL           = 10 * time.Minute
-	otpMaxAttempts   = 5
-	otpWindow        = 15 * time.Minute
-	otpPerPhone      = 3  // codes per number per window
-	otpPerIP         = 10 // codes per address per window, on the public form
+	otpTTL         = 10 * time.Minute
+	otpMaxAttempts = 5
+	// Each number gets 5 codes per 5 minutes (Keyur, Dec 25), on the form and from staff alike. Each
+	// address on the public form gets 60 per quarter hour: enough that one phone cannot work through
+	// many numbers, and loose because visitors on one venue Wi-Fi share an address.
+	otpPhoneWindow   = 5 * time.Minute
+	otpPerPhone      = 5
+	otpIPWindow      = 15 * time.Minute
+	otpPerIP         = 60
 	otpProofTTL      = 30 * time.Minute
 	otpCodeDigits    = 6
 	otpSkippedNotice = "Number not checked with a WhatsApp code (skipped by staff)"
@@ -100,8 +104,8 @@ func OTPMessage(code, exhibitionName string) string {
 }
 
 // SendOTP sends a new code to the number on WhatsApp. purpose is OTPPurposeVisitor (exhibitionID
-// set, ip the visitor's address) or OTPPurposeStaff (uid set). Each number gets a few codes per
-// quarter hour, and each address on the public form a few more.
+// set, ip the visitor's address) or OTPPurposeStaff (uid set). Each number gets otpPerPhone codes
+// per otpPhoneWindow, and each address on the public form otpPerIP per otpIPWindow.
 func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int64, exhibitionName string, in OTPInput, ip string, uid int64) (OTPSent, error) {
 	cc, mobile, err := NormalizePhone(in.CountryCode, in.Mobile)
 	if err != nil {
@@ -117,18 +121,19 @@ func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int6
 		return OTPSent{}, ErrWhatsAppOff
 	}
 	var perPhone, perIP int
+	secs := func(d time.Duration) string { return fmt.Sprintf("%d seconds", int(d.Seconds())) }
 	if err := s.Pool.QueryRow(ctx, `SELECT
-		  count(*) FILTER (WHERE country_code = $1 AND mobile = $2),
+		  count(*) FILTER (WHERE country_code = $1 AND mobile = $2 AND created_at > now() - $4::interval),
 		  count(*) FILTER (WHERE $3 <> '' AND client_ip = $3)
-		FROM otp_challenges WHERE created_at > now() - $4::interval`,
-		cc, mobile, ip, fmt.Sprintf("%d seconds", int(otpWindow.Seconds()))).Scan(&perPhone, &perIP); err != nil {
+		FROM otp_challenges WHERE created_at > now() - greatest($4::interval, $5::interval)`,
+		cc, mobile, ip, secs(otpPhoneWindow), secs(otpIPWindow)).Scan(&perPhone, &perIP); err != nil {
 		return OTPSent{}, mapErr(err)
 	}
 	if perPhone >= otpPerPhone {
-		return OTPSent{}, conflictf("too many codes were sent to this number; please wait %d minutes and try again", int(otpWindow.Minutes()))
+		return OTPSent{}, conflictf("too many codes were sent to this number; please wait %d minutes and try again", int(otpPhoneWindow.Minutes()))
 	}
 	if purpose == OTPPurposeVisitor && perIP >= otpPerIP {
-		return OTPSent{}, conflictf("too many codes were asked for from this device; please wait %d minutes or ask our staff", int(otpWindow.Minutes()))
+		return OTPSent{}, conflictf("too many codes were asked for from this device; please wait %d minutes or ask our staff", int(otpIPWindow.Minutes()))
 	}
 	code := randomCode()
 	var id int64

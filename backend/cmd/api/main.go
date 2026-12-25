@@ -218,11 +218,17 @@ func run() error {
 		svc.RunSendQueue(ctx, func(f string, a ...any) { slog.Warn(fmt.Sprintf(f, a...)) })
 	}()
 
-	// Release mode comes from GIN_MODE=release. No proxy is trusted unless configured,
-	// so client addresses cannot be spoofed with forwarded headers.
+	// Release mode comes from GIN_MODE=release. The web container (and any proxy on the host) sits on
+	// a private network address and forwards the visitor's own address; trusting those lets the
+	// public form's per-address limits see each visitor, not the proxy. A forwarded address is only
+	// read from a trusted proxy, so a visitor cannot spoof it from outside.
 	r := gin.New()
-	if err := r.SetTrustedProxies(nil); err != nil {
+	proxies, err := trustedProxies(os.Getenv("TRUSTED_PROXIES"))
+	if err != nil {
 		return err
+	}
+	if err := r.SetTrustedProxies(proxies); err != nil {
+		return fmt.Errorf("TRUSTED_PROXIES: %w", err)
 	}
 	// The error watch sits outside the recovery, so it also sees the 500 that a panic turns into.
 	r.Use(logx.Middleware(logger), (&alert.ErrorWatch{N: notifier}).Middleware(), logx.Recovery(logger))
@@ -583,4 +589,32 @@ func cadZipCaps(files, mb string) (int, int64, error) {
 		maxBytes = int64(n) << 20
 	}
 	return maxFiles, maxBytes, nil
+}
+
+// defaultTrustedProxies are the loopback and private networks a reverse proxy in front of the API
+// (the web container, a host proxy) reaches it from.
+var defaultTrustedProxies = []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"}
+
+// trustedProxies parses TRUSTED_PROXIES: empty for the private networks, "none" to trust no proxy,
+// or a comma-separated list of addresses or networks.
+func trustedProxies(v string) ([]string, error) {
+	v = strings.TrimSpace(v)
+	switch strings.ToLower(v) {
+	case "":
+		return defaultTrustedProxies, nil
+	case "none":
+		return nil, nil
+	}
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(p); err != nil && net.ParseIP(p) == nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES: %q is not an address or network", p)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
