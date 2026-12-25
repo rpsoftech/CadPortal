@@ -50,7 +50,12 @@ Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up t
 - Messages to many people (top designs) go only to numbers checked with a code or known to be on WhatsApp from an earlier send.
 - Contact card: each exhibition can switch it off, or take its own uploaded .vcf (sent as it is through send_media_64; Keyur checked on Dec 25 that a .vcf sent that way opens as "Add contact"). Tags {contact_name} and {contact_numbers} work in the welcome. Settings can send a test card.
 - A welcome that failed (wrong address, server down) no longer counts as sent: the next visit sends it again.
-- Bulk photos and sizes: backend/cmd/bulkupload (PR 155), CSV code,name,category,size,ref_weight_g,ref_metal plus a photo folder named by code.
+- Bulk photos and sizes: backend/cmd/bulkupload (PR 155), CSV code,name,category,size,ref_weight_g,ref_metal,locked_alloy plus a photo folder named by code.
+- Customer page: Send welcome per visit (asks first if one already went). Settings links to "Message to many visitors" (admin): exhibition or everyone, welcome tags, preview with count, confirm, queued one by one, can be stopped (migration 000031).
+- Order entry: alloy dropdown from Master data (was four typed purities). Alloy lock per design (Keyur, Dec 25: lock is per design, not category; migration 000032): "Made only in" on the design page; orders take only that alloy; weight tags show only it.
+- Tags fold (Keyur, Dec 25): 81 x 12 mm, two 27.7 mm halves and a blank tail that wraps under. Both halves: QR + code; item tag the same on both (with size); weight tag adds two weights at most on the back. "Folding tag" box in the print dialog; layout=single prints the old strip.
+- Camera QR scan: order entry "Scan tags with camera" (continuous), Catalog "Scan a tag" opens the design. BarcodeDetector, else @zxing/browser. Needs https.
+- Dropped for now (Keyur, Dec 25): Reception creating new designs from order entry.
 
 ## Built so far (PR 152)
 - **Migrations:** 000021 codes; 000022 exhibitions, customers, visits, orders, lines, whatsapp_messages log and the reception role; 000024 app_settings; 000025 country code split; 000026 OTP challenges; 000027 wording, opt-out and outbox; 000028 customer_contacts, staff checks and card photo; 000029 liked designs.
