@@ -317,6 +317,12 @@ export interface TagsRequest {
   layout?: 'folded' | 'single';
   width_mm?: number;
   height_mm?: number;
+  /** Where a folding tag folds, from its start (the first half's length), in mm. */
+  fold_mm?: number;
+  /** The second half's printable length, in mm. */
+  half2_mm?: number;
+  /** Moves everything on the tag right (negative: left), in mm. */
+  shift_mm?: number;
 }
 
 export interface PublicExhibition {

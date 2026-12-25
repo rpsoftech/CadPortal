@@ -36,7 +36,7 @@ func TestFoldedTags(t *testing.T) {
 	compress = false
 	defer func() { compress = true }()
 	items := []service.TagItem{
-		{Code: "Lakshmiji-1-1", Size: "6 inch", Weights: []service.TagWeight{{Metal: "22KY", GrossG: "12.345"}, {Metal: "18KY", GrossG: "10.010"}, {Metal: "925", GrossG: "8.700"}}},
+		{Code: "Lakshmiji-1-1", Size: "6 inch", Weights: []service.TagWeight{{Metal: "22KY", GrossG: "12.345"}, {Metal: "18KY", GrossG: "10.010"}, {Metal: "925", GrossG: "8.700"}, {Metal: "999", GrossG: "9.100"}, {Metal: "14KY", GrossG: "7.000"}}},
 		{Code: "Ganesh-12-3"},
 	}
 	for _, weights := range []bool{false, true} {
@@ -44,15 +44,52 @@ func TestFoldedTags(t *testing.T) {
 		if err != nil || strings.Count(string(pdf), "/Type /Page\n") != 2 {
 			t.Fatalf("weights=%v: %v", weights, err)
 		}
-		if weights && (!strings.Contains(string(pdf), "18KY 10.010g") || strings.Contains(string(pdf), "925 8.700g") || !strings.Contains(string(pdf), "No weight yet")) {
-			t.Error("two weights at most on the back half")
+		s := string(pdf)
+		if weights && (!strings.Contains(s, "18KY 10.010g") || !strings.Contains(s, "999 9.100g") || strings.Contains(s, "14KY 7.000g") || !strings.Contains(s, "No weight yet")) {
+			t.Error("four weights at most, shared between the halves")
 		}
-		if !weights && !strings.Contains(string(pdf), "Size 6 inch") {
-			t.Error("size missing")
+		if !weights && strings.Count(s, "Size 6 inch") != 2 {
+			t.Error("size should print on both halves")
 		}
 	}
 	if _, err := RenderItemTags(items, TagSize{WidthMM: 50, HeightMM: 12}, false, true); err == nil {
 		t.Error("a 50 mm tag is too short for two halves")
+	}
+	if _, err := RenderItemTags(items, TagSize{FoldMM: 45, Half2MM: 45}, false, true); err == nil {
+		t.Error("two 45 mm halves do not fit an 81 mm tag")
+	}
+	if _, err := RenderItemTags(items, TagSize{Half2MM: 5}, false, true); err == nil {
+		t.Error("a 5 mm second half should be refused")
+	}
+	if _, err := RenderItemTags(items, TagSize{FoldMM: 29.4}, false, true); err != nil {
+		t.Errorf("a 29.4 mm fold: %v", err)
+	}
+	// Moved 1.7 mm right: every page's drawing is wrapped in a move of 1.7 mm (4.82 points).
+	compress = false
+	pdf, err := RenderItemTags(items, TagSize{ShiftMM: 1.7}, false, true)
+	if err != nil || strings.Count(string(pdf), "1.00000 0.00000 0.00000 1.00000 4.81890 -0.00000 cm") != 2 {
+		t.Errorf("shift: %v", err)
+	}
+	if _, err := RenderItemTags(items, TagSize{ShiftMM: -12}, false, true); err == nil {
+		t.Error("a 12 mm shift should be refused")
+	}
+}
+
+// The 1st and 3rd weights go on the front half, the 2nd and 4th on the back (Keyur, Dec 25).
+func TestTagHalfLinesAlternate(t *testing.T) {
+	ws := []service.TagWeight{{Metal: "22KY", GrossG: "1"}, {Metal: "18KY", GrossG: "2"}, {Metal: "925"}, {Metal: "999", GrossG: "4"}}
+	id := func(s string) string { return s }
+	front, back := tagHalfLines(service.TagItem{Weights: ws}, true, id)
+	if strings.Join(front, ",") != "22KY 1g,925 -" || strings.Join(back, ",") != "18KY 2g,999 4g" {
+		t.Errorf("front %v back %v", front, back)
+	}
+	front, back = tagHalfLines(service.TagItem{Weights: ws[:1]}, true, id)
+	if len(front) != 1 || len(back) != 0 {
+		t.Errorf("one weight: front %v back %v", front, back)
+	}
+	front, back = tagHalfLines(service.TagItem{Size: "5"}, false, id)
+	if front[0] != "Size 5" || back[0] != "Size 5" {
+		t.Errorf("size: %v %v", front, back)
 	}
 }
 
