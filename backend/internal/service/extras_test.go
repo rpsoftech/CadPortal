@@ -65,3 +65,39 @@ func TestTopAndLikedDesigns(t *testing.T) {
 		t.Errorf("opted out: %v", err)
 	}
 }
+
+func TestSendTopDesigns(t *testing.T) {
+	s := newTestService(t)
+	wa := &fakeWA{}
+	s.WhatsApp = wa
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	cat := firstCategoryID(t, s, "Pendants")
+	if _, err := s.CreateDesign(ctx, DesignInput{Code: "Ganesh-2-1", Name: "Ganesh", CategoryID: cat}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SendTopDesigns(ctx, e.ID, "", true, 0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("no orders yet: %v", err)
+	}
+	yes, _ := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Yes", Mobile: "9876500070", WhatsappConsent: true}, 0)
+	s.AddCustomer(ctx, e.ID, CustomerInput{Name: "No consent", Mobile: "9876500071"}, 0)
+	later, _ := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Opts out later", Mobile: "9876500072", WhatsappConsent: true}, 0)
+	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: yes.ID, Lines: []ExOrderLineInput{{DesignCode: "Ganesh-2-1", Pieces: 3, Purity: "999"}}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.SendTopDesigns(ctx, e.ID, "", true, 0)
+	if err != nil || p.Recipients != 2 || p.Queued || !strings.Contains(p.Message, "1. Ganesh-2-1 Ganesh") {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if r, err := s.SendTopDesigns(ctx, e.ID, "", false, 0); err != nil || !r.Queued {
+		t.Fatal(r, err)
+	}
+	s.SetCustomerOptOut(ctx, later.ID, true)
+	for i := 0; i < 10; i++ {
+		s.SendNextQueued(ctx)
+	}
+	last := wa.sent[len(wa.sent)-1]
+	if !strings.HasPrefix(last, "919876500070|Our most asked-for designs at GGJS 2026") {
+		t.Errorf("sent %q", last)
+	}
+}

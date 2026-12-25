@@ -2008,6 +2008,24 @@ paths:
             application/json:
               schema: {type: array, items: {type: object, properties: {design_code: {type: string}, design_name: {type: string}, orders: {type: integer}, pieces: {type: integer}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/exhibitions/{id}/top-designs/send:
+    post:
+      tags: [Exhibitions]
+      summary: "Preview or queue the top designs list for visitors on WhatsApp (admin)"
+      description: "Goes to the exhibition's visitors who agreed to WhatsApp updates, did not opt out and are not known to be off WhatsApp; 50 numbers per call, through the queue with the Settings pause. preview true only counts them and shows the message."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {day: {type: string, format: date}, preview: {type: boolean}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {recipients: {type: integer}, message: {type: string}, queued: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
   /api/v1/exhibitions/{id}/backup-slips.pdf:
     get:
       tags: [Exhibitions]

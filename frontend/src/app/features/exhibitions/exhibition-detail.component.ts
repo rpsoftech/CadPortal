@@ -213,7 +213,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
               Ranked by pieces asked for{{ day() ? ' on ' + day() : ', every day' }}. Pick a day on
               the Orders tab.
             </p>
-            <app-top-designs [exhibitionId]="e.id" [day]="day()" />
+            <app-top-designs [exhibitionId]="e.id" [day]="day()" [canSend]="auth.isAdmin()" />
           </mat-tab>
           <mat-tab label="WhatsApp messages">
             <app-exhibition-messages [exhibitionId]="e.id" [canEdit]="auth.isAdmin()" />

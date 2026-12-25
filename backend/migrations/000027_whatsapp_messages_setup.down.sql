@@ -1,4 +1,4 @@
-DELETE FROM whatsapp_messages WHERE kind IN ('contact_card', 'liked_designs');
+DELETE FROM whatsapp_messages WHERE kind IN ('contact_card', 'liked_designs', 'top_designs');
 ALTER TABLE whatsapp_messages DROP CONSTRAINT whatsapp_messages_kind_check;
 ALTER TABLE whatsapp_messages ADD CONSTRAINT whatsapp_messages_kind_check CHECK (kind IN ('order', 'greeting', 'otp'));
 DROP TABLE whatsapp_outbox;

@@ -3430,6 +3430,44 @@
           "response": []
         },
         {
+          "name": "Preview or queue the top designs list for visitors on WhatsApp (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/top-designs/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "top-designs",
+                "send"
+              ],
+              "query": []
+            },
+            "description": "Goes to the exhibition's visitors who agreed to WhatsApp updates, did not opt out and are not known to be off WhatsApp; 50 numbers per call, through the queue with the Settings pause. preview true only counts them and shows the message.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"day\": \"\",\n  \"preview\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Blank paper order slips for when the internet is down (stall roles)",
           "request": {
             "method": "GET",

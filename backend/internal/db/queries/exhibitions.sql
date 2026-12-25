@@ -317,3 +317,19 @@ DELETE FROM customer_liked_designs WHERE customer_id = @customer_id AND design_i
 SELECT l.design_id, d.code, d.name, d.size, l.exhibition_id, l.created_at
 FROM customer_liked_designs l JOIN master_designs d ON d.id = l.design_id
 WHERE l.customer_id = $1 ORDER BY l.created_at;
+
+-- name: ExhibitionBroadcastNumbers :many
+-- Visitors of an exhibition who agreed to WhatsApp updates, did not opt out, and whose number is not
+-- known to be off WhatsApp.
+SELECT DISTINCT c.id, (c.country_code || c.mobile)::text AS number
+FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out AND c.whatsapp_status <> 'not_on_whatsapp'
+ORDER BY c.id;
+
+-- name: OptedOutNumbers :many
+-- Of these numbers, the ones whose customer or contact asked for no messages.
+SELECT (country_code || mobile)::text AS number FROM customers
+WHERE whatsapp_opt_out AND (country_code || mobile) = ANY(@numbers::text[])
+UNION
+SELECT (country_code || mobile)::text FROM customer_contacts
+WHERE opted_out AND (country_code || mobile) = ANY(@numbers::text[]);

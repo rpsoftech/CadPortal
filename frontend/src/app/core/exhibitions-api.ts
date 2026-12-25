@@ -449,6 +449,16 @@ export class ExhibitionsApi {
     const params = day ? new HttpParams().set('day', day) : undefined;
     return this.http.get<TopDesign[]>(`${BASE}/exhibitions/${id}/top-designs`, { params });
   }
+  sendTopDesigns(
+    id: number,
+    day: string,
+    preview: boolean,
+  ): Observable<{ recipients: number; message: string; queued: boolean }> {
+    return this.http.post<{ recipients: number; message: string; queued: boolean }>(
+      `${BASE}/exhibitions/${id}/top-designs/send`,
+      { day, preview },
+    );
+  }
   backupSlipsPdf(id: number, pages = 5): Observable<Blob> {
     return this.http.get(`${BASE}/exhibitions/${id}/backup-slips.pdf`, {
       params: new HttpParams().set('pages', pages),

@@ -31,6 +31,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.PUT("/exhibitions/:id/messages", admin, h.updateExhibitionMessages)
 	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
 	v1.GET("/exhibitions/:id/top-designs", stall, h.topDesigns)
+	v1.POST("/exhibitions/:id/top-designs/send", admin, h.sendTopDesigns)
 	v1.GET("/exhibitions/:id/backup-slips.pdf", stall, h.backupSlips)
 	v1.GET("/exhibitions/:id/visitors", stall, h.listVisitors)
 	v1.PUT("/exhibitions/:id/visitors/:customer_id/interest", stall, h.setVisitInterest)
@@ -716,6 +717,28 @@ func (h *H) topDesigns(c *gin.Context) {
 		return
 	}
 	out, err := h.S.TopDesigns(c, id, c.Query("day"))
+	respond(c, http.StatusOK, out, err)
+}
+
+// sendTopDesigns previews (preview true: who would get it and the text) or queues the top designs
+// list for the exhibition's visitors who agreed to WhatsApp updates.
+func (h *H) sendTopDesigns(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Day     string `json:"day"`
+		Preview bool   `json:"preview"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SendTopDesigns(c, id, in.Day, in.Preview, uid(c))
+	if err == nil && out.Queued {
+		auditNote(c, "exhibition", idStr(id), fmt.Sprintf("top designs queued on WhatsApp for %d visitors", out.Recipients))
+	}
 	respond(c, http.StatusOK, out, err)
 }
 

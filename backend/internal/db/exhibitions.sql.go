@@ -324,6 +324,40 @@ func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
 	return err
 }
 
+const exhibitionBroadcastNumbers = `-- name: ExhibitionBroadcastNumbers :many
+SELECT DISTINCT c.id, (c.country_code || c.mobile)::text AS number
+FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out AND c.whatsapp_status <> 'not_on_whatsapp'
+ORDER BY c.id
+`
+
+type ExhibitionBroadcastNumbersRow struct {
+	ID     int64  `json:"id"`
+	Number string `json:"number"`
+}
+
+// Visitors of an exhibition who agreed to WhatsApp updates, did not opt out, and whose number is not
+// known to be off WhatsApp.
+func (q *Queries) ExhibitionBroadcastNumbers(ctx context.Context, exhibitionID int64) ([]ExhibitionBroadcastNumbersRow, error) {
+	rows, err := q.db.Query(ctx, exhibitionBroadcastNumbers, exhibitionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExhibitionBroadcastNumbersRow
+	for rows.Next() {
+		var i ExhibitionBroadcastNumbersRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findDesignForOrder = `-- name: FindDesignForOrder :one
 SELECT id, code, name, size FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL
 `
@@ -1613,6 +1647,35 @@ func (q *Queries) NextExhibitionOrderSeq(ctx context.Context) (int32, error) {
 	var next_seq int32
 	err := row.Scan(&next_seq)
 	return next_seq, err
+}
+
+const optedOutNumbers = `-- name: OptedOutNumbers :many
+SELECT (country_code || mobile)::text AS number FROM customers
+WHERE whatsapp_opt_out AND (country_code || mobile) = ANY($1::text[])
+UNION
+SELECT (country_code || mobile)::text FROM customer_contacts
+WHERE opted_out AND (country_code || mobile) = ANY($1::text[])
+`
+
+// Of these numbers, the ones whose customer or contact asked for no messages.
+func (q *Queries) OptedOutNumbers(ctx context.Context, numbers []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, optedOutNumbers, numbers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var number string
+		if err := rows.Scan(&number); err != nil {
+			return nil, err
+		}
+		items = append(items, number)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const queueWhatsapp = `-- name: QueueWhatsapp :one

@@ -22,7 +22,7 @@ CREATE TABLE whatsapp_outbox (
     id            bigserial PRIMARY KEY,
     customer_id   bigint REFERENCES customers (id) ON DELETE CASCADE,
     exhibition_id bigint REFERENCES exhibitions (id) ON DELETE SET NULL,
-    kind          text NOT NULL CHECK (kind IN ('greeting', 'contact_card', 'liked_designs')),
+    kind          text NOT NULL CHECK (kind IN ('greeting', 'contact_card', 'liked_designs', 'top_designs')),
     to_numbers    text[] NOT NULL CHECK (cardinality(to_numbers) BETWEEN 1 AND 50),
     body          text NOT NULL,
     file_name     text NOT NULL DEFAULT '',
@@ -39,4 +39,4 @@ CREATE INDEX whatsapp_outbox_customer_idx ON whatsapp_outbox (customer_id, id);
 
 ALTER TABLE whatsapp_messages DROP CONSTRAINT whatsapp_messages_kind_check;
 ALTER TABLE whatsapp_messages ADD CONSTRAINT whatsapp_messages_kind_check
-    CHECK (kind IN ('order', 'greeting', 'otp', 'contact_card', 'liked_designs'));
+    CHECK (kind IN ('order', 'greeting', 'otp', 'contact_card', 'liked_designs', 'top_designs'));

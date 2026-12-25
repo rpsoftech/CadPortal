@@ -359,6 +359,23 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// Leave out numbers that opted out after the message was queued.
+	if out, err := db.New(tx).OptedOutNumbers(ctx, to); err != nil {
+		return false, err
+	} else if len(out) > 0 {
+		drop := map[string]bool{}
+		for _, n := range out {
+			drop[n] = true
+		}
+		kept := to[:0]
+		for _, n := range to {
+			if !drop[whatsapp.Digits(n)] {
+				kept = append(kept, n)
+			}
+		}
+		to = kept
+		optedOut = optedOut || len(to) == 0
+	}
 	if optedOut {
 		_, err = tx.Exec(ctx, `UPDATE whatsapp_outbox SET status = 'skipped', error = 'the customer asked for no messages' WHERE id = $1`, id)
 		if err != nil {
