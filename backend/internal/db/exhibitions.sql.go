@@ -203,7 +203,7 @@ func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) 
 
 const createExhibition = `-- name: CreateExhibition :one
 INSERT INTO exhibitions (name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name
 `
 
 type CreateExhibitionParams struct {
@@ -245,6 +245,9 @@ func (q *Queries) CreateExhibition(ctx context.Context, arg CreateExhibitionPara
 		&i.WelcomeTemplate,
 		&i.ContactName,
 		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
 	)
 	return i, err
 }
@@ -511,7 +514,7 @@ func (q *Queries) GetCustomerByPhone(ctx context.Context, arg GetCustomerByPhone
 }
 
 const getExhibition = `-- name: GetExhibition :one
-SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers FROM exhibitions WHERE id = $1
+SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name FROM exhibitions WHERE id = $1
 `
 
 func (q *Queries) GetExhibition(ctx context.Context, id int64) (Exhibition, error) {
@@ -533,12 +536,15 @@ func (q *Queries) GetExhibition(ctx context.Context, id int64) (Exhibition, erro
 		&i.WelcomeTemplate,
 		&i.ContactName,
 		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
 	)
 	return i, err
 }
 
 const getExhibitionByToken = `-- name: GetExhibitionByToken :one
-SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers FROM exhibitions WHERE visitor_token = $1
+SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name FROM exhibitions WHERE visitor_token = $1
 `
 
 func (q *Queries) GetExhibitionByToken(ctx context.Context, visitorToken string) (Exhibition, error) {
@@ -560,6 +566,9 @@ func (q *Queries) GetExhibitionByToken(ctx context.Context, visitorToken string)
 		&i.WelcomeTemplate,
 		&i.ContactName,
 		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
 	)
 	return i, err
 }
@@ -598,7 +607,7 @@ func (q *Queries) GiveCustomerConsent(ctx context.Context, id int64) error {
 }
 
 const latestCustomerExhibition = `-- name: LatestCustomerExhibition :one
-SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers FROM exhibition_visits v JOIN exhibitions e ON e.id = v.exhibition_id
+SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers, e.contact_card, e.contact_vcf, e.contact_vcf_name FROM exhibition_visits v JOIN exhibitions e ON e.id = v.exhibition_id
 WHERE v.customer_id = $1 ORDER BY v.last_seen_at DESC LIMIT 1
 `
 
@@ -621,6 +630,9 @@ func (q *Queries) LatestCustomerExhibition(ctx context.Context, customerID int64
 		&i.WelcomeTemplate,
 		&i.ContactName,
 		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
 	)
 	return i, err
 }
@@ -1266,7 +1278,7 @@ func (q *Queries) ListExhibitionVisitors(ctx context.Context, exhibitionID int64
 }
 
 const listExhibitions = `-- name: ListExhibitions :many
-SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers,
+SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers, e.contact_card, e.contact_vcf, e.contact_vcf_name,
        (SELECT count(*) FROM exhibition_visits v WHERE v.exhibition_id = e.id)::int AS visitors,
        (SELECT count(*) FROM exhibition_orders o WHERE o.exhibition_id = e.id AND o.status <> 'dropped')::int AS orders
 FROM exhibitions e
@@ -1289,6 +1301,9 @@ type ListExhibitionsRow struct {
 	WelcomeTemplate  string             `json:"welcome_template"`
 	ContactName      string             `json:"contact_name"`
 	ContactNumbers   string             `json:"contact_numbers"`
+	ContactCard      bool               `json:"contact_card"`
+	ContactVcf       []byte             `json:"contact_vcf"`
+	ContactVcfName   string             `json:"contact_vcf_name"`
 	Visitors         int32              `json:"visitors"`
 	Orders           int32              `json:"orders"`
 }
@@ -1318,6 +1333,9 @@ func (q *Queries) ListExhibitions(ctx context.Context) ([]ListExhibitionsRow, er
 			&i.WelcomeTemplate,
 			&i.ContactName,
 			&i.ContactNumbers,
+			&i.ContactCard,
+			&i.ContactVcf,
+			&i.ContactVcfName,
 			&i.Visitors,
 			&i.Orders,
 		); err != nil {
@@ -1957,8 +1975,45 @@ func (q *Queries) SetCustomerStaffCheck(ctx context.Context, arg SetCustomerStaf
 	return i, err
 }
 
+const setExhibitionContactVcf = `-- name: SetExhibitionContactVcf :one
+UPDATE exhibitions SET contact_vcf = $1, contact_vcf_name = $2 WHERE id = $3 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name
+`
+
+type SetExhibitionContactVcfParams struct {
+	ContactVcf     []byte `json:"contact_vcf"`
+	ContactVcfName string `json:"contact_vcf_name"`
+	ID             int64  `json:"id"`
+}
+
+// An exhibition's own contact card file; an empty name and nil data take it off.
+func (q *Queries) SetExhibitionContactVcf(ctx context.Context, arg SetExhibitionContactVcfParams) (Exhibition, error) {
+	row := q.db.QueryRow(ctx, setExhibitionContactVcf, arg.ContactVcf, arg.ContactVcfName, arg.ID)
+	var i Exhibition
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Place,
+		&i.StartsOn,
+		&i.EndsOn,
+		&i.AnnouncementLink,
+		&i.VisitorToken,
+		&i.FormOpen,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OtpTemplate,
+		&i.WelcomeTemplate,
+		&i.ContactName,
+		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
+	)
+	return i, err
+}
+
 const setExhibitionToken = `-- name: SetExhibitionToken :one
-UPDATE exhibitions SET visitor_token = $2 WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers
+UPDATE exhibitions SET visitor_token = $2 WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name
 `
 
 type SetExhibitionTokenParams struct {
@@ -1985,6 +2040,9 @@ func (q *Queries) SetExhibitionToken(ctx context.Context, arg SetExhibitionToken
 		&i.WelcomeTemplate,
 		&i.ContactName,
 		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
 	)
 	return i, err
 }
@@ -2288,7 +2346,7 @@ func (q *Queries) UpdateCustomerFromVisitor(ctx context.Context, arg UpdateCusto
 
 const updateExhibition = `-- name: UpdateExhibition :one
 UPDATE exhibitions SET name = $2, place = $3, starts_on = $4, ends_on = $5, announcement_link = $6, form_open = $7
-WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers
+WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name
 `
 
 type UpdateExhibitionParams struct {
@@ -2328,22 +2386,27 @@ func (q *Queries) UpdateExhibition(ctx context.Context, arg UpdateExhibitionPara
 		&i.WelcomeTemplate,
 		&i.ContactName,
 		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
 	)
 	return i, err
 }
 
 const updateExhibitionMessages = `-- name: UpdateExhibitionMessages :one
 UPDATE exhibitions SET otp_template = $1, welcome_template = $2,
-    contact_name = $3, contact_numbers = $4
-WHERE id = $5 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers
+    contact_name = $3, contact_numbers = $4,
+    contact_card = COALESCE($5::boolean, contact_card)
+WHERE id = $6 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name
 `
 
 type UpdateExhibitionMessagesParams struct {
-	OtpTemplate     string `json:"otp_template"`
-	WelcomeTemplate string `json:"welcome_template"`
-	ContactName     string `json:"contact_name"`
-	ContactNumbers  string `json:"contact_numbers"`
-	ID              int64  `json:"id"`
+	OtpTemplate     string      `json:"otp_template"`
+	WelcomeTemplate string      `json:"welcome_template"`
+	ContactName     string      `json:"contact_name"`
+	ContactNumbers  string      `json:"contact_numbers"`
+	ContactCard     pgtype.Bool `json:"contact_card"`
+	ID              int64       `json:"id"`
 }
 
 func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibitionMessagesParams) (Exhibition, error) {
@@ -2352,6 +2415,7 @@ func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibi
 		arg.WelcomeTemplate,
 		arg.ContactName,
 		arg.ContactNumbers,
+		arg.ContactCard,
 		arg.ID,
 	)
 	var i Exhibition
@@ -2371,6 +2435,9 @@ func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibi
 		&i.WelcomeTemplate,
 		&i.ContactName,
 		&i.ContactNumbers,
+		&i.ContactCard,
+		&i.ContactVcf,
+		&i.ContactVcfName,
 	)
 	return i, err
 }
@@ -2477,7 +2544,8 @@ func (q *Queries) UseOTPProof(ctx context.Context, arg UseOTPProofParams) (int64
 }
 
 const welcomeQueued = `-- name: WelcomeQueued :one
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting')::boolean
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting'
+               AND status <> 'failed')::boolean
 `
 
 type WelcomeQueuedParams struct {
@@ -2485,6 +2553,7 @@ type WelcomeQueuedParams struct {
 	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
 }
 
+// A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
 func (q *Queries) WelcomeQueued(ctx context.Context, arg WelcomeQueuedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, welcomeQueued, arg.CustomerID, arg.ExhibitionID)
 	var column_1 bool

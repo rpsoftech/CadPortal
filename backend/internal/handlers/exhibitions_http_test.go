@@ -131,6 +131,9 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 	if w := do(r, "POST", "/api/v1/settings/whatsapp-test", admin, "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 200 || !strings.Contains(w.Body.String(), `"sent":true`) {
 		t.Errorf("test message: %d %s", w.Code, w.Body)
 	}
+	if w := do(r, "POST", "/api/v1/settings/whatsapp-test?card=1", admin, "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 200 || !strings.Contains(w.Body.String(), "no contact card is set") {
+		t.Errorf("test card without a card: %d %s", w.Code, w.Body)
+	}
 	if w := do(r, "POST", "/api/v1/settings/whatsapp-test", stall, "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 403 {
 		t.Errorf("reception sends a test message: %d", w.Code)
 	}

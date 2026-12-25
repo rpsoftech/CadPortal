@@ -215,7 +215,8 @@ WHERE id = @id RETURNING *;
 
 -- name: UpdateExhibitionMessages :one
 UPDATE exhibitions SET otp_template = @otp_template, welcome_template = @welcome_template,
-    contact_name = @contact_name, contact_numbers = @contact_numbers
+    contact_name = @contact_name, contact_numbers = @contact_numbers,
+    contact_card = COALESCE(sqlc.narg(contact_card)::boolean, contact_card)
 WHERE id = @id RETURNING *;
 
 -- name: QueueWhatsapp :one
@@ -231,7 +232,9 @@ FROM whatsapp_outbox WHERE customer_id = $1 ORDER BY id DESC LIMIT 50;
 UPDATE customers SET whatsapp_opt_out = @opt_out::boolean WHERE id = @id RETURNING *;
 
 -- name: WelcomeQueued :one
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting')::boolean;
+-- A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting'
+               AND status <> 'failed')::boolean;
 
 -- name: ListCustomerContacts :many
 SELECT k.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS staff_checked_by_name
@@ -351,3 +354,7 @@ WHERE (NOT sqlc.arg(failed_only)::bool OR m.status = 'failed')
   AND (sqlc.arg(kind)::text = '' OR m.kind = sqlc.arg(kind)::text)
 ORDER BY m.id DESC
 LIMIT sqlc.arg(row_limit)::int;
+
+-- name: SetExhibitionContactVcf :one
+-- An exhibition's own contact card file; an empty name and nil data take it off.
+UPDATE exhibitions SET contact_vcf = @contact_vcf, contact_vcf_name = @contact_vcf_name WHERE id = @id RETURNING *;

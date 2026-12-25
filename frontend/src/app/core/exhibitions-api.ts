@@ -241,6 +241,8 @@ export interface ExhibitionMessages {
   effective: { otp_template: string; welcome_template: string };
   effective_contact_name: string;
   effective_contact_numbers: string;
+  contact_card: boolean;
+  contact_card_file: string;
   preview_otp: string;
   preview_welcome: string;
   placeholders: Placeholder[];
@@ -405,11 +407,14 @@ export class ExhibitionsApi {
     return this.http.get<WhatsAppLogRow[]>(`${BASE}/whatsapp/log`, { params });
   }
   /** Sends one test message with the saved WhatsApp settings. */
-  whatsappTest(countryCode: string, mobile: string): Observable<WhatsAppTestResult> {
-    return this.http.post<WhatsAppTestResult>(`${BASE}/settings/whatsapp-test`, {
-      country_code: countryCode,
-      mobile,
-    });
+  whatsappTest(countryCode: string, mobile: string, card = false): Observable<WhatsAppTestResult> {
+    return this.http.post<WhatsAppTestResult>(
+      `${BASE}/settings/whatsapp-test${card ? '?card=1' : ''}`,
+      {
+        country_code: countryCode,
+        mobile,
+      },
+    );
   }
   customers(
     q: string,
@@ -482,10 +487,19 @@ export class ExhibitionsApi {
     id: number,
     body: Pick<
       ExhibitionMessages,
-      'otp_template' | 'welcome_template' | 'contact_name' | 'contact_numbers'
+      'otp_template' | 'welcome_template' | 'contact_name' | 'contact_numbers' | 'contact_card'
     >,
   ): Observable<ExhibitionMessages> {
     return this.http.put<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`, body);
+  }
+  /** Uploads an exhibition's own contact card (.vcf), sent as it is after the welcome. */
+  setContactCardFile(id: number, file: File): Observable<ExhibitionMessages> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.put<ExhibitionMessages>(`${BASE}/exhibitions/${id}/contact-card`, form);
+  }
+  clearContactCardFile(id: number): Observable<ExhibitionMessages> {
+    return this.http.delete<ExhibitionMessages>(`${BASE}/exhibitions/${id}/contact-card`);
   }
   topDesigns(id: number, day = ''): Observable<TopDesign[]> {
     const params = day ? new HttpParams().set('day', day) : undefined;

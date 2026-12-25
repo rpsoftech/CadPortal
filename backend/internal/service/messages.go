@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -48,6 +49,8 @@ var placeholderHelp = []PlaceholderHelp{
 	{"{exhibition_dates}", "The exhibition's dates", "26 to 28 Dec 2026"},
 	{"{visit_time}", "When the visitor came, India time", "26 Dec 2026, 3:45 PM"},
 	{"{group_link}", "The exhibition's announcement group link", "https://chat.whatsapp.com/..."},
+	{"{contact_name}", "The contact card name (Settings, or the exhibition's own)", "R P Softech"},
+	{"{contact_numbers}", "The contact card numbers", "+91 98765 43210"},
 	{"{otp}", "The 6-digit code (OTP message only)", "482913"},
 }
 
@@ -117,6 +120,7 @@ func checkContactNumbers(raw string) (string, error) {
 // Message values for one send.
 type messageVars struct {
 	CustomerName, ShopName, OTP string
+	ContactName, ContactNumbers string
 	Exhibition                  db.Exhibition
 	VisitTime                   time.Time
 }
@@ -148,6 +152,8 @@ func (s *Service) render(t string, v messageVars) string {
 		"{exhibition_dates}", dates,
 		"{visit_time}", visit,
 		"{group_link}", v.Exhibition.AnnouncementLink,
+		"{contact_name}", v.ContactName,
+		"{contact_numbers}", prettyNumbers(v.ContactNumbers),
 		"{otp}", v.OTP,
 	)
 	if v.Exhibition.AnnouncementLink == "" { // no group link: drop the line that offers it
@@ -210,6 +216,8 @@ type ExhibitionMessages struct {
 	Effective       MessageTemplates  `json:"effective"`
 	EffectiveName   string            `json:"effective_contact_name"`
 	EffectiveNums   string            `json:"effective_contact_numbers"`
+	ContactCard     bool              `json:"contact_card"`      // whether the card follows the welcome
+	ContactFile     string            `json:"contact_card_file"` // the exhibition's own .vcf, if uploaded
 	PreviewOTP      string            `json:"preview_otp"`
 	PreviewWelcome  string            `json:"preview_welcome"`
 	Placeholders    []PlaceholderHelp `json:"placeholders"`
@@ -218,10 +226,11 @@ type ExhibitionMessages struct {
 func (s *Service) messagesView(ctx context.Context, e db.Exhibition) ExhibitionMessages {
 	t, name, nums := s.effectiveTemplates(ctx, e)
 	ex := messageVars{CustomerName: "Ramesh Shah", ShopName: "Shah Jewellers", OTP: "482913", Exhibition: e,
+		ContactName: name, ContactNumbers: nums,
 		VisitTime: time.Date(e.StartsOn.Time.Year(), e.StartsOn.Time.Month(), e.StartsOn.Time.Day(), 15, 45, 0, 0, s.exhibitionLocation())}
 	return ExhibitionMessages{
 		OTPTemplate: e.OtpTemplate, WelcomeTemplate: e.WelcomeTemplate, ContactName: e.ContactName, ContactNumbers: e.ContactNumbers,
-		Effective: t, EffectiveName: name, EffectiveNums: nums,
+		Effective: t, EffectiveName: name, EffectiveNums: nums, ContactCard: e.ContactCard, ContactFile: e.ContactVcfName,
 		PreviewOTP: s.render(t.OTP, ex), PreviewWelcome: s.render(t.Welcome, ex), Placeholders: placeholderHelp,
 	}
 }
@@ -239,6 +248,7 @@ type ExhibitionMessagesInput struct {
 	WelcomeTemplate string `json:"welcome_template"`
 	ContactName     string `json:"contact_name"`
 	ContactNumbers  string `json:"contact_numbers"`
+	ContactCard     *bool  `json:"contact_card"` // nil keeps it as it is
 }
 
 func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in ExhibitionMessagesInput) (ExhibitionMessages, error) {
@@ -260,11 +270,59 @@ func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in Exh
 	}
 	e, err := s.Q.UpdateExhibitionMessages(ctx, db.UpdateExhibitionMessagesParams{
 		ID: id, OtpTemplate: otp, WelcomeTemplate: welcome, ContactName: name, ContactNumbers: nums,
+		ContactCard: optBool(in.ContactCard),
 	})
 	if err != nil {
 		return ExhibitionMessages{}, mapErr(err)
 	}
 	return s.messagesView(ctx, e), nil
+}
+
+const maxVcfBytes = 100 << 10
+
+// SetExhibitionContactFile keeps an exhibition's own contact card (.vcf), sent as it is after the
+// welcome in place of the card made from the contact name and numbers. Empty data takes it off.
+func (s *Service) SetExhibitionContactFile(ctx context.Context, id int64, fileName string, data []byte) (ExhibitionMessages, error) {
+	var vcf []byte
+	name := ""
+	if len(data) > 0 {
+		if len(data) > maxVcfBytes {
+			return ExhibitionMessages{}, invalid("the contact card file is at most 100 KB")
+		}
+		text := strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff")))
+		if !utf8.Valid(data) || !strings.HasPrefix(text, "BEGIN:VCARD") || !strings.Contains(text, "END:VCARD") {
+			return ExhibitionMessages{}, invalid("that is not a contact card file (.vcf): it must start with BEGIN:VCARD")
+		}
+		vcf = data
+		name = safeFileName(strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))) + ".vcf"
+	}
+	e, err := s.Q.SetExhibitionContactVcf(ctx, db.SetExhibitionContactVcfParams{ID: id, ContactVcf: vcf, ContactVcfName: name})
+	if err != nil {
+		return ExhibitionMessages{}, mapErr(err)
+	}
+	return s.messagesView(ctx, e), nil
+}
+
+func optBool(b *bool) pgtype.Bool {
+	if b == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *b, Valid: true}
+}
+
+// prettyNumbers writes stored contact numbers (digits with the country code) as +91 98765 43210.
+func prettyNumbers(nums string) string {
+	var out []string
+	for _, n := range strings.Split(nums, ",") {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		if !strings.HasPrefix(n, "+") {
+			n = "+" + n
+		}
+		out = append(out, n)
+	}
+	return strings.Join(out, ", ")
 }
 
 // ContactCard is a vCard (.vcf) with the business name and numbers, sent after the welcome so the
@@ -303,14 +361,20 @@ func (s *Service) queueWelcome(ctx context.Context, q *db.Queries, c db.Customer
 	}
 	t, name, nums := s.effectiveTemplates(ctx, e)
 	to := []string{WhatsAppNumber(c.CountryCode, c.Mobile)}
-	body := s.render(t.Welcome, messageVars{CustomerName: c.Name, ShopName: c.ShopName, Exhibition: e, VisitTime: time.Now()})
+	body := s.render(t.Welcome, messageVars{CustomerName: c.Name, ShopName: c.ShopName, Exhibition: e, VisitTime: time.Now(),
+		ContactName: name, ContactNumbers: nums})
 	by := pgtype.Int8{Int64: uid, Valid: uid > 0}
 	cid := pgtype.Int8{Int64: c.ID, Valid: true}
 	eid := pgtype.Int8{Int64: e.ID, Valid: true}
 	if _, err := q.QueueWhatsapp(ctx, db.QueueWhatsappParams{CustomerID: cid, ExhibitionID: eid, Kind: "greeting", ToNumbers: to, Body: body, CreatedBy: by}); err != nil {
 		return err
 	}
-	if name != "" && nums != "" {
+	if e.ContactCard && len(e.ContactVcf) > 0 { // the exhibition's own card file, sent as it is
+		if _, err := q.QueueWhatsapp(ctx, db.QueueWhatsappParams{CustomerID: cid, ExhibitionID: eid, Kind: "contact_card", ToNumbers: to,
+			Body: "", FileName: e.ContactVcfName, FileData: e.ContactVcf, CreatedBy: by}); err != nil {
+			return err
+		}
+	} else if e.ContactCard && name != "" && nums != "" {
 		if _, err := q.QueueWhatsapp(ctx, db.QueueWhatsappParams{CustomerID: cid, ExhibitionID: eid, Kind: "contact_card", ToNumbers: to,
 			Body: "", FileName: safeFileName(name) + ".vcf", FileData: ContactCard(name, nums), CreatedBy: by}); err != nil {
 			return err

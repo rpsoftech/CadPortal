@@ -48,6 +48,9 @@ Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up t
 - Staff may save without the code (marked "not checked") unless the Settings switch "Staff must check every new number" is on (migration 000030). The switch only applies while WhatsApp is set up.
 - Customers list: filter and column for checked / not checked.
 - Messages to many people (top designs) go only to numbers checked with a code or known to be on WhatsApp from an earlier send.
+- Contact card: each exhibition can switch it off, or take its own uploaded .vcf (sent as it is through send_media_64; Keyur checked on Dec 25 that a .vcf sent that way opens as "Add contact"). Tags {contact_name} and {contact_numbers} work in the welcome. Settings can send a test card.
+- A welcome that failed (wrong address, server down) no longer counts as sent: the next visit sends it again.
+- Bulk photos and sizes: backend/cmd/bulkupload (PR 155), CSV code,name,category,size,ref_weight_g,ref_metal plus a photo folder named by code.
 
 ## Built so far (PR 152)
 - **Migrations:** 000021 codes; 000022 exhibitions, customers, visits, orders, lines, whatsapp_messages log and the reception role; 000024 app_settings; 000025 country code split; 000026 OTP challenges; 000027 wording, opt-out and outbox; 000028 customer_contacts, staff checks and card photo; 000029 liked designs.

@@ -178,7 +178,10 @@ export interface PortalSettings {
           </div>
         </form>
         <h2>Test WhatsApp</h2>
-        <p class="muted">Sends one short message with the saved address and token.</p>
+        <p class="muted">
+          Sends one short message, or the contact card below, with the saved address and token. Save
+          first.
+        </p>
         <div class="row wrap">
           <mat-form-field appearance="outline" class="cc">
             <mat-label>Code</mat-label>
@@ -190,6 +193,9 @@ export interface PortalSettings {
           </mat-form-field>
           <button matButton="tonal" type="button" (click)="sendTest()" [disabled]="testing()">
             Send a test message
+          </button>
+          <button matButton type="button" (click)="sendTest(true)" [disabled]="testing()">
+            Send a test contact card
           </button>
         </div>
         @if (testResult(); as r) {
@@ -378,7 +384,7 @@ export class SettingsComponent {
     return KIND_LABELS[kind] ?? kind;
   }
 
-  sendTest(): void {
+  sendTest(card = false): void {
     const mobile = this.testMobile.value.trim();
     if (!mobile) {
       this.error.set('Type a mobile number for the test message');
@@ -386,7 +392,7 @@ export class SettingsComponent {
     }
     this.testing.set(true);
     this.testResult.set(null);
-    this.api.whatsappTest(this.testCc.value.trim(), mobile).subscribe({
+    this.api.whatsappTest(this.testCc.value.trim(), mobile, card).subscribe({
       next: (r) => {
         this.testResult.set(r);
         this.testing.set(false);

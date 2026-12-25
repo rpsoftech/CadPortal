@@ -203,6 +203,9 @@ type Exhibition struct {
 	WelcomeTemplate  string             `json:"welcome_template"`
 	ContactName      string             `json:"contact_name"`
 	ContactNumbers   string             `json:"contact_numbers"`
+	ContactCard      bool               `json:"contact_card"`
+	ContactVcf       []byte             `json:"contact_vcf"`
+	ContactVcfName   string             `json:"contact_vcf_name"`
 }
 
 type ExhibitionOrder struct {

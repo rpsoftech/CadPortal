@@ -3340,6 +3340,62 @@
           "response": []
         },
         {
+          "name": "Upload an exhibition's own contact card file (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/contact-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "contact-card"
+              ],
+              "query": []
+            },
+            "description": "A .vcf (BEGIN:VCARD ... END:VCARD), at most 100 KB, sent as it is after the welcome in place of the card made from the contact name and numbers.\n\nResponses: 200: The exhibition's messages, with contact_card_file; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove an exhibition's own contact card file (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/contact-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "contact-card"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: The exhibition's messages; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
           "name": "The exhibition's WhatsApp wording, contact card and a preview (stall roles)",
           "request": {
             "method": "GET",
@@ -3358,7 +3414,7 @@
               ],
               "query": []
             },
-            "description": "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {otp}. Empty fields use the Settings default, then the built-in wording.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {contact_name} {contact_numbers} {otp}. Empty fields use the Settings default, then the built-in wording.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },
@@ -3389,7 +3445,7 @@
             "description": "An unknown {tag} is refused. The welcome and the contact card (.vcf) go once per visitor, through the send queue.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"+91 98765 43210, +91 98765 43211\"\n}",
+              "raw": "{\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"+91 98765 43210, +91 98765 43211\",\n  \"contact_card\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3887,9 +3943,16 @@
                 "settings",
                 "whatsapp-test"
               ],
-              "query": []
+              "query": [
+                {
+                  "key": "card",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
             },
-            "description": "Answers 200 whether or not it was sent; error holds the WhatsApp server's reason and server the address the portal called.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
+            "description": "Answers 200 whether or not it was sent; error holds the WhatsApp server's reason and server the address the portal called. With card=1 it sends the Settings contact card (.vcf) through send_media_64 instead.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"9876543210\"\n}",

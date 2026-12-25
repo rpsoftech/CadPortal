@@ -30,6 +30,8 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.PUT("/exhibitions/:id", admin, h.updateExhibition)
 	v1.POST("/exhibitions/:id/visitor-token", admin, h.newVisitorToken)
 	v1.GET("/exhibitions/:id/messages", stall, h.getExhibitionMessages)
+	v1.PUT("/exhibitions/:id/contact-card", admin, h.setExhibitionContactFile)
+	v1.DELETE("/exhibitions/:id/contact-card", admin, h.clearExhibitionContactFile)
 	v1.PUT("/exhibitions/:id/messages", admin, h.updateExhibitionMessages)
 	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
 	v1.GET("/exhibitions/:id/top-designs", stall, h.topDesigns)
@@ -417,11 +419,16 @@ func (h *H) sendExOrder(c *gin.Context) {
 
 // whatsappTest sends one test message with the saved WhatsApp settings and answers the result,
 // including the WhatsApp server's own reason when it fails.
+// With ?card=1 it sends the contact card (.vcf) instead of a text.
 func (h *H) whatsappTest(c *gin.Context) {
 	if in, ok := bindOTP(c); ok {
-		out, err := h.S.SendWhatsAppTest(c, in)
+		send, what := h.S.SendWhatsAppTest, "test message"
+		if c.Query("card") == "1" || c.Query("card") == "true" {
+			send, what = h.S.SendWhatsAppTestCard, "test contact card"
+		}
+		out, err := send(c, in)
 		if err == nil {
-			auditNote(c, "settings", "whatsapp", "test message")
+			auditNote(c, "settings", "whatsapp", what)
 		}
 		respond(c, http.StatusOK, out, err)
 	}
@@ -432,6 +439,45 @@ func (h *H) whatsappLog(c *gin.Context) {
 	failed := c.Query("failed") == "1" || c.Query("failed") == "true"
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	out, err := h.S.WhatsAppLog(c, failed, c.Query("kind"), limit)
+	respond(c, http.StatusOK, out, err)
+}
+
+// setExhibitionContactFile takes an exhibition's own contact card: multipart with a "file" part (.vcf).
+func (h *H) setExhibitionContactFile(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 200<<10)
+	fh, err := c.FormFile("file")
+	if err != nil {
+		badRequest(c, "expected multipart/form-data with a \"file\" part (a .vcf contact card, at most 100 KB)")
+		return
+	}
+	f, err := fh.Open()
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 101<<10))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := h.S.SetExhibitionContactFile(c, id, fh.Filename, data)
+	if err == nil {
+		auditNote(c, "exhibition", idStr(id), "contact card file")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) clearExhibitionContactFile(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.SetExhibitionContactFile(c, id, "", nil)
 	respond(c, http.StatusOK, out, err)
 }
 

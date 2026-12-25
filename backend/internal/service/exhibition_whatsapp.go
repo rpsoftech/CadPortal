@@ -144,6 +144,16 @@ type WhatsAppTest struct {
 // the address and token in one go. A failure is answered, not returned as an error, so the screen
 // can show the WhatsApp server's own reason.
 func (s *Service) SendWhatsAppTest(ctx context.Context, in OTPInput) (WhatsAppTest, error) {
+	return s.sendWhatsAppTest(ctx, in, false)
+}
+
+// SendWhatsAppTestCard sends the Settings screen's contact card (.vcf, as a document through
+// send_media_64) to one number, so an admin can see how it opens on a phone.
+func (s *Service) SendWhatsAppTestCard(ctx context.Context, in OTPInput) (WhatsAppTest, error) {
+	return s.sendWhatsAppTest(ctx, in, true)
+}
+
+func (s *Service) sendWhatsAppTest(ctx context.Context, in OTPInput, card bool) (WhatsAppTest, error) {
 	cc, mobile, err := NormalizePhone(in.CountryCode, in.Mobile)
 	if err != nil {
 		return WhatsAppTest{}, err
@@ -155,14 +165,36 @@ func (s *Service) SendWhatsAppTest(ctx context.Context, in OTPInput) (WhatsAppTe
 		out.Error = "WhatsApp sending is not set up: save the server address and token first"
 		return out, nil
 	}
-	if c, ok := sender.(*whatsapp.Client); ok {
-		out.Server = c.BaseURL + "/v1/send_message"
+	path := "/v1/send_message"
+	var res whatsapp.Results
+	if card {
+		st, err := s.loadSettings(ctx)
+		if err != nil {
+			return out, err
+		}
+		if st.contactName == "" || st.contactNum == "" {
+			out.Error = "no contact card is set: save a contact card name and numbers first"
+			return out, nil
+		}
+		path = "/v1/send_media_64"
+		res, err = sender.SendDocument(ctx, []string{to}, safeFileName(st.contactName)+".vcf", ContactCard(st.contactName, st.contactNum), "")
+		if c, ok := sender.(*whatsapp.Client); ok {
+			out.Server = c.BaseURL + path
+		}
+		return finishTest(out, to, res, err), nil
 	}
-	res, err := sender.SendText(ctx, []string{to}, "Test message from the CAD portal. WhatsApp sending works.")
+	if c, ok := sender.(*whatsapp.Client); ok {
+		out.Server = c.BaseURL + path
+	}
+	res, err = sender.SendText(ctx, []string{to}, "Test message from the CAD portal. WhatsApp sending works.")
+	return finishTest(out, to, res, err), nil
+}
+
+func finishTest(out WhatsAppTest, to string, res whatsapp.Results, err error) WhatsAppTest {
 	if err = sentTo(to, res, err); err != nil {
 		out.Error = err.Error()
-		return out, nil
+		return out
 	}
 	out.Sent = true
-	return out, nil
+	return out
 }
