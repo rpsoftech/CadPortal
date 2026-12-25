@@ -1378,6 +1378,43 @@
           "response": []
         },
         {
+          "name": "Lock a design to one alloy, or unlock it (editors)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/designs/{{id}}/alloy-lock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "designs",
+                "{{id}}",
+                "alloy-lock"
+              ],
+              "query": []
+            },
+            "description": "Order lines for a locked design take only that alloy, and its weight tag shows only that alloy's weight. An empty metal_code unlocks it.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this; 404: Not found",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metal_code\": \"925\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Duplicate a design (designer, admin)",
           "request": {
             "method": "POST",
@@ -4971,10 +5008,10 @@
               ],
               "query": []
             },
-            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
+            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 or 2 chosen metals (metal_codes) of the design's first variation (only the locked alloy for a design locked to one). layout folded (default) prints two 27.7 mm halves, each with the QR code and the code, the size or weights on the back half, and a blank tail; single prints one strip. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12\n}",
+              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12,\n  \"layout\": \"folded\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

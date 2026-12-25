@@ -21,7 +21,7 @@ export interface PrintTagsData {
 }
 
 /** The most weights one 12 mm tag has room for. */
-export const MAX_TAG_METALS = 3;
+export const MAX_TAG_METALS = 2;
 
 /** Splits typed or pasted codes on new lines, commas and spaces. */
 export function parseTagCodes(text: string): string[] {
@@ -33,7 +33,7 @@ export function parseTagCodes(text: string): string[] {
 
 /**
  * Prints item tags for the thermal label printer, one 81 x 12 mm tag per page: the QR code (the
- * design code only) and the code in large type, with either the size or the weight in up to three
+ * design code only) and the code in large type, with either the size or the weight in up to two
  * metals the person picks.
  */
 @Component({

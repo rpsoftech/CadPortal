@@ -769,6 +769,23 @@ paths:
       responses:
         "204": {description: Deleted}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/designs/{id}/alloy-lock:
+    put:
+      tags: [Designs]
+      summary: "Lock a design to one alloy, or unlock it (editors)"
+      description: "Order lines for a locked design take only that alloy, and its weight tag shows only that alloy's weight. An empty metal_code unlocks it."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [metal_code], properties: {metal_code: {type: string, example: "925"}}}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {locked_alloy: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/designs/{id}/duplicate:
     post:
       tags: [Designs]
@@ -2797,7 +2814,7 @@ paths:
     post:
       tags: [Exhibitions]
       summary: "Item tags for a thermal label printer, one tag per page (stall roles)"
-      description: "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them."
+      description: "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 or 2 chosen metals (metal_codes) of the design's first variation (only the locked alloy for a design locked to one). layout folded (default) prints two 27.7 mm halves, each with the QR code and the code, the size or weights on the back half, and a blank tail; single prints one strip. Unknown codes are a 422 listing them."
       requestBody:
         required: true
         content:
@@ -2810,9 +2827,10 @@ paths:
                 category_id: {type: integer, format: int64}
                 copies: {type: integer, minimum: 1, maximum: 50}
                 format: {type: string, enum: [item, weights]}
-                metal_codes: {type: array, maxItems: 3, items: {type: string}}
+                metal_codes: {type: array, maxItems: 2, items: {type: string}}
                 width_mm: {type: number, example: 81}
                 height_mm: {type: number, example: 12}
+                layout: {type: string, enum: [folded, single], default: folded}
       responses:
         "200":
           description: PDF

@@ -46,8 +46,8 @@ func (t TagSize) normalized() (TagSize, error) {
 
 // RenderItemTags draws one tag per page. With weights, the second line holds the gross weight in
 // each metal instead of the size. With folded, the tag folds in half (the owner's tags, Dec 2026):
-// each half gets its own QR code; the front half the code, large, and the back half the size, or
-// one line per metal weight (without a QR code there, so three weights stay legible). Each half is
+// both halves get the QR code and the code; an item tag prints the same on both halves (with the
+// size), a weight tag adds two metal weights at most on the back half. Each half is
 // FoldHalfMM long; the rest of the tag is a blank tail. Nothing crosses the fold, which is marked with
 // short ticks. Both halves read the right way up when the tag is turned over sideways.
 func RenderItemTags(items []service.TagItem, size TagSize, weights, folded bool) ([]byte, error) {
@@ -87,33 +87,38 @@ func RenderItemTags(items []service.TagItem, size TagSize, weights, folded bool)
 			continue
 		}
 		half := FoldHalfMM
-		// Front half: QR and the code, large.
+		// Front half: QR and the code (with the size on an item tag, as on the back).
 		qrEnd, err := drawTagQR(pdf, it.Code, 0, sz.HeightMM)
 		if err != nil {
 			return nil, err
 		}
-		drawTagText(pdf, code, nil, qrEnd+1.0, half-tagMarginMM, sz.HeightMM)
+		var front []string
+		if !weights && it.Size != "" {
+			front = []string{tr("Size " + it.Size)}
+		}
+		drawTagText(pdf, code, front, qrEnd+1.0, half-tagMarginMM, sz.HeightMM)
+		// Back half: QR again and the code, then the size or the weights (two at most fit).
+		qrEnd, err = drawTagQR(pdf, it.Code, half, sz.HeightMM)
+		if err != nil {
+			return nil, err
+		}
+		var lines []string
 		if weights {
-			// Back half: one line per weight, using the whole half.
-			var lines []string
 			if len(it.Weights) == 0 {
 				lines = []string{"No weight yet"}
 			}
-			for _, w := range it.Weights {
+			for i, w := range it.Weights {
+				if i == 2 {
+					break
+				}
 				g := w.GrossG + "g"
 				if w.GrossG == "" {
 					g = "-"
 				}
 				lines = append(lines, tr(w.Metal+" "+g))
 			}
-			drawTagLines(pdf, lines, half+tagMarginMM+0.5, 2*half-tagMarginMM, sz.HeightMM)
+			drawTagLines(pdf, append([]string{code}, lines...), qrEnd+1.0, 2*half-tagMarginMM, sz.HeightMM)
 		} else {
-			// Back half: QR again, then the code small and the size.
-			qrEnd, err = drawTagQR(pdf, it.Code, half, sz.HeightMM)
-			if err != nil {
-				return nil, err
-			}
-			var lines []string
 			if it.Size != "" {
 				lines = []string{tr("Size " + it.Size)}
 			}

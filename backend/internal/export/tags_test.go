@@ -44,8 +44,8 @@ func TestFoldedTags(t *testing.T) {
 		if err != nil || strings.Count(string(pdf), "/Type /Page\n") != 2 {
 			t.Fatalf("weights=%v: %v", weights, err)
 		}
-		if weights && (!strings.Contains(string(pdf), "925 8.700g") || !strings.Contains(string(pdf), "No weight yet")) {
-			t.Error("weight lines missing")
+		if weights && (!strings.Contains(string(pdf), "18KY 10.010g") || strings.Contains(string(pdf), "925 8.700g") || !strings.Contains(string(pdf), "No weight yet")) {
+			t.Error("two weights at most on the back half")
 		}
 		if !weights && !strings.Contains(string(pdf), "Size 6 inch") {
 			t.Error("size missing")
