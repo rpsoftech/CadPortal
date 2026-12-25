@@ -20,8 +20,62 @@ export interface PrintTagsData {
   label?: string;
 }
 
-/** The most weights one 12 mm tag has room for. */
-export const MAX_TAG_METALS = 2;
+/**
+ * The folding tag's print settings, kept on this computer: each printable half's length (measured
+ * with a caliper on a printed tag, Dec 25: 27.6 mm each) and how far right the print moves (the
+ * owner's PC42t printed 1.7 mm too far left).
+ */
+export interface TagPrintSettings {
+  fold_mm: number;
+  half2_mm: number;
+  shift_mm: number;
+}
+export const DEFAULT_TAG_PRINT: TagPrintSettings = { fold_mm: 27.6, half2_mm: 27.6, shift_mm: 1.7 };
+const LIMITS: Record<keyof TagPrintSettings, [number, number]> = {
+  fold_mm: [10, 60],
+  half2_mm: [10, 60],
+  shift_mm: [-10, 10],
+};
+const PRINT_KEY = 'cadportal.tagPrint';
+
+/** Keeps each setting within what the server takes, else its default. */
+export function cleanTagPrint(
+  v: Partial<Record<keyof TagPrintSettings, unknown>> | null,
+): TagPrintSettings {
+  const out = { ...DEFAULT_TAG_PRINT };
+  for (const k of Object.keys(LIMITS) as (keyof TagPrintSettings)[]) {
+    const raw = v?.[k];
+    const n = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+    const [lo, hi] = LIMITS[k];
+    if (Number.isFinite(n) && n >= lo && n <= hi) out[k] = n;
+  }
+  return out;
+}
+
+export function loadTagPrint(
+  store: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage,
+): TagPrintSettings {
+  try {
+    const raw = store?.getItem(PRINT_KEY);
+    return cleanTagPrint(raw ? JSON.parse(raw) : null);
+  } catch {
+    return { ...DEFAULT_TAG_PRINT };
+  }
+}
+
+export function saveTagPrint(
+  v: TagPrintSettings,
+  store: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage,
+): void {
+  try {
+    store?.setItem(PRINT_KEY, JSON.stringify(v));
+  } catch {
+    // Storage can be refused (private window); the settings then last for this print only.
+  }
+}
+
+/** The most weights one 12 mm folding tag has room for: two on each half. */
+export const MAX_TAG_METALS = 4;
 
 /** Splits typed or pasted codes on new lines, commas and spaces. */
 export function parseTagCodes(text: string): string[] {
@@ -101,11 +155,35 @@ export function parseTagCodes(text: string): string[] {
         <input matInput type="number" min="1" max="50" [formControl]="copies" />
       </mat-form-field>
       <mat-checkbox [formControl]="folded">
-        Folding tag: two 27.7 mm halves and a blank tail; the code on the front half,
-        {{ format.value === 'weights' ? 'the weights' : 'a second QR code and the size' }} on the
-        back
+        Folding tag: two halves and a blank tail; the QR code and code on both halves,
+        {{
+          format.value === 'weights'
+            ? 'weights 1 and 3 on the front, 2 and 4 on the back'
+            : 'the size on both'
+        }}
       </mat-checkbox>
-      <p class="muted">One 81 x 12 mm tag per page, for the thermal label printer.</p>
+      <div class="row">
+        <mat-form-field appearance="outline" class="num">
+          <mat-label>Move right (mm)</mat-label>
+          <input matInput type="number" step="0.1" min="-10" max="10" [formControl]="shift" />
+          <mat-hint>Minus moves left</mat-hint>
+        </mat-form-field>
+        @if (folded.value) {
+          <mat-form-field appearance="outline" class="num">
+            <mat-label>First half (mm)</mat-label>
+            <input matInput type="number" step="0.1" min="10" max="60" [formControl]="fold" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="num">
+            <mat-label>Second half (mm)</mat-label>
+            <input matInput type="number" step="0.1" min="10" max="60" [formControl]="half2" />
+          </mat-form-field>
+        }
+      </div>
+      <p class="muted">
+        One 81 x 12 mm tag per page. To print: Scale 100% (Actual size), Margins None, and the
+        printer's own media width set to the label (81 mm). The move and the halves are saved on
+        this computer.
+      </p>
       @if (error()) {
         <div class="error-box" role="alert">{{ error() }}</div>
       }
@@ -131,6 +209,14 @@ export function parseTagCodes(text: string): string[] {
       flex-wrap: wrap;
       gap: 4px 12px;
     }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+    }
+    .num {
+      max-width: 150px;
+    }
     .copies {
       max-width: 160px;
     }
@@ -151,6 +237,10 @@ export class PrintTagsDialogComponent {
   protected readonly category = new FormControl(0, { nonNullable: true });
   protected readonly copies = new FormControl(1, { nonNullable: true });
   protected readonly folded = new FormControl(true, { nonNullable: true });
+  private readonly saved = loadTagPrint();
+  protected readonly fold = new FormControl(this.saved.fold_mm, { nonNullable: true });
+  protected readonly half2 = new FormControl(this.saved.half2_mm, { nonNullable: true });
+  protected readonly shift = new FormControl(this.saved.shift_mm, { nonNullable: true });
 
   protected readonly categories = rxResource({ stream: () => this.api.categories() });
   private readonly metalList = rxResource({ stream: () => this.api.metals() });
@@ -181,6 +271,17 @@ export class PrintTagsDialogComponent {
     );
   }
 
+  /** The print settings as typed, kept for this computer. */
+  private settings(): TagPrintSettings {
+    const v = cleanTagPrint({
+      fold_mm: this.fold.value,
+      half2_mm: this.half2.value,
+      shift_mm: this.shift.value,
+    });
+    saveTagPrint(v);
+    return v;
+  }
+
   print(): void {
     this.busy.set(true);
     this.error.set('');
@@ -194,6 +295,7 @@ export class PrintTagsDialogComponent {
         format: this.format.value,
         metal_codes: weights ? this.picked() : [],
         layout: this.folded.value ? 'folded' : 'single',
+        ...this.settings(),
       })
       .subscribe({
         next: (b) => {

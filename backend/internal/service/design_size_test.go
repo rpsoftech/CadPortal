@@ -89,7 +89,7 @@ func TestWeightTags(t *testing.T) {
 	if len(items[1].Weights) != 0 {
 		t.Errorf("a design with no variation has weights: %+v", items[1].Weights)
 	}
-	for _, metals := range [][]string{nil, {"22KY", "18KY", "18KR", "14KY"}} {
+	for _, metals := range [][]string{nil, {"22KY", "18KY", "18KR", "14KY", "9KY"}} {
 		if _, err := s.TagItems(ctx, TagsRequest{Codes: []string{"LR-Sample-1"}, Format: TagFormatWeights, MetalCodes: metals}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("metals %v: %v", metals, err)
 		}

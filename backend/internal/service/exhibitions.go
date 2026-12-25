@@ -990,8 +990,8 @@ func tagWeight(w db.ListTagWeightsRow) TagWeight {
 	return t
 }
 
-// MaxTagMetals is how many weights fit on a tag: two, on the back half of the owner's folding tag.
-const MaxTagMetals = 2
+// MaxTagMetals is how many weights fit on a tag: four, two on each half of the owner's folding tag.
+const MaxTagMetals = 4
 
 const (
 	TagFormatItem    = "item"    // QR, code and size (exhibition idols)
