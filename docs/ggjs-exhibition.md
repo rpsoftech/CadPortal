@@ -1,0 +1,118 @@
+# GGJS exhibition module: knowledge base
+
+Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up this module. Statements marked "Keyur:" are his own decisions. Check anything time-sensitive against the repo and PR before you rely on it.
+
+## What it is
+- A module inside the existing CAD portal (repo rpsoftech/CadPortal). Same login, no new portal.
+- It serves the GGJS jewelry exhibitions (silver idols): Dec 26-28 2026 and Jan 1-3 2027, with more to come.
+- Stack: Go backend (sqlc, Postgres migrations, AUTO_MIGRATE on startup) and an Angular frontend (yarn 4).
+- Work branch: ggjs/exhibition-dec26. PR: https://github.com/rpsoftech/CadPortal/pull/152
+
+## Key decisions (Keyur)
+- **Items:** item name = design + variant + size (e.g. "Ganesh Ji design 1 size 1"). Stock is kept in pieces and grams (phase 2).
+- **Design codes:** typed by hand and unique without regard to case. Migration 000021 adds a lower(code) index, which fails if two codes differ only by case.
+- **Size:** plain text, for reference only. It prints on the order slip and the factory order. A custom size per order may come later.
+- **Order:** design no + pieces + purity (melting). It is confirmed after the event, with an advance and a delivery date, then goes to the factory.
+- **Tags:** thermal label printer, 81 mm long x 12 mm wide.
+  - Idol tag: QR (design code) on the left, readable code and size beside it, so staff can type the code if the QR won't scan.
+  - Second tag, for CAD designs sampled in silver and shown as gold: QR, code and weight per purity. Staff pick up to 3 purities at print time.
+- **Electroformed idols:** 999 only, images only.
+- **Staff and roles:** Keyur creates staff logins on a Staff page. One person can hold several roles.
+  - Reception cannot see CAD files, original costing or the gross/net difference.
+  - Reception sees gross weight for every purity.
+- **Settings:** nothing hard coded. A Settings page holds the WhatsApp API address and token (token hidden) and the portal's public address.
+- **Per exhibition:** each exhibition has its own form, QR, group link and editable WhatsApp templates (OTP, welcome).
+  - Tags: {customer_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {otp} {group_link}.
+- **Visitors:**
+  - A visitor fills the form via QR and verifies their own number by WhatsApp OTP.
+  - Details are prefilled by number only after the OTP. Staff have a skip button if sending fails, and can edit the details.
+- **Phone storage:** the country code goes in its own column (digits, no plus), with the number in another. They are joined only when sending. Default country is India (91). Input is cleaned, and the duplicate check covers both columns.
+- **Shops:** a shop can have several owners or managers. Staff (not the visitor) add the extra numbers, check them against the visiting card (a "checked by staff" mark plus a card photo), and mark them from the send result.
+- **Sends:** one API call can go to many numbers, and the API answers true or false for each (false usually means not on WhatsApp).
+  - Sends go out with a pause between them, never as a mass blast (default 20 s).
+  - A contact card (.vcf) follows the welcome message.
+  - Future invites go only to numbers that are on WhatsApp. Opt-out is respected.
+- **CRM (planned, not built yet):** 3 staff take visitor info (interested or not), all staff see customers and add remarks, and a follow-up list is assigned to one of two callers. Follow-ups every 5-6 days, with a cooldown. Call recordings can be uploaded.
+- **Extras (Keyur: "Everything"):** day-end top designs, a liked-designs list sent on WhatsApp, and paper backup slips. Admins can also send the top designs list to visitors who agreed to updates.
+- **Past visitors:** come from Keyur's sheet via CSV import (match by mobile, with column mapping and a preview).
+
+## WhatsApp API (rpsoftech/whatsapp-http-api-2)
+- Requests, with header X-Api-Token: POST {base}/v1/send_message with {to, msg}, and POST {base}/v1/send_media_64 with {to, msg, fileName, base64}. Client: backend/internal/whatsapp.
+- "to" holds number strings with the country code and no plus. The response maps each number to true/false.
+- Never paste the token in chat. It goes on the Settings page, or in env WHATSAPP_API_TOKEN.
+
+## Built so far (PR 152)
+- **Migrations:** 000021 codes; 000022 exhibitions, customers, visits, orders, lines, whatsapp_messages log and the reception role; 000024 app_settings; 000025 country code split; 000026 OTP challenges; 000027 wording, opt-out and outbox; 000028 customer_contacts, staff checks and card photo; 000029 liked designs.
+- **Stage 1:** visitor OTP form, order entry, size field, both tags, order slip, Reception limits, settings page, staff page.
+- **Stage 2:** templates, shop contacts, CSV import, send queue, opt-out, .vcf, top designs (plus sending them), liked list, backup slips.
+- **S3_KEY_PREFIX** (commit 6c78b27): optional env var that keeps an installation's files in one folder of a shared bucket, e.g. `S3_KEY_PREFIX=test/`. Empty by default, so staging and production are unchanged. Keys in the database stay without the folder; set it before the first upload and never change it. A bad value stops the API at start.
+- **Checks:** all 9 GitHub checks pass on 6c78b27 (Go tests, sqlc, vulncheck, Angular build and tests, Playwright, backup and multi-instance stacks). A smoke run against a fake WhatsApp server worked (OTP, welcome and vcf through the queue, batched contacts with per-number results, import, backup slip PDF).
+
+## Known gaps
+- Import takes CSV only, so save the sheet as CSV.
+- The .vcf contact card is untested on the real API.
+- A welcome to staff-added contacts says they visited "now".
+- Top designs is a screen, with no day-end WhatsApp to the team. The liked list has no photos.
+
+## Deploy
+- **Production:** runs only tagged versions. Merging to main doesn't change it.
+- **Staging (https://cadportal-staging.goldenoakjewels.in/):**
+  - An image is built for each commit on main that passes CI.
+  - A timer on the server runs scripts/deploy.sh staging, which pulls the image and restarts the app. The database keeps running, and migrations apply on startup.
+  - So PR 152 must be merged to main before staging gets it. As of 13:30 IST on 25 Dec it was NOT merged, and the merge waits on Keyur's yes.
+- **Storage:**
+  - With the backup service on (`COMPOSE_PROFILES=backup`), each backup copies the database AND every file in the bucket (the whole bucket, test copy files included) to the backup bucket. Without it, nothing is backed up.
+  - Every stored file name has a random part (e.g. media/<code>/<random>.jpg), so two copies sharing a bucket don't overwrite each other; S3_KEY_PREFIX also gives the test copy its own folder.
+  - Each copy deletes only files listed in its own database.
+
+### Test copy on the same server, another port
+1. Clone and set up:
+   ```
+   git clone https://github.com/rpsoftech/CadPortal /opt/cadportal-test
+   cd /opt/cadportal-test && git checkout ggjs/exhibition-dec26
+   cp .env.example .env
+   ```
+2. In .env, set a new POSTGRES_PASSWORD and a JWT_SECRET of 32 or more characters. Also set a free WEB_PORT (e.g. 8081), APP_BASE_URL for its own domain, and a test WhatsApp number (or leave it empty and fill it on Settings).
+3. For storage, use `STORAGE=local`, or the shared bucket with `S3_KEY_PREFIX=test/`. Leave `COMPOSE_PROFILES` empty: the copy must not run the backup service against staging's backup bucket, because its retention would thin staging's dumps.
+4. Start the copy:
+   ```
+   docker compose -p cadportal-test -f docker-compose.prod.yml up -d --build
+   ```
+5. Create its first admin:
+   ```
+   docker compose -p cadportal-test -f docker-compose.prod.yml exec api /app/adduser -email you@example.com -role admin
+   ```
+6. Put Caddy in front for https (see deploy/Caddyfile.example).
+- ALWAYS pass -p cadportal-test. Without it, the copy takes over the staging containers, and `down -v` would wipe the staging database.
+- Never run deploy.sh or the staging timer for the copy, because they pull main.
+- Give testers a separate test login, not the main admin.
+
+### Clean-up of the test copy
+1. Delete its containers, database and local uploads:
+   ```
+   cd /opt/cadportal-test && docker compose -p cadportal-test -f docker-compose.prod.yml down -v
+   ```
+2. Delete the folder, then remove its Caddy entry and reload Caddy:
+   ```
+   rm -rf /opt/cadportal-test
+   ```
+3. If it used the bucket with a prefix, delete only the test/ folder. Without a prefix, its files sit mixed in with staging's and need manual clean-up.
+
+## Local dev and testing notes (from the build session)
+- Start Postgres 16 with `sudo pg_ctlcluster 16 main start` (user cad/cad).
+- Point tests at a local database with TEST_DATABASE_URL (see .env.example).
+- Install sqlc v1.31.1 with go install.
+- For the frontend, run `node .yarn/releases/yarn-4.18.1.cjs install` (corepack can't fetch yarn).
+- Never run prettier on all of src/app. It reformats untouched files.
+
+## Waiting on Keyur
+- Yes to merge PR 152 into main, so staging gets it (not merged as of 13:45 IST, 25 Dec).
+- Enter the WhatsApp settings and public address on staging.
+- The group link, the idol upload with photos (about 1 hour), the CSV of past visitors, staff logins and a test of the contact card.
+
+## Open until Jan 1
+- 999 lock per category or per design.
+- How advances are taken.
+- When follow-ups stop.
+- How long call recordings are kept.
+- Delivery date per order or per item.
