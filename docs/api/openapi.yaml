@@ -2208,8 +2208,69 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {type: object, properties: {enabled: {type: boolean}}}
+              schema: {type: object, properties: {enabled: {type: boolean}, staff_otp_required: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/whatsapp/log:
+    get:
+      tags: [Exhibitions]
+      summary: "Recent WhatsApp sends, newest first (admin)"
+      description: "Codes (masked), welcomes, contact cards, order slips and design lists, each with its status and, when it failed, the WhatsApp server's own reason."
+      parameters:
+        - {name: failed, in: query, schema: {type: string, enum: ["1", "true"]}, description: "Failures only"}
+        - {name: kind, in: query, schema: {type: string, enum: [otp, greeting, contact_card, order, liked_designs, top_designs]}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    kind: {type: string}
+                    to_number: {type: string}
+                    body: {type: string}
+                    status: {type: string, enum: [sent, failed]}
+                    error: {type: string}
+                    created_at: {type: string, format: date-time}
+                    customer_id: {type: integer, nullable: true}
+                    customer_name: {type: string}
+                    sent_by_name: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/settings/whatsapp-test:
+    post:
+      tags: [Exhibitions]
+      summary: "Send one test WhatsApp message with the saved settings (admin)"
+      description: "Answers 200 whether or not it was sent; error holds the WhatsApp server's reason and server the address the portal called."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile]
+              properties:
+                country_code: {type: string, example: "91"}
+                mobile: {type: string, example: "9876543210"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  to: {type: string}
+                  sent: {type: boolean}
+                  error: {type: string}
+                  server: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /api/v1/stall/designs:
     get:
       tags: [Exhibitions]
@@ -2265,6 +2326,7 @@ paths:
                 contact_name: {type: string}
                 contact_numbers: {type: string}
                 send_interval_seconds: {type: integer, description: "0 resets to the default (20)"}
+                staff_otp_required: {type: boolean, description: "Staff must check a new customer's number with a WhatsApp code (no save without it)"}
       responses:
         "200":
           description: OK
@@ -2323,8 +2385,8 @@ paths:
     get:
       tags: [Exhibitions]
       summary: "Search the customer list (stall roles)"
-      description: "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors."
-      parameters: [{name: q, in: query, schema: {type: string}}, {name: exhibition_id, in: query, schema: {type: integer, format: int64}}, {$ref: "#/components/parameters/Limit"}, {$ref: "#/components/parameters/Offset"}]
+      description: "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors; `checked` yes or no keeps numbers checked, or not checked, with a WhatsApp code."
+      parameters: [{name: q, in: query, schema: {type: string}}, {name: exhibition_id, in: query, schema: {type: integer, format: int64}}, {name: checked, in: query, schema: {type: string, enum: ["yes", "no"]}}, {$ref: "#/components/parameters/Limit"}, {$ref: "#/components/parameters/Offset"}]
       responses:
         "200":
           description: OK
@@ -3574,6 +3636,7 @@ components:
         contact_name: {type: string}
         contact_numbers: {type: string}
         send_interval_seconds: {type: integer, description: "Pause between queued messages, 5 to 600; default 20"}
+        staff_otp_required: {type: boolean}
         built_in: {type: object}
         placeholders: {type: array, items: {type: object}}
     CustomerInput:

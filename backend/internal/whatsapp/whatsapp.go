@@ -26,9 +26,20 @@ type Client struct {
 	HTTP    *http.Client
 }
 
+// BaseURL cleans a server address: spaces, trailing slashes and a trailing /v1 go, because the
+// server's own Postman collection writes its address as http://host:port/v1 and the client adds
+// /v1 itself.
+func BaseURL(raw string) string {
+	u := strings.TrimRight(strings.TrimSpace(raw), "/")
+	for strings.HasSuffix(strings.ToLower(u), "/v1") {
+		u = strings.TrimRight(u[:len(u)-3], "/")
+	}
+	return u
+}
+
 // New returns a client, or nil when the base URL or token is empty (sending switched off).
 func New(baseURL, token string) *Client {
-	baseURL, token = strings.TrimRight(strings.TrimSpace(baseURL), "/"), strings.TrimSpace(token)
+	baseURL, token = BaseURL(baseURL), strings.TrimSpace(token)
 	if baseURL == "" || token == "" {
 		return nil
 	}
@@ -121,16 +132,20 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 	req.Header.Set("X-Api-Token", c.Token)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("WhatsApp server unreachable: %w", scrub(err, c.Token))
+		return nil, fmt.Errorf("WhatsApp server at %s unreachable: %w", c.BaseURL+path, scrub(err, c.Token))
 	}
 	defer resp.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("WhatsApp server answered %d: %s", resp.StatusCode, serverMessage(payload))
+		hint := ""
+		if resp.StatusCode == http.StatusNotFound && strings.Contains(string(payload), "can't find") {
+			hint = " (check the server address on the Settings screen)"
+		}
+		return nil, fmt.Errorf("WhatsApp server at %s answered %d: %s%s", c.BaseURL+path, resp.StatusCode, serverMessage(payload), hint)
 	}
 	var results map[string]any
 	if err := json.Unmarshal(payload, &results); err != nil {
-		return nil, fmt.Errorf("WhatsApp server answered something unreadable")
+		return nil, fmt.Errorf("WhatsApp server at %s answered something unreadable: %s", c.BaseURL+path, serverMessage(payload))
 	}
 	out := make(Results, len(nums))
 	if ok, found := results["success"].(bool); found && len(results) == 1 { // a headless (fire and forget) answer

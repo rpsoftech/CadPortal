@@ -22,6 +22,8 @@ import (
 func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFunc) {
 	v1.GET("/settings", admin, h.getSettings)
 	v1.PUT("/settings", admin, h.updateSettings)
+	v1.POST("/settings/whatsapp-test", admin, h.whatsappTest)
+	v1.GET("/whatsapp/log", admin, h.whatsappLog)
 	v1.GET("/exhibitions", stall, h.listExhibitions)
 	v1.POST("/exhibitions", admin, h.createExhibition)
 	v1.GET("/exhibitions/:id", stall, h.getExhibition)
@@ -413,14 +415,35 @@ func (h *H) sendExOrder(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
+// whatsappTest sends one test message with the saved WhatsApp settings and answers the result,
+// including the WhatsApp server's own reason when it fails.
+func (h *H) whatsappTest(c *gin.Context) {
+	if in, ok := bindOTP(c); ok {
+		out, err := h.S.SendWhatsAppTest(c, in)
+		if err == nil {
+			auditNote(c, "settings", "whatsapp", "test message")
+		}
+		respond(c, http.StatusOK, out, err)
+	}
+}
+
+// whatsappLog lists recent WhatsApp sends: ?failed=1 for failures only, ?kind=otp for one kind.
+func (h *H) whatsappLog(c *gin.Context) {
+	failed := c.Query("failed") == "1" || c.Query("failed") == "true"
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	out, err := h.S.WhatsAppLog(c, failed, c.Query("kind"), limit)
+	respond(c, http.StatusOK, out, err)
+}
+
 func (h *H) whatsappStatus(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"enabled": h.S.WhatsAppEnabled(c)})
+	on := h.S.WhatsAppEnabled(c)
+	c.JSON(http.StatusOK, gin.H{"enabled": on, "staff_otp_required": on && h.S.StaffOTPRequired(c)})
 }
 
 // ---------- Customers ----------
 
 func (h *H) listCustomers(c *gin.Context) {
-	f := service.CustomerFilter{Query: c.Query("q")}
+	f := service.CustomerFilter{Query: c.Query("q"), Checked: c.Query("checked")}
 	for name, dst := range map[string]*int32{"limit": &f.Limit, "offset": &f.Offset} {
 		if s := c.Query(name); s != "" {
 			v, err := strconv.ParseInt(s, 10, 32)

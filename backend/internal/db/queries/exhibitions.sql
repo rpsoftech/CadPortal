@@ -56,6 +56,9 @@ WHERE (sqlc.arg(q)::text = '' OR c.name ILIKE '%' || sqlc.arg(q) || '%' OR (c.co
        OR c.city ILIKE '%' || sqlc.arg(q) || '%' OR c.shop_name ILIKE '%' || sqlc.arg(q) || '%')
   AND (sqlc.arg(exhibition_id)::bigint = 0 OR EXISTS (
         SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = sqlc.arg(exhibition_id)::bigint))
+  AND (sqlc.arg(checked)::text = ''
+       OR (sqlc.arg(checked)::text = 'yes' AND c.whatsapp_verified_at IS NOT NULL)
+       OR (sqlc.arg(checked)::text = 'no' AND c.whatsapp_verified_at IS NULL))
 ORDER BY c.created_at DESC, c.id DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
@@ -319,11 +322,12 @@ FROM customer_liked_designs l JOIN master_designs d ON d.id = l.design_id
 WHERE l.customer_id = $1 ORDER BY l.created_at;
 
 -- name: ExhibitionBroadcastNumbers :many
--- Visitors of an exhibition who agreed to WhatsApp updates, did not opt out, and whose number is not
--- known to be off WhatsApp.
+-- Visitors of an exhibition who agreed to WhatsApp updates and did not opt out, and whose number is
+-- known to be on WhatsApp: checked with a code, or a message to it went through.
 SELECT DISTINCT c.id, (c.country_code || c.mobile)::text AS number
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
-WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out AND c.whatsapp_status <> 'not_on_whatsapp'
+WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out
+  AND (c.whatsapp_verified_at IS NOT NULL OR c.whatsapp_status = 'on_whatsapp')
 ORDER BY c.id;
 
 -- name: OptedOutNumbers :many
@@ -333,3 +337,17 @@ WHERE whatsapp_opt_out AND (country_code || mobile) = ANY(@numbers::text[])
 UNION
 SELECT (country_code || mobile)::text FROM customer_contacts
 WHERE opted_out AND (country_code || mobile) = ANY(@numbers::text[]);
+
+-- name: ListWhatsappLog :many
+-- Every WhatsApp send, newest first, for the admin's log screen: codes included, failures with
+-- the WhatsApp server's own reason.
+SELECT m.id, m.kind, m.to_number, m.body, m.status, m.error, m.created_at,
+       m.customer_id, COALESCE(c.name, '')::text AS customer_name,
+       COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
+FROM whatsapp_messages m
+LEFT JOIN customers c ON c.id = m.customer_id
+LEFT JOIN users u ON u.id = m.sent_by
+WHERE (NOT sqlc.arg(failed_only)::bool OR m.status = 'failed')
+  AND (sqlc.arg(kind)::text = '' OR m.kind = sqlc.arg(kind)::text)
+ORDER BY m.id DESC
+LIMIT sqlc.arg(row_limit)::int;

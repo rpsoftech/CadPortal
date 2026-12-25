@@ -31,6 +31,7 @@ const (
 	settingContactName   = "contact_name"
 	settingContactNums   = "contact_numbers"
 	settingSendInterval  = "send_interval_seconds"
+	settingStaffOTP      = "staff_otp_required"
 )
 
 // SettingsView is what the Settings screen shows. The token itself is never in it.
@@ -45,13 +46,16 @@ type SettingsView struct {
 
 	// Message defaults for every exhibition that does not set its own. Empty uses the built-in
 	// wording, which BuiltIn shows.
-	OTPTemplate         string            `json:"otp_template"`
-	WelcomeTemplate     string            `json:"welcome_template"`
-	ContactName         string            `json:"contact_name"`
-	ContactNumbers      string            `json:"contact_numbers"`
-	SendIntervalSeconds int               `json:"send_interval_seconds"`
-	BuiltIn             MessageTemplates  `json:"built_in"`
-	Placeholders        []PlaceholderHelp `json:"placeholders"`
+	OTPTemplate         string `json:"otp_template"`
+	WelcomeTemplate     string `json:"welcome_template"`
+	ContactName         string `json:"contact_name"`
+	ContactNumbers      string `json:"contact_numbers"`
+	SendIntervalSeconds int    `json:"send_interval_seconds"`
+	// StaffOTPRequired: staff must check a new customer's number with a WhatsApp code; off lets
+	// them save without it, marked as not checked.
+	StaffOTPRequired bool              `json:"staff_otp_required"`
+	BuiltIn          MessageTemplates  `json:"built_in"`
+	Placeholders     []PlaceholderHelp `json:"placeholders"`
 }
 
 // SettingsInput changes settings. A nil field is left as it is; an empty string clears it.
@@ -65,12 +69,14 @@ type SettingsInput struct {
 	ContactName         *string `json:"contact_name"`
 	ContactNumbers      *string `json:"contact_numbers"`
 	SendIntervalSeconds *int    `json:"send_interval_seconds"`
+	StaffOTPRequired    *bool   `json:"staff_otp_required"`
 }
 
 type settings struct {
 	waURL, waToken, baseURL                       string
 	otpTemplate, welcome, contactName, contactNum string
 	sendInterval                                  int // seconds; 0 means the default
+	staffOTP                                      bool
 }
 
 func (s *Service) loadSettings(ctx context.Context) (settings, error) {
@@ -99,6 +105,8 @@ func (s *Service) loadSettings(ctx context.Context) (settings, error) {
 			st.contactNum = r.Value
 		case settingSendInterval:
 			fmt.Sscan(r.Value, &st.sendInterval)
+		case settingStaffOTP:
+			st.staffOTP = r.Value == "true"
 		}
 	}
 	return st, nil
@@ -113,7 +121,7 @@ func (s *Service) GetSettings(ctx context.Context) (SettingsView, error) {
 		WhatsAppURL: st.waURL, WhatsAppTokenSet: st.waToken != "", PublicBaseURL: st.baseURL,
 		EnvWhatsApp: s.WhatsApp != nil, EnvPublicBaseURL: s.AppBaseURL,
 		OTPTemplate: st.otpTemplate, WelcomeTemplate: st.welcome, ContactName: st.contactName,
-		ContactNumbers: st.contactNum, SendIntervalSeconds: st.interval(),
+		ContactNumbers: st.contactNum, SendIntervalSeconds: st.interval(), StaffOTPRequired: st.staffOTP,
 		BuiltIn: builtInTemplates, Placeholders: placeholderHelp,
 	}
 	if n := len(st.waToken); n > 0 {
@@ -148,6 +156,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 			if err != nil {
 				return err
 			}
+			v = whatsapp.BaseURL(v) // the server adds /v1 itself
 			if err := set(q, settingWhatsAppURL, v); err != nil {
 				return err
 			}
@@ -210,6 +219,15 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 				return err
 			}
 		}
+		if in.StaffOTPRequired != nil {
+			v := ""
+			if *in.StaffOTPRequired {
+				v = "true"
+			}
+			if err := set(q, settingStaffOTP, v); err != nil {
+				return err
+			}
+		}
 		if in.WhatsAppToken != nil {
 			tok := strings.TrimSpace(*in.WhatsAppToken)
 			if len(tok) > 500 {
@@ -246,6 +264,12 @@ func (s *Service) whatsApp(ctx context.Context) WhatsAppSender {
 		return nil
 	}
 	return s.WhatsApp
+}
+
+// StaffOTPRequired reports whether staff must check a new customer's number with a WhatsApp code.
+func (s *Service) StaffOTPRequired(ctx context.Context) bool {
+	st, err := s.loadSettings(ctx)
+	return err == nil && st.staffOTP
 }
 
 // publicBaseURL is the portal's address for visitor QR links: the Settings screen's, else APP_BASE_URL.

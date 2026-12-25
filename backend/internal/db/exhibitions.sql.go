@@ -327,7 +327,8 @@ func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
 const exhibitionBroadcastNumbers = `-- name: ExhibitionBroadcastNumbers :many
 SELECT DISTINCT c.id, (c.country_code || c.mobile)::text AS number
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
-WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out AND c.whatsapp_status <> 'not_on_whatsapp'
+WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out
+  AND (c.whatsapp_verified_at IS NOT NULL OR c.whatsapp_status = 'on_whatsapp')
 ORDER BY c.id
 `
 
@@ -336,8 +337,8 @@ type ExhibitionBroadcastNumbersRow struct {
 	Number string `json:"number"`
 }
 
-// Visitors of an exhibition who agreed to WhatsApp updates, did not opt out, and whose number is not
-// known to be off WhatsApp.
+// Visitors of an exhibition who agreed to WhatsApp updates and did not opt out, and whose number is
+// known to be on WhatsApp: checked with a code, or a message to it went through.
 func (q *Queries) ExhibitionBroadcastNumbers(ctx context.Context, exhibitionID int64) ([]ExhibitionBroadcastNumbersRow, error) {
 	rows, err := q.db.Query(ctx, exhibitionBroadcastNumbers, exhibitionID)
 	if err != nil {
@@ -936,13 +937,17 @@ WHERE ($1::text = '' OR c.name ILIKE '%' || $1 || '%' OR (c.country_code || c.mo
        OR c.city ILIKE '%' || $1 || '%' OR c.shop_name ILIKE '%' || $1 || '%')
   AND ($2::bigint = 0 OR EXISTS (
         SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = $2::bigint))
+  AND ($3::text = ''
+       OR ($3::text = 'yes' AND c.whatsapp_verified_at IS NOT NULL)
+       OR ($3::text = 'no' AND c.whatsapp_verified_at IS NULL))
 ORDER BY c.created_at DESC, c.id DESC
-LIMIT $4 OFFSET $3
+LIMIT $5 OFFSET $4
 `
 
 type ListCustomersParams struct {
 	Q            string `json:"q"`
 	ExhibitionID int64  `json:"exhibition_id"`
+	Checked      string `json:"checked"`
 	Off          int32  `json:"off"`
 	Lim          int32  `json:"lim"`
 }
@@ -979,6 +984,7 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 	rows, err := q.db.Query(ctx, listCustomers,
 		arg.Q,
 		arg.ExhibitionID,
+		arg.Checked,
 		arg.Off,
 		arg.Lim,
 	)
@@ -1528,6 +1534,71 @@ func (q *Queries) ListTagWeights(ctx context.Context, designIds []int64) ([]List
 			&i.VariationCode,
 			&i.MetalCode,
 			&i.GrossWeightG,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWhatsappLog = `-- name: ListWhatsappLog :many
+SELECT m.id, m.kind, m.to_number, m.body, m.status, m.error, m.created_at,
+       m.customer_id, COALESCE(c.name, '')::text AS customer_name,
+       COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
+FROM whatsapp_messages m
+LEFT JOIN customers c ON c.id = m.customer_id
+LEFT JOIN users u ON u.id = m.sent_by
+WHERE (NOT $1::bool OR m.status = 'failed')
+  AND ($2::text = '' OR m.kind = $2::text)
+ORDER BY m.id DESC
+LIMIT $3::int
+`
+
+type ListWhatsappLogParams struct {
+	FailedOnly bool   `json:"failed_only"`
+	Kind       string `json:"kind"`
+	RowLimit   int32  `json:"row_limit"`
+}
+
+type ListWhatsappLogRow struct {
+	ID           int64              `json:"id"`
+	Kind         string             `json:"kind"`
+	ToNumber     string             `json:"to_number"`
+	Body         string             `json:"body"`
+	Status       string             `json:"status"`
+	Error        string             `json:"error"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	CustomerID   pgtype.Int8        `json:"customer_id"`
+	CustomerName string             `json:"customer_name"`
+	SentByName   string             `json:"sent_by_name"`
+}
+
+// Every WhatsApp send, newest first, for the admin's log screen: codes included, failures with
+// the WhatsApp server's own reason.
+func (q *Queries) ListWhatsappLog(ctx context.Context, arg ListWhatsappLogParams) ([]ListWhatsappLogRow, error) {
+	rows, err := q.db.Query(ctx, listWhatsappLog, arg.FailedOnly, arg.Kind, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWhatsappLogRow
+	for rows.Next() {
+		var i ListWhatsappLogRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.ToNumber,
+			&i.Body,
+			&i.Status,
+			&i.Error,
+			&i.CreatedAt,
+			&i.CustomerID,
+			&i.CustomerName,
+			&i.SentByName,
 		); err != nil {
 			return nil, err
 		}

@@ -102,14 +102,26 @@ func TestExhibitionAndVisitorForm(t *testing.T) {
 		t.Errorf("bad token: %v", err)
 	}
 
-	res, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "98765 43210", City: "Surat"})
+	if !pub.OTPRequired {
+		t.Error("the public form always asks for a WhatsApp code")
+	}
+	// Without WhatsApp nobody can add a number from the open form: staff add the visitor.
+	if _, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "98765 43210", City: "Surat"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unchecked number with WhatsApp off: %v", err)
+	}
+	wa := &fakeWA{}
+	s.WhatsApp = wa
+	res, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "98765 43210", City: "Surat",
+		OTPProof: proveVisitor(t, s, wa, e.VisitorToken, "9876543210")})
 	if err != nil || res.AnnouncementLink != "https://chat.whatsapp.com/abc" {
 		t.Fatalf("submit = %+v, %v", res, err)
 	}
-	// The same number again: nothing is overwritten, consent is kept once given.
-	if _, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Someone else", Mobile: "+919876543210", WhatsappConsent: true}); err != nil {
+	// The same number again: a consent tick is kept once given.
+	if _, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "+919876543210", WhatsappConsent: true,
+		OTPProof: proveVisitor(t, s, wa, e.VisitorToken, "9876543210")}); err != nil {
 		t.Fatal(err)
 	}
+	s.WhatsApp = nil
 	list, total, err := s.ListCustomers(ctx, CustomerFilter{Query: "98765 43210"})
 	if err != nil || total != 1 || list[0].Name != "Ramesh" || !list[0].WhatsappConsent || list[0].Source != "visitor_form" {
 		t.Fatalf("customers = %+v (%d), %v", list, total, err)

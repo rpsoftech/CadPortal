@@ -100,3 +100,21 @@ func TestSendTextAndDocument(t *testing.T) {
 		t.Errorf("bad token: %v", err)
 	}
 }
+
+func TestBaseURLTakesAddressWithOrWithoutV1(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://wa.example.com":        "https://wa.example.com",
+		"https://wa.example.com/":       "https://wa.example.com",
+		" http://103.0.0.1:4000/v1 ":    "http://103.0.0.1:4000",
+		"http://103.0.0.1:4000/v1/":     "http://103.0.0.1:4000",
+		"https://wa.example.com/api/V1": "https://wa.example.com/api",
+		"https://wa.example.com/v1/v1":  "https://wa.example.com",
+	} {
+		if got := BaseURL(in); got != want {
+			t.Errorf("BaseURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if c := New("http://host:4000/v1", "tok"); c == nil || c.BaseURL != "http://host:4000" {
+		t.Errorf("New keeps one /v1: %+v", c)
+	}
+}

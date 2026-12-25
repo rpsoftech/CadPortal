@@ -40,6 +40,14 @@ Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up t
 - Requests, with header X-Api-Token: POST {base}/v1/send_message with {to, msg}, and POST {base}/v1/send_media_64 with {to, msg, fileName, base64}. Client: backend/internal/whatsapp.
 - "to" holds number strings with the country code and no plus. The response maps each number to true/false.
 - Never paste the token in chat. It goes on the Settings page, or in env WHATSAPP_API_TOKEN.
+- Settings address: the server's address, with or without /v1 (the portal strips a trailing /v1 and adds /v1/... itself). On Dec 25 staging had the address saved with /v1 (as in the API's Postman collection), so calls went to /v1/v1/send_message and got 404; codes never arrived.
+- Settings has a "Send a test message" button (shows the WhatsApp server's own error and the address called) and a WhatsApp log (every send, codes masked, failures with the reason).
+
+## Code checks (Dec 25 fix PR)
+- The visitor form always needs a WhatsApp code; with WhatsApp down, visitors are told to ask staff.
+- Staff may save without the code (marked "not checked") unless the Settings switch "Staff must check every new number" is on (migration 000030). The switch only applies while WhatsApp is set up.
+- Customers list: filter and column for checked / not checked.
+- Messages to many people (top designs) go only to numbers checked with a code or known to be on WhatsApp from an earlier send.
 
 ## Built so far (PR 152)
 - **Migrations:** 000021 codes; 000022 exhibitions, customers, visits, orders, lines, whatsapp_messages log and the reception role; 000024 app_settings; 000025 country code split; 000026 OTP challenges; 000027 wording, opt-out and outbox; 000028 customer_contacts, staff checks and card photo; 000029 liked designs.

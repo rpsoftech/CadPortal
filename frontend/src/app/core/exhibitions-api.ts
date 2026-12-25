@@ -5,6 +5,26 @@ import { Observable, map } from 'rxjs';
 const BASE = '/api/v1';
 
 /** An exhibition (GGJS and later ones), each with its own visitor form. */
+export interface WhatsAppLogRow {
+  id: number;
+  kind: string;
+  to_number: string;
+  body: string;
+  status: 'sent' | 'failed';
+  error: string;
+  created_at: string;
+  customer_id: number | null;
+  customer_name: string;
+  sent_by_name: string;
+}
+
+export interface WhatsAppTestResult {
+  to: string;
+  sent: boolean;
+  error?: string;
+  server: string;
+}
+
 export interface Exhibition {
   id: number;
   name: string;
@@ -373,12 +393,34 @@ export class ExhibitionsApi {
   sendWhatsApp(id: number, again = false): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibition-orders/${id}/whatsapp`, { again });
   }
-  whatsappStatus(): Observable<{ enabled: boolean }> {
-    return this.http.get<{ enabled: boolean }>(`${BASE}/whatsapp/status`);
+  whatsappStatus(): Observable<{ enabled: boolean; staff_otp_required?: boolean }> {
+    return this.http.get<{ enabled: boolean; staff_otp_required?: boolean }>(
+      `${BASE}/whatsapp/status`,
+    );
   }
-  customers(q: string, limit = 50, offset = 0, exhibitionId = 0): Observable<CustomerPage> {
+  /** Recent WhatsApp sends for the admin, newest first. */
+  whatsappLog(failedOnly: boolean): Observable<WhatsAppLogRow[]> {
+    let params = new HttpParams();
+    if (failedOnly) params = params.set('failed', '1');
+    return this.http.get<WhatsAppLogRow[]>(`${BASE}/whatsapp/log`, { params });
+  }
+  /** Sends one test message with the saved WhatsApp settings. */
+  whatsappTest(countryCode: string, mobile: string): Observable<WhatsAppTestResult> {
+    return this.http.post<WhatsAppTestResult>(`${BASE}/settings/whatsapp-test`, {
+      country_code: countryCode,
+      mobile,
+    });
+  }
+  customers(
+    q: string,
+    limit = 50,
+    offset = 0,
+    exhibitionId = 0,
+    checked: '' | 'yes' | 'no' = '',
+  ): Observable<CustomerPage> {
     let params = new HttpParams().set('limit', limit).set('offset', offset);
     if (q) params = params.set('q', q);
+    if (checked) params = params.set('checked', checked);
     if (exhibitionId) params = params.set('exhibition_id', exhibitionId);
     return this.http.get<Customer[]>(`${BASE}/customers`, { params, observe: 'response' }).pipe(
       map((r: HttpResponse<Customer[]>) => ({

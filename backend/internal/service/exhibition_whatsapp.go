@@ -115,3 +115,54 @@ func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip [
 	}
 	return out, nil
 }
+
+// WhatsAppLog lists recent WhatsApp sends for the admin, newest first: codes (masked), welcomes,
+// contact cards, order slips and design lists, each with the WhatsApp server's reason when it failed.
+func (s *Service) WhatsAppLog(ctx context.Context, failedOnly bool, kind string, limit int) ([]db.ListWhatsappLogRow, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := s.Q.ListWhatsappLog(ctx, db.ListWhatsappLogParams{FailedOnly: failedOnly, Kind: strings.TrimSpace(kind), RowLimit: int32(limit)})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if rows == nil {
+		rows = []db.ListWhatsappLogRow{}
+	}
+	return rows, nil
+}
+
+// WhatsAppTest is the result of a test message from the Settings screen.
+type WhatsAppTest struct {
+	To     string `json:"to"`
+	Sent   bool   `json:"sent"`
+	Error  string `json:"error,omitempty"`
+	Server string `json:"server"` // the address the portal called, without the token
+}
+
+// SendWhatsAppTest sends one short message with the saved WhatsApp settings, so an admin can check
+// the address and token in one go. A failure is answered, not returned as an error, so the screen
+// can show the WhatsApp server's own reason.
+func (s *Service) SendWhatsAppTest(ctx context.Context, in OTPInput) (WhatsAppTest, error) {
+	cc, mobile, err := NormalizePhone(in.CountryCode, in.Mobile)
+	if err != nil {
+		return WhatsAppTest{}, err
+	}
+	to := WhatsAppNumber(cc, mobile)
+	out := WhatsAppTest{To: to}
+	sender := s.whatsApp(ctx)
+	if sender == nil {
+		out.Error = "WhatsApp sending is not set up: save the server address and token first"
+		return out, nil
+	}
+	if c, ok := sender.(*whatsapp.Client); ok {
+		out.Server = c.BaseURL + "/v1/send_message"
+	}
+	res, err := sender.SendText(ctx, []string{to}, "Test message from the CAD portal. WhatsApp sending works.")
+	if err = sentTo(to, res, err); err != nil {
+		out.Error = err.Error()
+		return out, nil
+	}
+	out.Sent = true
+	return out, nil
+}

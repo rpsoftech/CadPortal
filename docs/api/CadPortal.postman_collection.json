@@ -3826,6 +3826,83 @@
           "response": []
         },
         {
+          "name": "Recent WhatsApp sends, newest first (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/log",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "log"
+              ],
+              "query": [
+                {
+                  "key": "failed",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Failures only"
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Codes (masked), welcomes, contact cards, order slips and design lists, each with its status and, when it failed, the WhatsApp server's own reason.\n\nResponses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
+          "name": "Send one test WhatsApp message with the saved settings (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/whatsapp-test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "whatsapp-test"
+              ],
+              "query": []
+            },
+            "description": "Answers 200 whether or not it was sent; error holds the WhatsApp server's reason and server the address the portal called.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"9876543210\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Design lookup for stall staff (stall roles)",
           "request": {
             "method": "GET",
@@ -3906,7 +3983,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4053,6 +4130,12 @@
                   "description": ""
                 },
                 {
+                  "key": "checked",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
                   "key": "limit",
                   "value": "",
                   "disabled": true,
@@ -4066,7 +4149,7 @@
                 }
               ]
             },
-            "description": "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors; `checked` yes or no keeps numbers checked, or not checked, with a WhatsApp code.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },
