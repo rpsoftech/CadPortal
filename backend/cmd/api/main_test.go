@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
+	"github.com/rpsoftech/cad-portal/backend/internal/storage"
 )
 
 func TestStorageMode(t *testing.T) {
@@ -281,5 +282,32 @@ func TestAppBaseURL(t *testing.T) {
 		if _, err := appBaseURL(env(in)); err == nil {
 			t.Errorf("%q accepted", in)
 		}
+	}
+}
+
+func TestStorageKeyPrefix(t *testing.T) {
+	t.Setenv("STORAGE", "local")
+	t.Setenv("S3_BUCKET", "")
+	t.Setenv("LOCAL_STORAGE_DIR", t.TempDir())
+	t.Setenv("S3_KEY_PREFIX", "test")
+	svc := &service.Service{}
+	if _, err := configureStorage(svc, "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := svc.Store.(*storage.Prefixed)
+	if !ok || p.Prefix != "test/" {
+		t.Fatalf("store = %T %+v", svc.Store, svc.Store)
+	}
+	t.Setenv("S3_KEY_PREFIX", "../x")
+	if _, err := configureStorage(&service.Service{}, "0123456789abcdef0123456789abcdef"); err == nil {
+		t.Error("a bad prefix must stop the server")
+	}
+	t.Setenv("S3_KEY_PREFIX", "")
+	svc = &service.Service{}
+	if _, err := configureStorage(svc, "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := svc.Store.(*storage.Prefixed); ok {
+		t.Error("no prefix keeps the store as it was")
 	}
 }

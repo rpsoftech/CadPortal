@@ -264,6 +264,18 @@ func run() error {
 // configureStorage selects the object store: an explicit STORAGE wins; otherwise R2
 // when a bucket is configured; otherwise uploads are disabled.
 func configureStorage(svc *service.Service, jwtSecret string) (*storage.Local, error) {
+	// S3_KEY_PREFIX keeps this installation's files in one folder of a bucket another installation also
+	// uses (a test copy beside staging). Empty, the default, stores at the top of the bucket as before.
+	prefix, err := storage.CleanPrefix(os.Getenv("S3_KEY_PREFIX"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if prefix != "" && svc.Store != nil {
+			svc.Store = storage.WithPrefix(svc.Store, prefix)
+			log.Printf("Files are stored under %s in the bucket (S3_KEY_PREFIX)", prefix)
+		}
+	}()
 	switch mode, err := storageMode(os.Getenv("STORAGE"), os.Getenv("S3_BUCKET")); {
 	case err != nil:
 		return nil, err

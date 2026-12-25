@@ -100,6 +100,9 @@ services:
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-auto}
       S3_BUCKET: ${S3_BUCKET:-}
+      # One folder of the bucket for this installation (a test copy sharing staging's bucket): test/. Empty
+      # stores at the top of the bucket. Changing it later hides the files already stored.
+      S3_KEY_PREFIX: ${S3_KEY_PREFIX:-}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
     volumes:
