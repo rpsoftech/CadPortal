@@ -98,6 +98,10 @@ export class DesignDetailComponent {
   private readonly categories = toSignal(this.api.categories().pipe(catchError(() => of([]))), {
     initialValue: [],
   });
+  protected readonly lockedAlloy = computed(() => {
+    const id = this.design.value()?.locked_metal_id;
+    return id ? (this.metals().find((m) => m.id === id)?.code ?? '') : '';
+  });
   protected readonly categoryName = computed(
     () => this.categories().find((c) => c.id === this.design.value()?.category_id)?.name ?? '',
   );
@@ -427,5 +431,22 @@ export class DesignDetailComponent {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  /** Locks the design to one alloy (0 unlocks it); order entry then takes only that alloy. */
+  protected setAlloyLock(designId: number, metalId: number): void {
+    const code = metalId ? (this.metals().find((m) => m.id === metalId)?.code ?? '') : '';
+    this.api.setAlloyLock(designId, code).subscribe({
+      next: () => {
+        this.design.reload();
+        this.snack.open(code ? `Orders now take only ${code}` : 'Any alloy can be ordered', 'OK', {
+          duration: 3000,
+        });
+      },
+      error: async (e: unknown) => {
+        this.design.reload();
+        this.snack.open((await toApiError(e)).message, 'OK', { duration: 6000 });
+      },
+    });
   }
 }

@@ -13,6 +13,25 @@
       <div>
         <h1 class="mono">{{ d.code }}</h1>
         <div class="muted">{{ d.name || 'Unnamed' }} · {{ categoryName() }}{{ d.size ? ' · size ' + d.size : '' }}</div>
+        <div class="lock">
+          @if (auth.canEdit()) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="lock-field">
+              <mat-label>Made only in</mat-label>
+              <mat-select
+                [value]="d.locked_metal_id ?? 0"
+                (selectionChange)="setAlloyLock(d.id, $event.value)"
+                aria-label="Lock this design to one alloy"
+              >
+                <mat-option [value]="0">Any alloy</mat-option>
+                @for (m of metals(); track m.id) {
+                  <mat-option [value]="m.id">{{ m.code }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          } @else if (lockedAlloy(); as a) {
+            <span class="muted">Made only in {{ a }}</span>
+          }
+        </div>
       </div>
       <span class="spacer"></span>
       <button matButton (click)="printTags()">Print tag</button>

@@ -24,6 +24,7 @@ import {
 } from '../../core/exhibitions-api';
 import { ApiService } from '../../core/api.service';
 import { saveBlob } from '../../shared/download';
+import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
 
 type LineForm = FormGroup<{
@@ -193,6 +194,9 @@ type LineForm = FormGroup<{
         </div>
         @if (!locked()) {
           <button matButton type="button" (click)="addLine()">+ Add design</button>
+          <button matButton="tonal" type="button" (click)="scanTags()">
+            Scan tags with camera
+          </button>
         }
         <p class="muted">
           {{ totalPieces() }} pieces in {{ lines.length }} line{{ lines.length === 1 ? '' : 's' }}
@@ -551,6 +555,28 @@ export class ExOrderComponent {
       else if (n > i) next[n - 1] = v;
     }
     this.lockFor.set(next);
+  }
+
+  /** Camera scanning: each tag read fills the first empty line (or a new one) and keeps scanning. */
+  scanTags(): void {
+    this.dialog.open<QrScanDialogComponent, QrScanData>(QrScanDialogComponent, {
+      data: {
+        continuous: true,
+        title: 'Scan design tags',
+        onCode: (code) => this.addScanned(code),
+      },
+      maxWidth: '95vw',
+    });
+  }
+
+  private addScanned(code: string): void {
+    let i = this.lines.controls.findIndex((l) => !l.value.code?.trim());
+    if (i < 0) {
+      this.addLine(false);
+      i = this.lines.length - 1;
+    }
+    this.lines.at(i).controls.code.setValue(code);
+    this.checkLock(i);
   }
 
   /** A scanner types the code and presses Enter: move on to a fresh line instead of submitting. */

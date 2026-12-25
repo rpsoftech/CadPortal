@@ -159,13 +159,7 @@ export interface DesignListItem {
 
 /** The catalog sort orders the API understands (weights and stone % need a metal). */
 export type DesignSort =
-  | 'code'
-  | 'net_asc'
-  | 'net_desc'
-  | 'gross_asc'
-  | 'gross_desc'
-  | 'stone_pct_asc'
-  | 'stone_pct_desc';
+  'code' | 'net_asc' | 'net_desc' | 'gross_asc' | 'gross_desc' | 'stone_pct_asc' | 'stone_pct_desc';
 
 export interface DesignFilter {
   /** Matches the design code or name (substring, case-insensitive). */
@@ -228,6 +222,8 @@ export interface DesignDetail {
   category_id: number;
   /** Default size, free text for reference (printed on slips, tags and orders). */
   size: string;
+  /** The one alloy the design is made in (orders take only it); null lets any alloy be picked. */
+  locked_metal_id?: number | null;
   tags: Tag[];
   variations: Variation[];
   media: MediaItem[];
@@ -699,7 +695,12 @@ export interface OrderLineSnapshot {
   metal_code: string;
   stone_code: string;
   specific_gravity: string;
-  base_input: { kind: 'volume' | 'weight'; volume_mm3?: string; ref_weight_g?: string; ref_metal_code?: string };
+  base_input: {
+    kind: 'volume' | 'weight';
+    volume_mm3?: string;
+    ref_weight_g?: string;
+    ref_metal_code?: string;
+  };
   net_weight_g: string;
   stone_weight_g: string;
   stone_carats: string;
@@ -844,4 +845,10 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   cancelled: 'Cancelled',
 };
 
-export const ORDER_STATUSES: OrderStatus[] = ['draft', 'placed', 'in_production', 'done', 'cancelled'];
+export const ORDER_STATUSES: OrderStatus[] = [
+  'draft',
+  'placed',
+  'in_production',
+  'done',
+  'cancelled',
+];

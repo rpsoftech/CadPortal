@@ -43,6 +43,7 @@ import {
 import { NewDesignData, NewDesignDialogComponent } from '../../shared/new-design-dialog.component';
 import { SelectionBarComponent } from '../../shared/selection-bar.component';
 import { PrintTagsData, PrintTagsDialogComponent } from '../../shared/print-tags-dialog.component';
+import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { CostSelectedData, CostSelectedDialogComponent } from './cost-selected-dialog.component';
 import { DownloadCadData, DownloadCadDialogComponent } from './download-cad-dialog.component';
 import { PrintJobBagsData, PrintJobBagsDialogComponent } from './print-job-bags-dialog.component';
@@ -307,10 +308,26 @@ export class CatalogComponent {
   }
 
   /** Opens the dialog that prints thermal-printer tags (code and size, or code and weights) for the selection. */
+  /** Reads a tag's QR code with the camera and opens that design. */
+  protected scanToOpen(): void {
+    this.dialog
+      .open<QrScanDialogComponent, QrScanData, string>(QrScanDialogComponent, {
+        data: { title: 'Scan a design tag' },
+        maxWidth: '95vw',
+      })
+      .afterClosed()
+      .subscribe((code) => {
+        if (code) this.router.navigate(['/designs', code]);
+      });
+  }
+
   protected printTags(): void {
     const ids = this.selection.ids();
     this.dialog.open<PrintTagsDialogComponent, PrintTagsData>(PrintTagsDialogComponent, {
-      data: { designIds: ids, label: `${ids.length} selected design${ids.length === 1 ? '' : 's'}` },
+      data: {
+        designIds: ids,
+        label: `${ids.length} selected design${ids.length === 1 ? '' : 's'}`,
+      },
       maxWidth: '95vw',
     });
   }
@@ -336,11 +353,7 @@ export class CatalogComponent {
    * restores them. It replaces the history entry instead of adding one per keystroke.
    */
   private syncUrl(): void {
-    const params = filtersToParams(
-      this.form.getRawValue(),
-      this.pageIndex(),
-      this.pageSize(),
-    );
+    const params = filtersToParams(this.form.getRawValue(), this.pageIndex(), this.pageSize());
     void this.router.navigate([], { queryParams: params, replaceUrl: true });
   }
 
