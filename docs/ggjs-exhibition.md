@@ -53,6 +53,7 @@ Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up t
 - Bulk photos and sizes: backend/cmd/bulkupload (PR 155), CSV code,name,category,size,ref_weight_g,ref_metal,locked_alloy plus a photo folder named by code.
 - Customer page: Send welcome per visit (asks first if one already went). Settings links to "Message to many visitors" (admin): exhibition or everyone, welcome tags, preview with count, confirm, queued one by one, can be stopped (migration 000031).
 - Order entry: alloy dropdown from Master data (was four typed purities). Alloy lock per design (Keyur, Dec 25: lock is per design, not category; migration 000032): "Made only in" on the design page; orders take only that alloy; weight tags show only it.
+- Order entry keeps the alloy staff last picked: every next design (typed, added or scanned) starts with it until they pick another (Keyur, Dec 25). A locked design takes its own alloy and does not change what is remembered; swapping it for an open design goes back to the remembered alloy.
 - Tags fold (Keyur, Dec 25): 81 x 12 mm, two 27.7 mm halves and a blank tail that wraps under. Both halves: QR + code; item tag the same on both (with size); weight tag adds two weights at most on the back. "Folding tag" box in the print dialog; layout=single prints the old strip.
 - Camera QR scan: order entry "Scan tags with camera" (continuous), Catalog "Scan a tag" opens the design. BarcodeDetector, else @zxing/browser. Needs https.
 - Dropped for now (Keyur, Dec 25): Reception creating new designs from order entry.

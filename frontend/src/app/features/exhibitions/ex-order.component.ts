@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
@@ -26,6 +26,7 @@ import { ApiService } from '../../core/api.service';
 import { saveBlob } from '../../shared/download';
 import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
+import { OrderAlloyMemory } from './order-alloy';
 
 type LineForm = FormGroup<{
   code: FormControl<string>;
@@ -173,7 +174,11 @@ type LineForm = FormGroup<{
               </mat-form-field>
               <mat-form-field appearance="outline" class="pur">
                 <mat-label>{{ lockFor()[i] ? 'Alloy (locked)' : 'Alloy' }}</mat-label>
-                <mat-select formControlName="purity" [aria-label]="'Alloy for line ' + (i + 1)">
+                <mat-select
+                  formControlName="purity"
+                  [aria-label]="'Alloy for line ' + (i + 1)"
+                  (selectionChange)="pickAlloy(i, $event.value)"
+                >
                   @for (a of alloyOptions(i); track a) {
                     <mat-option [value]="a">{{ a }}</mat-option>
                   }
@@ -331,6 +336,8 @@ export class ExOrderComponent {
   private readonly alloyCodes = computed(() =>
     (this.alloys.value() ?? []).filter((m) => m.active).map((m) => m.code),
   );
+  /** The alloy staff last picked on this order, for the next designs. */
+  private readonly alloyMemory = new OrderAlloyMemory(() => this.defaultAlloy());
   /** Per line, the one alloy its design is made in (empty: any). */
   protected readonly lockFor = signal<Record<number, string>>({});
   private readonly dialog = inject(MatDialog);
@@ -417,6 +424,14 @@ export class ExOrderComponent {
       const oid = this.orderId();
       if (oid) this.load(+oid);
     });
+    // Once the alloy list loads, lines still without an alloy take the default.
+    effect(() => {
+      if (!this.defaultAlloy()) return;
+      untracked(() => {
+        for (const l of this.lines.controls)
+          if (!l.value.purity) l.controls.purity.setValue(this.alloyMemory.current());
+      });
+    });
     effect(() => {
       const cid = this.customerParam();
       if (cid && !this.orderId()) {
@@ -444,19 +459,36 @@ export class ExOrderComponent {
     return (ms.find((m) => m.is_default_input) ?? ms[0])?.code ?? '';
   }
 
+  /** Staff picked an alloy: the next designs, and lines not filled yet, start with it. */
+  pickAlloy(i: number, alloy: string): void {
+    if (this.lockFor()[i]) return;
+    this.alloyMemory.pick(alloy);
+    this.lines.controls.forEach((l, j) => {
+      if (j !== i && !l.value.code?.trim() && !this.lockFor()[j]) l.controls.purity.setValue(alloy);
+    });
+  }
+
+  /** Records a line's lock and sets its alloy: the locked one, else the remembered one. */
+  private setLock(i: number, lock: string): void {
+    const before = this.lockFor()[i] ?? '';
+    this.lockFor.update((m) => ({ ...m, [i]: lock }));
+    const ctl = this.lines.at(i)?.controls.purity;
+    if (!ctl) return;
+    const next = this.alloyMemory.forLine(lock, ctl.value, before);
+    if (next !== ctl.value) ctl.setValue(next);
+  }
+
   /** Looks the line's design up; a design locked to one alloy sets that alloy. */
   checkLock(i: number): void {
     const code = this.lines.at(i)?.value.code?.trim();
     if (!code) {
-      this.lockFor.update((m) => ({ ...m, [i]: '' }));
+      this.setLock(i, '');
       return;
     }
     this.api.suggestDesigns(code).subscribe({
       next: (ds) => {
         const d = ds.find((x) => x.code.toLowerCase() === code.toLowerCase());
-        const lock = d?.locked_alloy ?? '';
-        this.lockFor.update((m) => ({ ...m, [i]: lock }));
-        if (lock) this.lines.at(i)?.controls.purity.setValue(lock);
+        this.setLock(i, d?.locked_alloy ?? '');
       },
     });
   }
@@ -475,7 +507,7 @@ export class ExOrderComponent {
         nonNullable: true,
         validators: [Validators.required, Validators.min(1)],
       }),
-      purity: new FormControl(l?.purity || this.defaultAlloy(), {
+      purity: new FormControl(l?.purity || this.alloyMemory.current(), {
         nonNullable: true,
         validators: [Validators.required],
       }),
@@ -503,6 +535,7 @@ export class ExOrderComponent {
     for (const l of o.lines) this.lines.push(this.newLine(l));
     if (this.lines.length === 0) this.lines.push(this.newLine());
     this.lockFor.set({});
+    this.alloyMemory.reset(o.lines.at(-1)?.purity ?? '');
     for (let i = 0; i < o.lines.length; i++) this.checkLock(i);
     this.form.controls.notes.setValue(o.notes);
     if (o.status === 'dropped') this.form.disable();
@@ -533,12 +566,11 @@ export class ExOrderComponent {
   }
 
   addLine(focus = true): void {
-    const last = this.lines.at(this.lines.length - 1)?.value;
     this.lines.push(
       this.newLine({
         design_code: '',
         pieces: 1,
-        purity: last?.purity || this.defaultAlloy(),
+        purity: this.alloyMemory.current(),
         size: '',
       }),
     );
