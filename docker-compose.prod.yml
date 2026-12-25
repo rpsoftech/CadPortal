@@ -90,6 +90,7 @@ services:
       # The Backups screen lists and offers the stored dumps with a READ-ONLY token for the backup bucket
       # (not the one the backup service writes with). Leave empty to show run history only.
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
       BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
       BACKUP_VIEW_ACCESS_KEY_ID: ${BACKUP_VIEW_ACCESS_KEY_ID:-}
       BACKUP_VIEW_SECRET_ACCESS_KEY: ${BACKUP_VIEW_SECRET_ACCESS_KEY:-}
