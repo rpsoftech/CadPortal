@@ -40,3 +40,10 @@ func TestWeightLine(t *testing.T) {
 		t.Errorf("empty = %q", got)
 	}
 }
+
+func TestBackupSlips(t *testing.T) {
+	pdf, err := RenderBackupSlips("GGJS 2026", 2)
+	if err != nil || !bytes.HasPrefix(pdf, []byte("%PDF")) {
+		t.Fatal(err)
+	}
+}

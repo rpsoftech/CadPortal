@@ -341,3 +341,70 @@ func output(pdf *fpdf.Fpdf) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
+// RenderBackupSlips prints blank order slips for when the internet is down: two per A4 page, each
+// with the visitor's details and lines for design code, size, pieces and purity. Staff enter them
+// in the portal later, on the order screen, by typing the codes.
+func RenderBackupSlips(exhibition string, pages int) ([]byte, error) {
+	if pages < 1 {
+		pages = 1
+	}
+	pdf, tr := newExPDF(exhibition+" backup order slips", exhibition+" - paper backup slip")
+	const left, width = 15.0, 180.0
+	slip := func(top float64) {
+		pdf.SetXY(left, top)
+		pdf.SetFont("Helvetica", "B", 13)
+		pdf.CellFormat(width-40, 7, tr(exhibition+" - order"), "", 0, "L", false, 0, "")
+		pdf.SetFont("Helvetica", "", 9)
+		pdf.CellFormat(40, 7, "Slip no. ________", "", 1, "R", false, 0, "")
+		pdf.SetFont("Helvetica", "", 10)
+		line := func(label string, w float64, ln int) {
+			pdf.CellFormat(w, 8, tr(label), "B", ln, "L", false, 0, "")
+		}
+		pdf.SetX(left)
+		line("Name:", 100, 0)
+		pdf.CellFormat(5, 8, "", "", 0, "", false, 0, "")
+		line("Mobile: +____", 75, 1)
+		pdf.SetX(left)
+		line("Shop / firm:", 100, 0)
+		pdf.CellFormat(5, 8, "", "", 0, "", false, 0, "")
+		line("City:", 75, 1)
+		pdf.Ln(3)
+		cols := []struct {
+			h string
+			w float64
+		}{{"#", 10}, {"Design code", 70}, {"Size", 35}, {"Pieces", 25}, {"Purity", 40}}
+		pdf.SetX(left)
+		pdf.SetFont("Helvetica", "B", 9)
+		for _, c := range cols {
+			pdf.CellFormat(c.w, 7, c.h, "1", 0, "C", false, 0, "")
+		}
+		pdf.Ln(-1)
+		pdf.SetFont("Helvetica", "", 9)
+		for i := 1; i <= 10; i++ {
+			pdf.SetX(left)
+			for j, c := range cols {
+				txt := ""
+				if j == 0 {
+					txt = strconv.Itoa(i)
+				}
+				pdf.CellFormat(c.w, 8, txt, "1", 0, "C", false, 0, "")
+			}
+			pdf.Ln(-1)
+		}
+		pdf.SetX(left)
+		pdf.SetFont("Helvetica", "I", 8)
+		pdf.CellFormat(width, 6, "Staff: ____________   Time: ____________   Entered in the portal:  [  ]", "", 1, "L", false, 0, "")
+	}
+	for p := 0; p < pages; p++ {
+		pdf.AddPage()
+		slip(15)
+		pdf.SetDrawColor(160, 160, 160)
+		pdf.SetDashPattern([]float64{2, 2}, 0)
+		pdf.Line(10, 148.5, 200, 148.5)
+		pdf.SetDashPattern([]float64{}, 0)
+		pdf.SetDrawColor(0, 0, 0)
+		slip(152)
+	}
+	return output(pdf)
+}

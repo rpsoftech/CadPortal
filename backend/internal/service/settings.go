@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -25,6 +26,11 @@ const (
 	settingWhatsAppURL   = "whatsapp_api_url"
 	settingWhatsAppToken = "whatsapp_api_token"
 	settingPublicBaseURL = "public_base_url"
+	settingOTPTemplate   = "otp_template"
+	settingWelcome       = "welcome_template"
+	settingContactName   = "contact_name"
+	settingContactNums   = "contact_numbers"
+	settingSendInterval  = "send_interval_seconds"
 )
 
 // SettingsView is what the Settings screen shows. The token itself is never in it.
@@ -36,6 +42,16 @@ type SettingsView struct {
 	// From the environment, shown so the admin knows what applies when a field is empty.
 	EnvWhatsApp      bool   `json:"env_whatsapp"`
 	EnvPublicBaseURL string `json:"env_public_base_url"`
+
+	// Message defaults for every exhibition that does not set its own. Empty uses the built-in
+	// wording, which BuiltIn shows.
+	OTPTemplate         string            `json:"otp_template"`
+	WelcomeTemplate     string            `json:"welcome_template"`
+	ContactName         string            `json:"contact_name"`
+	ContactNumbers      string            `json:"contact_numbers"`
+	SendIntervalSeconds int               `json:"send_interval_seconds"`
+	BuiltIn             MessageTemplates  `json:"built_in"`
+	Placeholders        []PlaceholderHelp `json:"placeholders"`
 }
 
 // SettingsInput changes settings. A nil field is left as it is; an empty string clears it.
@@ -43,10 +59,18 @@ type SettingsInput struct {
 	WhatsAppURL   *string `json:"whatsapp_api_url"`
 	WhatsAppToken *string `json:"whatsapp_api_token"`
 	PublicBaseURL *string `json:"public_base_url"`
+
+	OTPTemplate         *string `json:"otp_template"`
+	WelcomeTemplate     *string `json:"welcome_template"`
+	ContactName         *string `json:"contact_name"`
+	ContactNumbers      *string `json:"contact_numbers"`
+	SendIntervalSeconds *int    `json:"send_interval_seconds"`
 }
 
 type settings struct {
-	waURL, waToken, baseURL string
+	waURL, waToken, baseURL                       string
+	otpTemplate, welcome, contactName, contactNum string
+	sendInterval                                  int // seconds; 0 means the default
 }
 
 func (s *Service) loadSettings(ctx context.Context) (settings, error) {
@@ -65,6 +89,16 @@ func (s *Service) loadSettings(ctx context.Context) (settings, error) {
 			}
 		case settingPublicBaseURL:
 			st.baseURL = r.Value
+		case settingOTPTemplate:
+			st.otpTemplate = r.Value
+		case settingWelcome:
+			st.welcome = r.Value
+		case settingContactName:
+			st.contactName = r.Value
+		case settingContactNums:
+			st.contactNum = r.Value
+		case settingSendInterval:
+			fmt.Sscan(r.Value, &st.sendInterval)
 		}
 	}
 	return st, nil
@@ -78,6 +112,9 @@ func (s *Service) GetSettings(ctx context.Context) (SettingsView, error) {
 	v := SettingsView{
 		WhatsAppURL: st.waURL, WhatsAppTokenSet: st.waToken != "", PublicBaseURL: st.baseURL,
 		EnvWhatsApp: s.WhatsApp != nil, EnvPublicBaseURL: s.AppBaseURL,
+		OTPTemplate: st.otpTemplate, WelcomeTemplate: st.welcome, ContactName: st.contactName,
+		ContactNumbers: st.contactNum, SendIntervalSeconds: st.interval(),
+		BuiltIn: builtInTemplates, Placeholders: placeholderHelp,
 	}
 	if n := len(st.waToken); n > 0 {
 		v.WhatsAppTokenLast = st.waToken[max(0, n-4):]
@@ -121,6 +158,55 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 				return err
 			}
 			if err := set(q, settingPublicBaseURL, v); err != nil {
+				return err
+			}
+		}
+		if in.OTPTemplate != nil {
+			v, err := checkTemplate("OTP message", *in.OTPTemplate, 1000, true)
+			if err != nil {
+				return err
+			}
+			if err := set(q, settingOTPTemplate, v); err != nil {
+				return err
+			}
+		}
+		if in.WelcomeTemplate != nil {
+			v, err := checkTemplate("welcome message", *in.WelcomeTemplate, 4000, false)
+			if err != nil {
+				return err
+			}
+			if err := set(q, settingWelcome, v); err != nil {
+				return err
+			}
+		}
+		if in.ContactName != nil {
+			v := strings.TrimSpace(*in.ContactName)
+			if len([]rune(v)) > 120 {
+				return invalid("the contact card name is at most 120 characters")
+			}
+			if err := set(q, settingContactName, v); err != nil {
+				return err
+			}
+		}
+		if in.ContactNumbers != nil {
+			v, err := checkContactNumbers(*in.ContactNumbers)
+			if err != nil {
+				return err
+			}
+			if err := set(q, settingContactNums, v); err != nil {
+				return err
+			}
+		}
+		if in.SendIntervalSeconds != nil {
+			n := *in.SendIntervalSeconds
+			if n != 0 && (n < minSendInterval || n > maxSendInterval) {
+				return invalid("the pause between messages must be %d to %d seconds", minSendInterval, maxSendInterval)
+			}
+			v := ""
+			if n != 0 {
+				v = fmt.Sprint(n)
+			}
+			if err := set(q, settingSendInterval, v); err != nil {
 				return err
 			}
 		}
@@ -207,4 +293,12 @@ func (s *Service) openSecret(sealed string) (string, error) {
 	}
 	plain, err := a.Open(nil, raw[:a.NonceSize()], raw[a.NonceSize():], nil)
 	return string(plain), err
+}
+
+// interval is the pause between queued WhatsApp messages.
+func (st settings) interval() int {
+	if st.sendInterval == 0 {
+		return defaultSendInterval
+	}
+	return st.sendInterval
 }

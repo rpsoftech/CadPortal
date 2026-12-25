@@ -1966,6 +1966,60 @@ paths:
               schema: {$ref: "#/components/schemas/Exhibition"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/messages:
+    get:
+      tags: [Exhibitions]
+      summary: "The exhibition's WhatsApp wording, contact card and a preview (stall roles)"
+      description: "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {otp}. Empty fields use the Settings default, then the built-in wording."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    put:
+      tags: [Exhibitions]
+      summary: "Change the exhibition's WhatsApp wording and contact card (admin)"
+      description: "An unknown {tag} is refused. The welcome and the contact card (.vcf) go once per visitor, through the send queue."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {otp_template: {type: string, description: "Must hold {otp}; empty uses the Settings default"}, welcome_template: {type: string}, contact_name: {type: string}, contact_numbers: {type: string, example: "+91 98765 43210, +91 98765 43211"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/exhibitions/{id}/top-designs:
+    get:
+      tags: [Exhibitions]
+      summary: "Designs ranked by pieces asked for (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: day, in: query, schema: {type: string, format: date}, description: "Empty counts every day"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {design_code: {type: string}, design_name: {type: string}, orders: {type: integer}, pieces: {type: integer}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/exhibitions/{id}/backup-slips.pdf:
+    get:
+      tags: [Exhibitions]
+      summary: "Blank paper order slips for when the internet is down (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: pages, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 5}, description: "Two slips per page"}]
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibitions/{id}/visitor-poster.pdf:
     get:
       tags: [Exhibitions]
@@ -2188,6 +2242,11 @@ paths:
                 whatsapp_api_url: {type: string, example: "https://wa.example.com"}
                 whatsapp_api_token: {type: string, writeOnly: true}
                 public_base_url: {type: string, example: "https://staging.example.com"}
+                otp_template: {type: string}
+                welcome_template: {type: string}
+                contact_name: {type: string}
+                contact_numbers: {type: string}
+                send_interval_seconds: {type: integer, description: "0 resets to the default (20)"}
       responses:
         "200":
           description: OK
@@ -2301,6 +2360,176 @@ paths:
               schema: {$ref: "#/components/schemas/Customer"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/customers/import:
+    post:
+      tags: [Exhibitions]
+      summary: "Preview or import customers from a CSV sheet (admin)"
+      description: "Matched by country code and number: a number already in the list is updated (empty cells keep what is saved), never added twice. Imported numbers are not WhatsApp-checked."
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [csv], properties: {csv: {type: string, description: "The sheet saved as CSV, at most 5 MB, 5000 rows"}, mapping: {type: object, additionalProperties: {type: string}, description: "Field (name, country_code, mobile, city, shop_name, customer_type, gst_number) to the sheet heading; empty answers the headings and a guess"}, commit: {type: boolean, description: "false previews, true imports"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {headings: {type: array, items: {type: string}}, guess: {type: object}, rows: {type: integer}, new: {type: integer}, updated: {type: integer}, problems: {type: array, items: {type: object, properties: {line: {type: integer}, message: {type: string}}}}, preview: {type: array, items: {type: object}}, committed: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/opt-out:
+    put:
+      tags: [Exhibitions]
+      summary: "Record that a customer wants no WhatsApp messages, or take it back (stall roles)"
+      description: "An opted-out customer gets no welcome, contact card or design list; queued ones are skipped. Codes they ask for still go."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {opt_out: {type: boolean}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Customer"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/staff-check:
+    put:
+      tags: [Exhibitions]
+      summary: "Mark the customer's own number as checked against the visiting card (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {staff_checked: {type: boolean}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Customer"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/card-photo:
+    put:
+      tags: [Exhibitions]
+      summary: "Upload the shop's visiting card photo (stall roles)"
+      description: "The raw picture (JPEG, PNG or WebP, at most 8 MB) as the body. The customer detail gives a short-lived card_photo_url."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Customer"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/contacts:
+    post:
+      tags: [Exhibitions]
+      summary: "Add a shop's other numbers (stall roles)"
+      description: "One welcome goes to all the new numbers in one WhatsApp call through the queue; the answer marks each as on WhatsApp or not. 409 with number_taken when a number belongs to another customer."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [contacts], properties: {contacts: {type: array, maxItems: 10, items: {type: object, required: [mobile], properties: {name: {type: string}, role: {type: string, enum: ["", owner, partner, manager, staff, other]}, country_code: {type: string}, mobile: {type: string}}}}, move: {type: boolean, description: "Move a number that is another customer's contact"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/contacts/{cid}:
+    put:
+      tags: [Exhibitions]
+      summary: "Change a contact's name, role, staff check or opt-out (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: cid, in: path, required: true, schema: {type: integer, format: int64}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string}, role: {type: string}, staff_checked: {type: boolean}, opted_out: {type: boolean}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    delete:
+      tags: [Exhibitions]
+      summary: "Remove a contact number (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: cid, in: path, required: true, schema: {type: integer, format: int64}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/liked:
+    get:
+      tags: [Exhibitions]
+      summary: "Designs the customer liked (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    post:
+      tags: [Exhibitions]
+      summary: "Mark a design as liked by the customer (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [design_code], properties: {design_code: {type: string}, exhibition_id: {type: integer, format: int64}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/liked/{did}:
+    delete:
+      tags: [Exhibitions]
+      summary: "Unmark a liked design (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: did, in: path, required: true, schema: {type: integer, format: int64}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/liked/send:
+    post:
+      tags: [Exhibitions]
+      summary: "Queue the liked designs list to the customer on WhatsApp (stall roles)"
+      description: "Goes out with the other queued messages, after the Settings pause. 409 when the customer opted out."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "202":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
   /api/v1/customers/{id}/remarks:
     post:
       tags: [Exhibitions]
@@ -3322,6 +3551,13 @@ components:
         public_base_url: {type: string}
         env_whatsapp: {type: boolean, description: "The server's environment has a WhatsApp address and token"}
         env_public_base_url: {type: string}
+        otp_template: {type: string}
+        welcome_template: {type: string}
+        contact_name: {type: string}
+        contact_numbers: {type: string}
+        send_interval_seconds: {type: integer, description: "Pause between queued messages, 5 to 600; default 20"}
+        built_in: {type: object}
+        placeholders: {type: array, items: {type: object}}
     CustomerInput:
       type: object
       required: [name, mobile]
@@ -3349,6 +3585,9 @@ components:
         whatsapp_consent: {type: boolean}
         source: {type: string, enum: [staff, visitor_form, import]}
         whatsapp_verified_at: {type: string, format: date-time, nullable: true, description: "When the number was last proven with a WhatsApp code"}
+        whatsapp_opt_out: {type: boolean}
+        whatsapp_status: {type: string, enum: [unknown, on_whatsapp, not_on_whatsapp]}
+        staff_checked_at: {type: string, format: date-time, nullable: true}
         existing: {type: boolean}
     ExhibitionOrderInput:
       type: object

@@ -135,7 +135,15 @@ func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int6
 		return OTPSent{}, mapErr(err)
 	}
 	to := WhatsAppNumber(cc, mobile)
-	res, sendErr := sender.SendText(ctx, []string{to}, OTPMessage(code, exhibitionName))
+	text, masked := OTPMessage(code, exhibitionName), OTPMessage("••••••", exhibitionName)
+	if exhibitionID > 0 {
+		if e, err := s.Q.GetExhibition(ctx, exhibitionID); err == nil {
+			t, _, _ := s.effectiveTemplates(ctx, e)
+			text = s.render(t.OTP, messageVars{OTP: code, Exhibition: e, VisitTime: time.Now()})
+			masked = s.render(t.OTP, messageVars{OTP: "••••••", Exhibition: e, VisitTime: time.Now()})
+		}
+	}
+	res, sendErr := sender.SendText(ctx, []string{to}, text)
 	sendErr = sentTo(to, res, sendErr)
 	status, errText := "sent", ""
 	if sendErr != nil {
@@ -148,7 +156,7 @@ func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int6
 		customerID = pgtype.Int8{Int64: c.ID, Valid: true}
 	}
 	if _, err := s.Q.LogWhatsappMessage(ctx, db.LogWhatsappMessageParams{
-		CustomerID: customerID, Kind: "otp", ToNumber: to, Body: OTPMessage("••••••", exhibitionName),
+		CustomerID: customerID, Kind: "otp", ToNumber: to, Body: masked,
 		Status: status, Error: errText, SentBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
 	}); err != nil {
 		return OTPSent{}, mapErr(err)

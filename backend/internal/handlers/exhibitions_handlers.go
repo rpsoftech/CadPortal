@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -26,7 +27,11 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.GET("/exhibitions/:id", stall, h.getExhibition)
 	v1.PUT("/exhibitions/:id", admin, h.updateExhibition)
 	v1.POST("/exhibitions/:id/visitor-token", admin, h.newVisitorToken)
+	v1.GET("/exhibitions/:id/messages", stall, h.getExhibitionMessages)
+	v1.PUT("/exhibitions/:id/messages", admin, h.updateExhibitionMessages)
 	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
+	v1.GET("/exhibitions/:id/top-designs", stall, h.topDesigns)
+	v1.GET("/exhibitions/:id/backup-slips.pdf", stall, h.backupSlips)
 	v1.GET("/exhibitions/:id/visitors", stall, h.listVisitors)
 	v1.PUT("/exhibitions/:id/visitors/:customer_id/interest", stall, h.setVisitInterest)
 	v1.GET("/exhibitions/:id/orders", stall, h.listExOrders)
@@ -45,9 +50,20 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/customers/otp", stall, h.staffSendOTP)
 	v1.POST("/customers/otp/check", stall, h.staffCheckOTP)
 	v1.POST("/customers", stall, h.addCustomer)
+	v1.POST("/customers/import", admin, h.importCustomers)
 	v1.GET("/customers/:id", stall, h.getCustomer)
 	v1.PUT("/customers/:id", stall, h.updateCustomer)
 	v1.POST("/customers/:id/remarks", stall, h.addRemark)
+	v1.PUT("/customers/:id/opt-out", stall, h.setOptOut)
+	v1.PUT("/customers/:id/staff-check", stall, h.setStaffCheck)
+	v1.PUT("/customers/:id/card-photo", stall, h.setCardPhoto)
+	v1.POST("/customers/:id/contacts", stall, h.addContacts)
+	v1.GET("/customers/:id/liked", stall, h.likedDesigns)
+	v1.POST("/customers/:id/liked", stall, h.likeDesign)
+	v1.DELETE("/customers/:id/liked/:did", stall, h.unlikeDesign)
+	v1.POST("/customers/:id/liked/send", stall, h.sendLikedDesigns)
+	v1.PUT("/customers/:id/contacts/:cid", stall, h.updateContact)
+	v1.DELETE("/customers/:id/contacts/:cid", stall, h.deleteContact)
 
 	// The visitor form: no login, only adds, never shows a customer. Limited per client address here
 	// as well as in the web container.
@@ -630,6 +646,247 @@ func (h *H) stallDesigns(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
+// ---------- Message wording ----------
+
+func (h *H) getExhibitionMessages(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.GetExhibitionMessages(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) updateExhibitionMessages(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in service.ExhibitionMessagesInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.UpdateExhibitionMessages(c, id, in)
+	if err == nil {
+		auditNote(c, "exhibition", idStr(id), "messages")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) setOptOut(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		OptOut bool `json:"opt_out"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SetCustomerOptOut(c, id, in.OptOut)
+	if err == nil {
+		auditNote(c, "customer", idStr(id), map[bool]string{true: "opted out of WhatsApp", false: "opt-out removed"}[in.OptOut])
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+// importCustomers previews (commit false) or imports (commit true) a CSV of customers.
+func (h *H) importCustomers(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 6<<20)
+	var in service.CustomerImportInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body (the sheet may be over 5 MB)")
+		return
+	}
+	out, err := h.S.ImportCustomers(c, in, uid(c))
+	if err == nil && out.Committed {
+		auditNote(c, "customer", "import", fmt.Sprintf("%d new, %d updated", out.New, out.Updated))
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+// ---------- Stall extras ----------
+
+func (h *H) topDesigns(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.TopDesigns(c, id, c.Query("day"))
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) backupSlips(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	e, err := h.S.GetExhibition(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	pages, _ := strconv.Atoi(c.DefaultQuery("pages", "5"))
+	pages = max(1, min(pages, 50))
+	pdf, err := export.RenderBackupSlips(e.Name, pages)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "backup-order-slips.pdf"))
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+func (h *H) likedDesigns(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.LikedDesigns(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) likeDesign(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		DesignCode   string `json:"design_code"`
+		ExhibitionID int64  `json:"exhibition_id"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.LikeDesign(c, id, in.DesignCode, in.ExhibitionID, uid(c))
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) unlikeDesign(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	did, err := strconv.ParseInt(c.Param("did"), 10, 64)
+	if err != nil || did <= 0 {
+		badRequest(c, "invalid design id")
+		return
+	}
+	out, err := h.S.UnlikeDesign(c, id, did)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) sendLikedDesigns(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	err := h.S.SendLikedDesigns(c, id, uid(c))
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "liked designs queued on WhatsApp")
+	}
+	respond(c, http.StatusAccepted, gin.H{"queued": err == nil}, err)
+}
+
+// ---------- Shop contacts ----------
+
+func contactIDs(c *gin.Context) (int64, int64, bool) {
+	id, ok := idParam(c)
+	if !ok {
+		return 0, 0, false
+	}
+	cid, err := strconv.ParseInt(c.Param("cid"), 10, 64)
+	if err != nil || cid <= 0 {
+		badRequest(c, "invalid contact id")
+		return 0, 0, false
+	}
+	return id, cid, true
+}
+
+func (h *H) addContacts(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Contacts []service.ContactInput `json:"contacts"`
+		Move     bool                   `json:"move"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.AddContacts(c, id, in.Contacts, in.Move, uid(c))
+	if err == nil {
+		auditNote(c, "customer", idStr(id), fmt.Sprintf("%d contact number(s) added", len(in.Contacts)))
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) updateContact(c *gin.Context) {
+	id, cid, ok := contactIDs(c)
+	if !ok {
+		return
+	}
+	var in service.ContactUpdate
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.UpdateContact(c, id, cid, in, uid(c))
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) deleteContact(c *gin.Context) {
+	id, cid, ok := contactIDs(c)
+	if !ok {
+		return
+	}
+	err := h.S.DeleteContact(c, id, cid)
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "contact number removed")
+	}
+	respond(c, http.StatusOK, gin.H{"deleted": err == nil}, err)
+}
+
+func (h *H) setStaffCheck(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Checked bool `json:"staff_checked"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SetStaffCheck(c, id, in.Checked, uid(c))
+	respond(c, http.StatusOK, out, err)
+}
+
+// setCardPhoto takes the visiting card photo as the raw request body (image/jpeg, png or webp).
+func (h *H) setCardPhoto(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20+1))
+	if err != nil {
+		badRequest(c, "the visiting card photo must be a picture of at most 8 MB")
+		return
+	}
+	out, err := h.S.SetCardPhoto(c, id, data)
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "visiting card photo")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
 // ---------- Settings (admin) ----------
 
 func (h *H) getSettings(c *gin.Context) {
@@ -656,6 +913,9 @@ func (h *H) updateSettings(c *gin.Context) {
 		}
 		if in.PublicBaseURL != nil {
 			changed = append(changed, "portal address")
+		}
+		if in.OTPTemplate != nil || in.WelcomeTemplate != nil || in.ContactName != nil || in.ContactNumbers != nil || in.SendIntervalSeconds != nil {
+			changed = append(changed, "message defaults")
 		}
 		auditNote(c, "settings", "exhibitions", strings.Join(changed, ", "))
 	}

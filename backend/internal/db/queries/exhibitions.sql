@@ -209,3 +209,111 @@ UPDATE customers SET name = @name, city = @city, shop_name = @shop_name,
     customer_type = CASE WHEN @customer_type::text = '' THEN customer_type ELSE @customer_type::text END,
     whatsapp_verified_at = now()
 WHERE id = @id RETURNING *;
+
+-- name: UpdateExhibitionMessages :one
+UPDATE exhibitions SET otp_template = @otp_template, welcome_template = @welcome_template,
+    contact_name = @contact_name, contact_numbers = @contact_numbers
+WHERE id = @id RETURNING *;
+
+-- name: QueueWhatsapp :one
+INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, file_name, file_data, created_by)
+VALUES (@customer_id, @exhibition_id, @kind, @to_numbers::text[], @body, @file_name, @file_data, @created_by)
+RETURNING id;
+
+-- name: ListCustomerOutbox :many
+SELECT id, kind, to_numbers, body, file_name, status, results, error, created_at, sent_at
+FROM whatsapp_outbox WHERE customer_id = $1 ORDER BY id DESC LIMIT 50;
+
+-- name: SetCustomerOptOut :one
+UPDATE customers SET whatsapp_opt_out = @opt_out::boolean WHERE id = @id RETURNING *;
+
+-- name: WelcomeQueued :one
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting')::boolean;
+
+-- name: ListCustomerContacts :many
+SELECT k.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS staff_checked_by_name
+FROM customer_contacts k LEFT JOIN users u ON u.id = k.staff_checked_by
+WHERE k.customer_id = $1 ORDER BY k.id;
+
+-- name: GetContactByPhone :one
+SELECT k.*, c.name AS customer_name, c.shop_name AS customer_shop
+FROM customer_contacts k JOIN customers c ON c.id = k.customer_id
+WHERE k.country_code = @country_code AND k.mobile = @mobile;
+
+-- name: AddCustomerContact :one
+INSERT INTO customer_contacts (customer_id, name, role, country_code, mobile, created_by)
+VALUES (@customer_id, @name, @role, @country_code, @mobile, @created_by) RETURNING *;
+
+-- name: MoveCustomerContact :one
+UPDATE customer_contacts SET customer_id = @customer_id, name = @name, role = @role
+WHERE id = @id RETURNING *;
+
+-- name: UpdateCustomerContact :one
+UPDATE customer_contacts SET name = @name, role = @role, opted_out = @opted_out::boolean,
+    staff_checked_by = CASE WHEN NOT @staff_checked::boolean THEN NULL
+                            WHEN staff_checked_at IS NOT NULL THEN staff_checked_by ELSE @checked_by END,
+    staff_checked_at = CASE WHEN NOT @staff_checked::boolean THEN NULL
+                            WHEN staff_checked_at IS NOT NULL THEN staff_checked_at ELSE now() END
+WHERE id = @id AND customer_id = @customer_id RETURNING *;
+
+-- name: DeleteCustomerContact :execrows
+DELETE FROM customer_contacts WHERE id = @id AND customer_id = @customer_id;
+
+-- name: SetCustomerStaffCheck :one
+UPDATE customers SET
+    staff_checked_by = CASE WHEN NOT @staff_checked::boolean THEN NULL
+                            WHEN staff_checked_at IS NOT NULL THEN staff_checked_by ELSE @checked_by END,
+    staff_checked_at = CASE WHEN NOT @staff_checked::boolean THEN NULL
+                            WHEN staff_checked_at IS NOT NULL THEN staff_checked_at ELSE now() END
+WHERE id = @id RETURNING *;
+
+-- name: SetCustomerCardPhoto :one
+UPDATE customers SET card_photo_key = @card_photo_key, card_photo_type = @card_photo_type WHERE id = @id RETURNING *;
+
+-- name: LatestCustomerExhibition :one
+SELECT e.* FROM exhibition_visits v JOIN exhibitions e ON e.id = v.exhibition_id
+WHERE v.customer_id = $1 ORDER BY v.last_seen_at DESC LIMIT 1;
+
+-- name: RecordCustomerWhatsappResult :exec
+-- The WhatsApp server's answer for a number, on the customer whose own number it is.
+UPDATE customers SET whatsapp_status = @status, whatsapp_checked_at = now()
+WHERE country_code || mobile = @number::text;
+
+-- name: RecordContactWhatsappResult :exec
+UPDATE customer_contacts SET whatsapp_status = @status, whatsapp_checked_at = now()
+WHERE country_code || mobile = @number::text;
+
+-- name: UpdateCustomerFromImport :one
+-- A sheet row for a number already in the list fills in what it has; empty cells keep what is saved.
+UPDATE customers SET
+    name = CASE WHEN @name::text = '' THEN name ELSE @name::text END,
+    city = CASE WHEN @city::text = '' THEN city ELSE @city::text END,
+    shop_name = CASE WHEN @shop_name::text = '' THEN shop_name ELSE @shop_name::text END,
+    customer_type = CASE WHEN @customer_type::text = '' THEN customer_type ELSE @customer_type::text END,
+    gst_number = CASE WHEN @gst_number::text = '' THEN gst_number ELSE @gst_number::text END
+WHERE id = @id RETURNING *;
+
+-- name: TopExhibitionDesigns :many
+-- The day-end summary: designs ranked by pieces asked for, with how many orders asked for them.
+SELECT l.design_code, COALESCE(d.name, '')::text AS design_name,
+       count(DISTINCT o.id)::int AS orders, sum(l.pieces)::int AS pieces
+FROM exhibition_order_lines l
+JOIN exhibition_orders o ON o.id = l.order_id
+LEFT JOIN master_designs d ON d.id = l.design_id
+WHERE o.exhibition_id = sqlc.arg(exhibition_id) AND o.status <> 'dropped'
+  AND (sqlc.narg(day)::date IS NULL OR (o.created_at AT TIME ZONE sqlc.arg(tz)::text)::date = sqlc.narg(day)::date)
+GROUP BY l.design_code, d.name
+ORDER BY pieces DESC, orders DESC, l.design_code
+LIMIT 50;
+
+-- name: AddLikedDesign :exec
+INSERT INTO customer_liked_designs (customer_id, design_id, exhibition_id, created_by)
+VALUES (@customer_id, @design_id, @exhibition_id, @created_by) ON CONFLICT DO NOTHING;
+
+-- name: RemoveLikedDesign :execrows
+DELETE FROM customer_liked_designs WHERE customer_id = @customer_id AND design_id = @design_id;
+
+-- name: ListLikedDesigns :many
+SELECT l.design_id, d.code, d.name, d.size, l.exhibition_id, l.created_at
+FROM customer_liked_designs l JOIN master_designs d ON d.id = l.design_id
+WHERE l.customer_id = $1 ORDER BY l.created_at;

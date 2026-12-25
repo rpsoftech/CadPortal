@@ -199,6 +199,11 @@ func (h *H) Register(r *gin.Engine) {
 }
 
 func fail(c *gin.Context, err error) {
+	var nte *service.NumberTakenError
+	if errors.As(err, &nte) {
+		c.JSON(http.StatusConflict, gin.H{"error": nte.Error(), "number_taken": nte})
+		return
+	}
 	var ude *service.UnknownDesignsError
 	if errors.As(err, &ude) {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": ude.Error(), "unknown_codes": ude.Codes})

@@ -210,6 +210,13 @@ func run() error {
 		defer close(pruneDone)
 		runAuditRetention(ctx, svc, retentionDays)
 	}()
+	// Welcome messages, contact cards and design lists go out one at a time, with the pause set on
+	// the Settings screen between them. Unsent messages wait in the database across restarts.
+	queueDone := make(chan struct{})
+	go func() {
+		defer close(queueDone)
+		svc.RunSendQueue(ctx, func(f string, a ...any) { slog.Warn(fmt.Sprintf(f, a...)) })
+	}()
 
 	// Release mode comes from GIN_MODE=release. No proxy is trusted unless configured,
 	// so client addresses cannot be spoofed with forwarded headers.
@@ -249,6 +256,7 @@ func run() error {
 	<-heartbeatDone
 	<-alertDone
 	<-pruneDone
+	<-queueDone
 	<-purgeDone
 	return err
 }

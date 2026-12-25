@@ -358,9 +358,16 @@ func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in Custom
 		}
 		out = SavedCustomer{Customer: c, Existing: existing}
 		if exhibitionID > 0 {
-			_, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: exhibitionID, CustomerID: c.ID, Source: "staff"})
+			if _, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: exhibitionID, CustomerID: c.ID, Source: "staff"}); err != nil {
+				return err
+			}
+			e, err := q.GetExhibition(ctx, exhibitionID)
+			if err != nil {
+				return err
+			}
+			return s.queueWelcome(ctx, q, c, e, uid)
 		}
-		return err
+		return nil
 	})
 	return out, err
 }
@@ -449,6 +456,11 @@ type CustomerDetail struct {
 	Remarks  []db.ListCustomerRemarksRow          `json:"remarks"`
 	Orders   []db.ListCustomerExhibitionOrdersRow `json:"orders"`
 	Messages []db.ListCustomerWhatsappMessagesRow `json:"messages"`
+	// Queue holds the customer's welcome, contact card and design list messages, sent or waiting.
+	Queue    []db.ListCustomerOutboxRow   `json:"queue"`
+	Contacts []db.ListCustomerContactsRow `json:"contacts"`
+	// CardPhotoURL shows the visiting card photo for a while; empty when there is none.
+	CardPhotoURL string `json:"card_photo_url"`
 }
 
 func (s *Service) GetCustomer(ctx context.Context, id int64) (CustomerDetail, error) {
@@ -466,6 +478,13 @@ func (s *Service) GetCustomer(ctx context.Context, id int64) (CustomerDetail, er
 	if d.Orders, err = nonNil(s.Q.ListCustomerExhibitionOrders(ctx, id)); err != nil {
 		return d, err
 	}
+	if d.Queue, err = nonNil(s.Q.ListCustomerOutbox(ctx, pgtype.Int8{Int64: id, Valid: true})); err != nil {
+		return d, err
+	}
+	if d.Contacts, err = nonNil(s.Q.ListCustomerContacts(ctx, id)); err != nil {
+		return d, err
+	}
+	d.CardPhotoURL = s.CardPhotoURL(ctx, c)
 	d.Messages, err = nonNil(s.Q.ListCustomerWhatsappMessages(ctx, pgtype.Int8{Int64: id, Valid: true}))
 	return d, err
 }
@@ -617,8 +636,10 @@ func (s *Service) SubmitVisitorForm(ctx context.Context, token string, in Custom
 				return err
 			}
 		}
-		_, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: e.ID, CustomerID: c.ID, Source: "visitor_form"})
-		return err
+		if _, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: e.ID, CustomerID: c.ID, Source: "visitor_form"}); err != nil {
+			return err
+		}
+		return s.queueWelcome(ctx, q, c, e, 0)
 	})
 	if err != nil {
 		return VisitorFormResult{}, err

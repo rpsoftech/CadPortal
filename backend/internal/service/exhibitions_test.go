@@ -37,8 +37,9 @@ func TestNormalizePhone(t *testing.T) {
 }
 
 type fakeWA struct {
-	sent []string
-	fail error
+	sent  []string
+	fail  error
+	notOn map[string]bool // numbers the fake server answers false for
 }
 
 func (f *fakeWA) results(to []string) (whatsapp.Results, error) {
@@ -48,6 +49,9 @@ func (f *fakeWA) results(to []string) (whatsapp.Results, error) {
 	r := whatsapp.Results{}
 	for _, n := range to {
 		r[n] = nil
+		if f.notOn[n] {
+			r[n] = whatsapp.ErrNotOnWhatsApp
+		}
 	}
 	return r, nil
 }
