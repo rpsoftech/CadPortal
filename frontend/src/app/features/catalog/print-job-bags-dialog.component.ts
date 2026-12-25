@@ -25,12 +25,7 @@ export function jobBagsRequest(
   stone: string,
   skip: boolean,
 ): JobBagsRequest {
-  return {
-    design_ids: designs.map((d) => d.id),
-    metal_code: metal,
-    stone_code: stone,
-    skip_incomplete: skip,
-  };
+  return { design_ids: designs.map((d) => d.id), metal_code: metal, stone_code: stone, skip_incomplete: skip };
 }
 
 /** The variation codes the API left out (the X-Skipped header, comma separated); empty when none. */
@@ -60,8 +55,8 @@ export function skippedCodes(header: string | null): string[] {
     <form [formGroup]="form" (ngSubmit)="print()" aria-label="Job bag options">
       <mat-dialog-content class="col">
         <p class="muted">
-          One job bag for every variation of the selected designs, in one PDF (at most 200 bags).
-          Pick the metal and the stone code the stone weights are worked out for.
+          One job bag for every variation of the selected designs, in one PDF (at most 200 bags). Pick
+          the metal and the stone code the stone weights are worked out for.
         </p>
         <div class="row">
           <mat-form-field appearance="outline" class="field">
@@ -175,19 +170,17 @@ export class PrintJobBagsDialogComponent {
     this.done.set(false);
     this.error.set('');
     this.skipped.set([]);
-    this.api
-      .jobBagsPdf(jobBagsRequest(this.data.designs, f.metal.value, f.stone.value, f.skip.value))
-      .subscribe({
-        next: (res) => {
-          saveBlob(res.body!, 'jobbags.pdf');
-          this.skipped.set(skippedCodes(res.headers.get('X-Skipped')));
-          this.done.set(true);
-          this.busy.set(false);
-        },
-        error: async (e) => {
-          this.error.set((await toApiError(e)).message);
-          this.busy.set(false);
-        },
-      });
+    this.api.jobBagsPdf(jobBagsRequest(this.data.designs, f.metal.value, f.stone.value, f.skip.value)).subscribe({
+      next: (res) => {
+        saveBlob(res.body!, 'jobbags.pdf');
+        this.skipped.set(skippedCodes(res.headers.get('X-Skipped')));
+        this.done.set(true);
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
   }
 }

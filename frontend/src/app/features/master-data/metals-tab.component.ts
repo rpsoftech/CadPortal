@@ -60,9 +60,7 @@ import { RecalcWatcher } from './recalc-watcher';
               <td data-label="Default input">{{ m.is_default_input ? 'Yes' : '' }}</td>
               <td data-label="Status">{{ m.active ? 'Active' : 'Inactive' }}</td>
               <td class="row-actions">
-                <button matButton (click)="edit(m)" [attr.aria-label]="'Edit ' + m.code">
-                  Edit
-                </button>
+                <button matButton (click)="edit(m)" [attr.aria-label]="'Edit ' + m.code">Edit</button>
               </td>
             </tr>
           }

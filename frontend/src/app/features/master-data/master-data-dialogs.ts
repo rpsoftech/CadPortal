@@ -54,15 +54,7 @@ const COL = `
         @if (!data) {
           <mat-form-field appearance="outline">
             <mat-label>Code</mat-label>
-            <input
-              matInput
-              formControlName="code"
-              placeholder="18KW"
-              class="mono"
-              autocapitalize="characters"
-              autocomplete="off"
-              spellcheck="false"
-            />
+            <input matInput formControlName="code" placeholder="18KW" class="mono" autocapitalize="characters" autocomplete="off" spellcheck="false" />
             <mat-hint>2 to 12 letters or digits</mat-hint>
           </mat-form-field>
         }
@@ -652,15 +644,7 @@ export class TagDialogComponent {
       <mat-dialog-content class="col">
         <mat-form-field appearance="outline">
           <mat-label>Code</mat-label>
-          <input
-            matInput
-            formControlName="code"
-            placeholder="3HD"
-            class="mono"
-            autocapitalize="characters"
-            autocomplete="off"
-            spellcheck="false"
-          />
+          <input matInput formControlName="code" placeholder="3HD" class="mono" autocapitalize="characters" autocomplete="off" spellcheck="false" />
           <mat-hint>1 to 12 letters or digits. Add its sizes in the matrix afterwards.</mat-hint>
         </mat-form-field>
         @if (error()) {

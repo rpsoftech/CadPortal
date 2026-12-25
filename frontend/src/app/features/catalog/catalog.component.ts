@@ -310,10 +310,7 @@ export class CatalogComponent {
   protected printTags(): void {
     const ids = this.selection.ids();
     this.dialog.open<PrintTagsDialogComponent, PrintTagsData>(PrintTagsDialogComponent, {
-      data: {
-        designIds: ids,
-        label: `${ids.length} selected design${ids.length === 1 ? '' : 's'}`,
-      },
+      data: { designIds: ids, label: `${ids.length} selected design${ids.length === 1 ? '' : 's'}` },
       maxWidth: '95vw',
     });
   }
@@ -339,7 +336,11 @@ export class CatalogComponent {
    * restores them. It replaces the history entry instead of adding one per keystroke.
    */
   private syncUrl(): void {
-    const params = filtersToParams(this.form.getRawValue(), this.pageIndex(), this.pageSize());
+    const params = filtersToParams(
+      this.form.getRawValue(),
+      this.pageIndex(),
+      this.pageSize(),
+    );
     void this.router.navigate([], { queryParams: params, replaceUrl: true });
   }
 

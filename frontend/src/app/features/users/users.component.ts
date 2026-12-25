@@ -53,14 +53,10 @@ import { ResetPasswordDialogComponent, UserDialogComponent } from './user-dialog
                 <td data-label="Name">{{ u.name || '–' }}</td>
                 <td data-label="Role">{{ u.role }}</td>
                 <td data-label="Status">{{ u.active ? 'Active' : 'Disabled' }}</td>
-                <td data-label="Last sign-in">
-                  {{ u.last_login_at ? (u.last_login_at | date: 'medium') : 'Never' }}
-                </td>
+                <td data-label="Last sign-in">{{ u.last_login_at ? (u.last_login_at | date: 'medium') : 'Never' }}</td>
                 <td class="row-actions actions">
                   <button matButton (click)="edit(u)">Edit</button>
-                  <button matButton (click)="resetLink(u)" [disabled]="!u.active">
-                    Reset link
-                  </button>
+                  <button matButton (click)="resetLink(u)" [disabled]="!u.active">Reset link</button>
                   <button matButton (click)="resetPassword(u)">Set password</button>
                 </td>
               </tr>

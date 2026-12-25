@@ -79,7 +79,8 @@ function cell(v: string | null): string {
             [disabled]="c.is_default_baseline || busy()"
             (change)="toggleCode(c, $event.checked)"
           >
-            <span class="mono">{{ c.code }}</span>{{ c.is_default_baseline ? ' (baseline)' : '' }}
+            <span class="mono">{{ c.code }}</span
+            >{{ c.is_default_baseline ? ' (baseline)' : '' }}
           </mat-slide-toggle>
         }
       </div>
@@ -169,12 +170,8 @@ function cell(v: string | null): string {
                 <td data-label="Size (mm)">{{ r.size_mm | fixed: 2 }}</td>
                 <td data-label="Code" class="mono">{{ r.stone_code }}</td>
                 <td data-label="Sieve">{{ r.sieve || '–' }}</td>
-                <td data-label="Weight / stone (g)" class="num">
-                  {{ r.carats_per_stone | stoneGrams: 5 }}
-                </td>
-                <td data-label="Carats / stone" class="num muted">
-                  {{ r.carats_per_stone | fixed: 4 }}
-                </td>
+                <td data-label="Weight / stone (g)" class="num">{{ r.carats_per_stone | stoneGrams: 5 }}</td>
+                <td data-label="Carats / stone" class="num muted">{{ r.carats_per_stone | fixed: 4 }}</td>
                 <td data-label="Price" class="num">
                   @if (price(r); as p) {
                     {{ p | fixed: 2 }}

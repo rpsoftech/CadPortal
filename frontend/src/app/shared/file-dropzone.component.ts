@@ -39,11 +39,7 @@ export interface StoredFile {
     </div>
 
     @if (progress() !== null) {
-      <mat-progress-bar
-        [attr.aria-label]="'Uploading the ' + kind() + ' file'"
-        mode="determinate"
-        [value]="progress()!"
-      />
+      <mat-progress-bar [attr.aria-label]="'Uploading the ' + kind() + ' file'" mode="determinate" [value]="progress()!" />
     }
     @if (error()) {
       <div class="error-box" role="alert">{{ error() }}</div>

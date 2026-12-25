@@ -19,7 +19,8 @@ import { CostDesignProblem } from '../core/models';
             <ul>
               @for (v of d.variations; track v.variation_id) {
                 <li>
-                  <span class="mono">{{ v.variation_code }}</span>: {{ v.message }}
+                  <span class="mono">{{ v.variation_code }}</span
+                  >: {{ v.message }}
                 </li>
               }
             </ul>

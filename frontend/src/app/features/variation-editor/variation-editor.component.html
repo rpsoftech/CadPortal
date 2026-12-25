@@ -97,77 +97,77 @@
         <form [formGroup]="seatForm" (ngSubmit)="saveSeats()">
           <div formArrayName="seats">
             <div class="scroll-x">
-              <table class="seat-table plain stack" aria-label="Stone seats">
-                <thead>
-                  <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">Size (mm)</th>
-                    <th scope="col">Count</th>
-                    <th scope="col">Lock to</th>
-                    <th scope="col"><span class="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (g of seats.controls; track g; let i = $index) {
-                    <tr [formGroupName]="i">
-                      <td data-label="Seat">{{ i + 1 }}</td>
-                      <td data-label="Size (mm)">
-                        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cell">
-                          <input
-                            matInput
-                            formControlName="size"
-                            inputmode="decimal"
-                            [attr.aria-label]="'Seat ' + (i + 1) + ' size in mm'"
-                          />
-                          @if (g.controls.size.invalid) {
-                            <mat-error>Positive, 2 dp max</mat-error>
-                          }
-                        </mat-form-field>
-                      </td>
-                      <td data-label="Count">
-                        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cell">
-                          <input
-                            matInput
-                            formControlName="count"
-                            inputmode="numeric"
-                            [attr.aria-label]="'Seat ' + (i + 1) + ' stone count'"
-                          />
-                          @if (g.controls.count.invalid) {
-                            <mat-error>Whole number ≥ 1</mat-error>
-                          }
-                        </mat-form-field>
-                      </td>
-                      <td data-label="Lock to">
-                        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cell">
-                          <mat-select
-                            formControlName="locked"
-                            [attr.aria-label]="'Seat ' + (i + 1) + ' lock'"
-                          >
-                            <mat-option value="">Flexible</mat-option>
-                            @for (c of stoneCodes(); track c.id) {
-                              <mat-option [value]="c.code">{{ c.code }}</mat-option>
-                            }
-                          </mat-select>
-                        </mat-form-field>
-                      </td>
-                      <td class="row-actions">
-                        <button
-                          matButton
-                          type="button"
-                          (click)="removeSeat(i)"
-                          [attr.aria-label]="'Remove seat ' + (i + 1)"
+            <table class="seat-table plain stack" aria-label="Stone seats">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Size (mm)</th>
+                  <th scope="col">Count</th>
+                  <th scope="col">Lock to</th>
+                  <th scope="col"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (g of seats.controls; track g; let i = $index) {
+                  <tr [formGroupName]="i">
+                    <td data-label="Seat">{{ i + 1 }}</td>
+                    <td data-label="Size (mm)">
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cell">
+                        <input
+                          matInput
+                          formControlName="size"
+                          inputmode="decimal"
+                          [attr.aria-label]="'Seat ' + (i + 1) + ' size in mm'"
+                        />
+                        @if (g.controls.size.invalid) {
+                          <mat-error>Positive, 2 dp max</mat-error>
+                        }
+                      </mat-form-field>
+                    </td>
+                    <td data-label="Count">
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cell">
+                        <input
+                          matInput
+                          formControlName="count"
+                          inputmode="numeric"
+                          [attr.aria-label]="'Seat ' + (i + 1) + ' stone count'"
+                        />
+                        @if (g.controls.count.invalid) {
+                          <mat-error>Whole number ≥ 1</mat-error>
+                        }
+                      </mat-form-field>
+                    </td>
+                    <td data-label="Lock to">
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cell">
+                        <mat-select
+                          formControlName="locked"
+                          [attr.aria-label]="'Seat ' + (i + 1) + ' lock'"
                         >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="5" class="muted">No seats. This variation has no stones.</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+                          <mat-option value="">Flexible</mat-option>
+                          @for (c of stoneCodes(); track c.id) {
+                            <mat-option [value]="c.code">{{ c.code }}</mat-option>
+                          }
+                        </mat-select>
+                      </mat-form-field>
+                    </td>
+                    <td class="row-actions">
+                      <button
+                        matButton
+                        type="button"
+                        (click)="removeSeat(i)"
+                        [attr.aria-label]="'Remove seat ' + (i + 1)"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="5" class="muted">No seats. This variation has no stones.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
             </div>
           </div>
 

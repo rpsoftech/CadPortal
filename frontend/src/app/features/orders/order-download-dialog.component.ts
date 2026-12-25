@@ -35,10 +35,7 @@ export function orderHasFiles(order: Order, what: OrderDownloadWhat): boolean {
 }
 
 /** The sentence shown before a download starts: how many files, how big, from how many lines. */
-export function orderZipSummary(
-  l: Pick<OrderZipLink, 'files' | 'bytes' | 'lines' | 'package'>,
-  what: OrderDownloadWhat,
-): string {
+export function orderZipSummary(l: Pick<OrderZipLink, 'files' | 'bytes' | 'lines' | 'package'>, what: OrderDownloadWhat): string {
   const lines = `${l.lines} line${l.lines === 1 ? '' : 's'}`;
   if (l.files === 0) {
     return l.package
@@ -52,9 +49,7 @@ export function orderZipSummary(
 export function orderZipNotes(l: Pick<OrderZipLink, 'missing' | 'changed'>): string[] {
   const notes: string[] = [];
   if (l.missing > 0) {
-    notes.push(
-      `${l.missing} requested file${l.missing === 1 ? ' is' : 's are'} not on the order. ${l.missing === 1 ? 'It is' : 'They are'} listed as missing in MANIFEST.csv inside the ZIP.`,
-    );
+    notes.push(`${l.missing} requested file${l.missing === 1 ? ' is' : 's are'} not on the order. ${l.missing === 1 ? 'It is' : 'They are'} listed as missing in MANIFEST.csv inside the ZIP.`);
   }
   if (l.changed > 0) {
     notes.push(
@@ -77,10 +72,7 @@ export function orderZipNotes(l: Pick<OrderZipLink, 'missing' | 'changed'>): str
     <mat-dialog-content class="col">
       <p class="muted">{{ intro }}</p>
       @if (busy()) {
-        <mat-progress-bar
-          mode="indeterminate"
-          [attr.aria-label]="state() === 'loading' ? 'Checking the files' : 'Starting the download'"
-        />
+        <mat-progress-bar mode="indeterminate" [attr.aria-label]="state() === 'loading' ? 'Checking the files' : 'Starting the download'" />
       }
       <div aria-live="polite">
         @if (link(); as l) {
@@ -91,9 +83,9 @@ export function orderZipNotes(l: Pick<OrderZipLink, 'missing' | 'changed'>): str
         }
         @if (state() === 'started') {
           <p class="ok">
-            The download has started. Your browser is saving the ZIP; large orders can take a few
-            minutes. If nothing arrives, you may already have a download running: wait for it to
-            finish and try again.
+            The download has started. Your browser is saving the ZIP; large orders can take a few minutes.
+            If nothing arrives, you may already have a download running: wait for it to finish and try
+            again.
           </p>
         }
       </div>
@@ -102,9 +94,7 @@ export function orderZipNotes(l: Pick<OrderZipLink, 'missing' | 'changed'>): str
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button matButton type="button" mat-dialog-close>
-        {{ state() === 'started' ? 'Close' : 'Cancel' }}
-      </button>
+      <button matButton type="button" mat-dialog-close>{{ state() === 'started' ? 'Close' : 'Cancel' }}</button>
       @if (state() !== 'started') {
         <button matButton="filled" type="button" [disabled]="!canDownload()" (click)="download()">
           {{ state() === 'starting' ? 'Starting…' : 'Download ZIP' }}
@@ -138,17 +128,13 @@ export class OrderDownloadDialogComponent {
   private readonly ref = inject(MatDialogRef<OrderDownloadDialogComponent>);
 
   protected readonly title =
-    this.data.what === 'package'
-      ? 'Download order package'
-      : `Download ${this.data.what === 'stl' ? 'STL' : '3dm'} files`;
+    this.data.what === 'package' ? 'Download order package' : `Download ${this.data.what === 'stl' ? 'STL' : '3dm'} files`;
   protected readonly intro =
     this.data.what === 'package'
       ? `One ZIP for ${this.data.order.number}: the job bags PDF, a summary CSV, the STL and 3dm files the order recorded, and a MANIFEST.csv with each file's checksum and anything missing.`
       : `One ZIP for ${this.data.order.number} with the ${this.data.what === 'stl' ? 'STL' : '3dm'} file each line recorded when the order was made, plus a MANIFEST.csv with each file's checksum and anything missing.`;
 
-  protected readonly state = signal<'loading' | 'ready' | 'starting' | 'started' | 'error'>(
-    'loading',
-  );
+  protected readonly state = signal<'loading' | 'ready' | 'starting' | 'started' | 'error'>('loading');
   protected readonly link = signal<OrderZipLink | null>(null);
   protected readonly error = signal('');
   protected readonly summary = (l: OrderZipLink) => orderZipSummary(l, this.data.what);
@@ -176,11 +162,7 @@ export class OrderDownloadDialogComponent {
   }
 
   private fetch() {
-    return this.api.orderZipLink(
-      this.data.order.id,
-      orderKinds(this.data.what),
-      this.data.what === 'package',
-    );
+    return this.api.orderZipLink(this.data.order.id, orderKinds(this.data.what), this.data.what === 'package');
   }
 
   /** A link lives two minutes, so a fresh one is taken at the click rather than reusing the first. */

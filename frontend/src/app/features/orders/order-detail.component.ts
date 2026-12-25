@@ -124,9 +124,7 @@ export class OrderDetailComponent {
   protected readonly shownLines = computed(() =>
     (this.order()?.lines ?? []).filter((l) => !this.removed().has(l.id)),
   );
-  protected readonly dirtyLines = computed(
-    () => this.qtyEdits().size > 0 || this.removed().size > 0,
-  );
+  protected readonly dirtyLines = computed(() => this.qtyEdits().size > 0 || this.removed().size > 0);
 
   constructor() {
     // the same component is reused when the address changes from one order to another
@@ -228,9 +226,7 @@ export class OrderDetailComponent {
   }
 
   protected canSaveLines(): boolean {
-    return (
-      this.dirtyLines() && this.badQty().size === 0 && this.shownLines().length > 0 && !this.busy()
-    );
+    return this.dirtyLines() && this.badQty().size === 0 && this.shownLines().length > 0 && !this.busy();
   }
 
   protected saveLines(): void {
@@ -247,9 +243,7 @@ export class OrderDetailComponent {
     const o = this.order();
     if (!o || this.header.invalid || this.busy()) return false;
     const v = this.header.getRawValue();
-    return (
-      v.name.trim() !== o.name || v.notes.trim() !== o.notes || v.dueDate !== (o.due_date ?? '')
-    );
+    return v.name.trim() !== o.name || v.notes.trim() !== o.notes || v.dueDate !== (o.due_date ?? '');
   }
 
   protected saveHeader(): void {
@@ -257,11 +251,7 @@ export class OrderDetailComponent {
     if (!o || !this.canSaveHeader()) return;
     const v = this.header.getRawValue();
     this.run(
-      this.api.updateOrder(o.id, {
-        name: v.name.trim(),
-        notes: v.notes.trim(),
-        due_date: v.dueDate,
-      }),
+      this.api.updateOrder(o.id, { name: v.name.trim(), notes: v.notes.trim(), due_date: v.dueDate }),
       'Details saved.',
     );
   }
@@ -272,22 +262,14 @@ export class OrderDetailComponent {
     const s = STEP[to];
     this.dialog
       .open<OrderStatusDialogComponent, OrderStatusDialogData, string>(OrderStatusDialogComponent, {
-        data: {
-          title: s.title,
-          message: s.message,
-          confirmLabel: s.label,
-          danger: to === 'cancelled',
-        },
+        data: { title: s.title, message: s.message, confirmLabel: s.label, danger: to === 'cancelled' },
         width: '460px',
         maxWidth: '95vw',
       })
       .afterClosed()
       .subscribe((note) => {
         if (note === undefined) return;
-        this.run(
-          this.api.setOrderStatus(o.id, to, note),
-          `${o.number} is now ${ORDER_STATUS_LABEL[to].toLowerCase()}.`,
-        );
+        this.run(this.api.setOrderStatus(o.id, to, note), `${o.number} is now ${ORDER_STATUS_LABEL[to].toLowerCase()}.`);
       });
   }
 
@@ -341,11 +323,8 @@ export class OrderDetailComponent {
   protected readonly has3dm = computed(() => this.hasFiles('3dm'));
   /** Why a CAD download button is switched off. */
   protected readonly noCadNote = computed(() => {
-    if (!this.hasStl() && !this.has3dm())
-      return 'No line of this order has an STL or 3dm file, so only the package can be downloaded.';
-    return !this.hasStl()
-      ? 'No line of this order has an STL file.'
-      : 'No line of this order has a 3dm file.';
+    if (!this.hasStl() && !this.has3dm()) return 'No line of this order has an STL or 3dm file, so only the package can be downloaded.';
+    return !this.hasStl() ? 'No line of this order has an STL file.' : 'No line of this order has a 3dm file.';
   });
 
   private hasFiles(what: OrderDownloadWhat): boolean {
@@ -357,14 +336,11 @@ export class OrderDetailComponent {
   protected openDownload(what: OrderDownloadWhat): void {
     const o = this.order();
     if (!o) return;
-    this.dialog.open<OrderDownloadDialogComponent, OrderDownloadData>(
-      OrderDownloadDialogComponent,
-      {
-        data: { order: o, what },
-        width: '560px',
-        maxWidth: '95vw',
-      },
-    );
+    this.dialog.open<OrderDownloadDialogComponent, OrderDownloadData>(OrderDownloadDialogComponent, {
+      data: { order: o, what },
+      width: '560px',
+      maxWidth: '95vw',
+    });
   }
 
   protected costOrder(): void {
@@ -386,9 +362,7 @@ export class OrderDetailComponent {
   private loadSheets(): void {
     const o = this.order();
     if (!o || !this.canWrite()) return;
-    this.api
-      .orderCostingSheets(o.id)
-      .subscribe({ next: (s) => this.sheets.set(s), error: () => this.sheets.set([]) });
+    this.api.orderCostingSheets(o.id).subscribe({ next: (s) => this.sheets.set(s), error: () => this.sheets.set([]) });
   }
 
   private run(call: ReturnType<ApiService['order']>, done: string): void {

@@ -35,8 +35,7 @@ export class CatalogSelection {
   /** Ticks all of `designs` (already ticked ones keep their place). */
   addMany(designs: readonly SelectedDesign[]): void {
     this.update((m) => {
-      for (const d of designs)
-        if (!m.has(d.id)) m.set(d.id, { id: d.id, code: d.code, name: d.name });
+      for (const d of designs) if (!m.has(d.id)) m.set(d.id, { id: d.id, code: d.code, name: d.name });
     });
   }
 

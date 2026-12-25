@@ -35,8 +35,8 @@ export function daysLeft(iso: string, now: Date = new Date()): number {
     <div class="page">
       <h1>Removed</h1>
       <p class="muted">
-        Deleted designs, deleted variations and removed files can be brought back. Removed and
-        replaced files are kept for a limited time and then deleted for good.
+        Deleted designs, deleted variations and removed files can be brought back. Removed and replaced files are kept
+        for a limited time and then deleted for good.
       </p>
       @if (trash.isLoading()) {
         <mat-progress-bar aria-label="Loading" mode="indeterminate" />
@@ -171,9 +171,7 @@ export function daysLeft(iso: string, now: Date = new Date()): number {
                     </td>
                     <td data-label="What happened">{{ reason(f) }}</td>
                     <td data-label="When">{{ f.deleted_at | date: 'medium' }}</td>
-                    <td data-label="Kept for">
-                      {{ days(f) }} more day{{ days(f) === 1 ? '' : 's' }}
-                    </td>
+                    <td data-label="Kept for">{{ days(f) }} more day{{ days(f) === 1 ? '' : 's' }}</td>
                     <td class="row-actions">
                       @if (f.restorable) {
                         <button

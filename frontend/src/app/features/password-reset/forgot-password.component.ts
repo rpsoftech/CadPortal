@@ -38,8 +38,8 @@ import { toApiError } from '../../core/errors';
         } @else if (!emailEnabled()) {
           <mat-card-content>
             <p>
-              Resetting by email is not set up here. Ask an administrator for a reset link: they can
-              make one for you in a few seconds, and you choose the new password yourself.
+              Resetting by email is not set up here. Ask an administrator for a reset link: they
+              can make one for you in a few seconds, and you choose the new password yourself.
             </p>
           </mat-card-content>
           <mat-card-actions align="end">
@@ -60,8 +60,8 @@ import { toApiError } from '../../core/errors';
           <form [formGroup]="form" (ngSubmit)="submit()">
             <mat-card-content>
               <p class="muted">
-                Enter the email address you sign in with and we will send you a link to choose a new
-                password.
+                Enter the email address you sign in with and we will send you a link to choose a
+                new password.
               </p>
               <mat-form-field appearance="outline">
                 <mat-label>Email</mat-label>

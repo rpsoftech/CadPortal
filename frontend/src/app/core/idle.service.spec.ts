@@ -169,9 +169,7 @@ describe('IdleService', () => {
     await signIn(ctx, 30);
     ctx.auth.logout();
     TestBed.tick();
-    ctx.http
-      .expectOne('/api/v1/auth/logout')
-      .flush(null, { status: 204, statusText: 'No Content' });
+    ctx.http.expectOne('/api/v1/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
     activeDuring(5 * 60_000);
     vi.advanceTimersByTime(30 * 60_000);
     ctx.http.expectNone('/api/v1/auth/me');

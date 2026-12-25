@@ -41,28 +41,23 @@ export interface OrderCostData {
       <form [formGroup]="form" (ngSubmit)="cost()" aria-label="Costing inputs">
         <mat-dialog-content class="col">
           <p class="muted">
-            Costs every line for its quantity in {{ data.order.metal_code }} ·
-            {{ data.order.stone_code }}, with the wastage % and stone prices in master data
-            <strong>today</strong>, and saves the result as a costing sheet that never changes
-            afterwards.
+            Costs every line for its quantity in {{ data.order.metal_code }} · {{ data.order.stone_code }},
+            with the wastage % and stone prices in master data <strong>today</strong>, and saves the result
+            as a costing sheet that never changes afterwards.
           </p>
           <div class="row">
             <mat-form-field appearance="outline" class="field">
               <mat-label>Gold rate / g</mat-label>
               <input matInput formControlName="goldRate" inputmode="decimal" />
               @if (form.controls.goldRate.errors; as e) {
-                <mat-error>{{
-                  e['required'] ? 'Required' : (e['decimal'] ?? e['positive'])
-                }}</mat-error>
+                <mat-error>{{ e['required'] ? 'Required' : (e['decimal'] ?? e['positive']) }}</mat-error>
               }
             </mat-form-field>
             <mat-form-field appearance="outline" class="field">
               <mat-label>Setting rate / pc</mat-label>
               <input matInput formControlName="settingRate" inputmode="decimal" />
               @if (form.controls.settingRate.errors; as e) {
-                <mat-error>{{
-                  e['required'] ? 'Required' : (e['decimal'] ?? e['positive'])
-                }}</mat-error>
+                <mat-error>{{ e['required'] ? 'Required' : (e['decimal'] ?? e['positive']) }}</mat-error>
               }
             </mat-form-field>
           </div>
@@ -78,9 +73,7 @@ export interface OrderCostData {
               <input matInput formControlName="ignoreOver" inputmode="decimal" />
               <mat-hint>A centre stone with no stone matrix row</mat-hint>
               @if (form.controls.ignoreOver.errors; as e) {
-                <mat-error>{{
-                  e['required'] ? 'Required' : (e['decimal'] ?? e['positive'])
-                }}</mat-error>
+                <mat-error>{{ e['required'] ? 'Required' : (e['decimal'] ?? e['positive']) }}</mat-error>
               }
             </mat-form-field>
           }
@@ -98,9 +91,7 @@ export interface OrderCostData {
         </mat-dialog-content>
         <mat-dialog-actions align="end">
           <button matButton type="button" mat-dialog-close>Cancel</button>
-          <button matButton="filled" type="submit" [disabled]="form.invalid || busy()">
-            Cost this order
-          </button>
+          <button matButton="filled" type="submit" [disabled]="form.invalid || busy()">Cost this order</button>
         </mat-dialog-actions>
       </form>
     } @else {
@@ -112,11 +103,12 @@ export interface OrderCostData {
           </p>
           @if (r.snapshot_differs) {
             <div class="warn" role="alert">
-              <strong>This order no longer matches the designs.</strong>
-              {{ r.drift.changed }} line{{ r.drift.changed === 1 ? ' has' : 's have' }} changed and
-              {{ r.drift.unavailable }} {{ r.drift.unavailable === 1 ? 'is' : 'are' }} no longer
-              available since the order was made. The costing used the designs as they are today;
-              production builds what the order says.
+              <strong>This order no longer matches the designs.</strong> {{ r.drift.changed }} line{{
+                r.drift.changed === 1 ? ' has' : 's have'
+              }}
+              changed and {{ r.drift.unavailable }} {{ r.drift.unavailable === 1 ? 'is' : 'are' }} no longer
+              available since the order was made. The costing used the designs as they are today; production
+              builds what the order says.
             </div>
           }
           @if (r.sheet.problems.length) {

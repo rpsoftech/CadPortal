@@ -30,8 +30,8 @@ export function fullLink(origin: string, link: ResetLink): string {
       } @else {
         <p>
           Send this link to {{ user.name || user.email }}. It works once, until
-          {{ link()!.expires_at | date: 'shortTime' }}, and they choose the new password themselves.
-          Their current sessions end when they do.
+          {{ link()!.expires_at | date: 'shortTime' }}, and they choose the new password
+          themselves. Their current sessions end when they do.
         </p>
         <textarea
           class="link mono"
@@ -39,7 +39,8 @@ export function fullLink(origin: string, link: ResetLink): string {
           rows="4"
           aria-label="Reset link"
           (focus)="$any($event.target).select()"
-          >{{ address() }}</textarea>
+          >{{ address() }}</textarea
+        >
         <p class="muted small">
           Anyone who has this link can set the password, so give it only to {{ user.email }}. It
           cannot be shown again; make a new one if it gets lost, which also cancels this one.

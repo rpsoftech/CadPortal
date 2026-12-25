@@ -17,78 +17,76 @@ import { ChangePasswordDialogComponent } from './shared/change-password-dialog.c
   template: `
     <a class="skip-link" href="#main" (click)="skipToContent($event)">Skip to content</a>
     <header>
-      <mat-toolbar>
-        <a routerLink="/" class="brand" aria-label="Golden Oak Jewels LLP, home">
-          <img src="brand/mark-cream.png" alt="" class="brand-mark" />
-          <span>Golden Oak</span>
-        </a>
-        @if (auth.user(); as u) {
-          <nav class="links" aria-label="Main">
-            @if (!auth.isReception()) {
-              <a matButton routerLink="/orders">Orders</a>
-            }
-            @if (auth.canStall()) {
-              <a matButton routerLink="/exhibitions">Exhibitions</a>
-              <a matButton routerLink="/customers">Customers</a>
-            }
-            @if (auth.canEdit()) {
-              <a matButton routerLink="/costing-sheets">Costing sheets</a>
-              <a matButton routerLink="/removed">Removed</a>
-            }
-            @if (auth.isAdmin()) {
-              <a matButton routerLink="/master-data">Master data</a>
-              <a matButton routerLink="/users">Users</a>
-              <a matButton routerLink="/settings">Settings</a>
-              <a matButton routerLink="/audit">Audit</a>
-              <a matButton routerLink="/backups">Backups</a>
-            }
-          </nav>
-          <!-- On a phone the links do not fit beside the account button, so they live in a menu. -->
-          <button matButton class="nav-menu" [matMenuTriggerFor]="nav">Menu</button>
-          <mat-menu #nav="matMenu">
-            @if (!auth.isReception()) {
-              <a mat-menu-item routerLink="/orders">Orders</a>
-            }
-            @if (auth.canStall()) {
-              <a mat-menu-item routerLink="/exhibitions">Exhibitions</a>
-              <a mat-menu-item routerLink="/customers">Customers</a>
-            }
-            @if (auth.canEdit()) {
-              <a mat-menu-item routerLink="/costing-sheets">Costing sheets</a>
-              <a mat-menu-item routerLink="/removed">Removed</a>
-            }
-            @if (auth.isAdmin()) {
-              <a mat-menu-item routerLink="/master-data">Master data</a>
-              <a mat-menu-item routerLink="/users">Users</a>
-              <a mat-menu-item routerLink="/settings">Settings</a>
-              <a mat-menu-item routerLink="/audit">Audit</a>
-              <a mat-menu-item routerLink="/backups">Backups</a>
-            }
-          </mat-menu>
-          <span class="spacer"></span>
-          <button
-            matButton="outlined"
-            class="account"
-            [matMenuTriggerFor]="menu"
-            [attr.aria-label]="'Account menu, ' + (u.name || u.email) + ', ' + u.role"
-          >
-            {{ u.name || u.email }} · {{ u.role }}
-          </button>
-          <mat-menu #menu="matMenu">
-            <div class="menu-id muted">{{ u.email }}</div>
-            <button mat-menu-item (click)="changePassword()">Change password</button>
-            <button mat-menu-item (click)="auth.logout()">Sign out</button>
-          </mat-menu>
-        }
-      </mat-toolbar>
+    <mat-toolbar>
+      <a routerLink="/" class="brand" aria-label="Golden Oak Jewels LLP, home">
+        <img src="brand/mark-cream.png" alt="" class="brand-mark" />
+        <span>Golden Oak</span>
+      </a>
+      @if (auth.user(); as u) {
+        <nav class="links" aria-label="Main">
+          @if (!auth.isReception()) {
+            <a matButton routerLink="/orders">Orders</a>
+          }
+          @if (auth.canStall()) {
+            <a matButton routerLink="/exhibitions">Exhibitions</a>
+            <a matButton routerLink="/customers">Customers</a>
+          }
+          @if (auth.canEdit()) {
+            <a matButton routerLink="/costing-sheets">Costing sheets</a>
+            <a matButton routerLink="/removed">Removed</a>
+          }
+          @if (auth.isAdmin()) {
+            <a matButton routerLink="/master-data">Master data</a>
+            <a matButton routerLink="/users">Users</a>
+            <a matButton routerLink="/settings">Settings</a>
+            <a matButton routerLink="/audit">Audit</a>
+            <a matButton routerLink="/backups">Backups</a>
+          }
+        </nav>
+        <!-- On a phone the links do not fit beside the account button, so they live in a menu. -->
+        <button matButton class="nav-menu" [matMenuTriggerFor]="nav">Menu</button>
+        <mat-menu #nav="matMenu">
+          @if (!auth.isReception()) {
+            <a mat-menu-item routerLink="/orders">Orders</a>
+          }
+          @if (auth.canStall()) {
+            <a mat-menu-item routerLink="/exhibitions">Exhibitions</a>
+            <a mat-menu-item routerLink="/customers">Customers</a>
+          }
+          @if (auth.canEdit()) {
+            <a mat-menu-item routerLink="/costing-sheets">Costing sheets</a>
+            <a mat-menu-item routerLink="/removed">Removed</a>
+          }
+          @if (auth.isAdmin()) {
+            <a mat-menu-item routerLink="/master-data">Master data</a>
+            <a mat-menu-item routerLink="/users">Users</a>
+            <a mat-menu-item routerLink="/settings">Settings</a>
+            <a mat-menu-item routerLink="/audit">Audit</a>
+            <a mat-menu-item routerLink="/backups">Backups</a>
+          }
+        </mat-menu>
+        <span class="spacer"></span>
+        <button
+          matButton="outlined"
+          class="account"
+          [matMenuTriggerFor]="menu"
+          [attr.aria-label]="'Account menu, ' + (u.name || u.email) + ', ' + u.role"
+        >
+          {{ u.name || u.email }} · {{ u.role }}
+        </button>
+        <mat-menu #menu="matMenu">
+          <div class="menu-id muted">{{ u.email }}</div>
+          <button mat-menu-item (click)="changePassword()">Change password</button>
+          <button mat-menu-item (click)="auth.logout()">Sign out</button>
+        </mat-menu>
+      }
+    </mat-toolbar>
     </header>
     <main id="main" #main tabindex="-1">
       <router-outlet />
     </main>
     <!-- Announces the new page after a route change (the tab title alone is not read out). -->
-    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
-      {{ announcement() }}
-    </div>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ announcement() }}</div>
   `,
   styles: `
     .brand {

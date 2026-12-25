@@ -26,9 +26,7 @@ describe('FileDropzoneComponent', () => {
 
   it('takes a .3dm or a .jcd in the native slot and only an .stl in the other', () => {
     const dm = mount({ name: null, sha256: null, sizeBytes: null });
-    expect(dm.nativeElement.querySelector('input[type=file]').getAttribute('accept')).toBe(
-      '.3dm,.jcd',
-    );
+    expect(dm.nativeElement.querySelector('input[type=file]').getAttribute('accept')).toBe('.3dm,.jcd');
     expect(dm.nativeElement.querySelector('strong').textContent).toContain('.3dm / .jcd');
 
     const stl = TestBed.createComponent(FileDropzoneComponent);

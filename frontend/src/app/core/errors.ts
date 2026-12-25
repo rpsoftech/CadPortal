@@ -19,14 +19,7 @@ export interface ApiError {
  */
 export async function toApiError(err: unknown): Promise<ApiError> {
   if (!(err instanceof HttpErrorResponse)) {
-    return {
-      status: 0,
-      message: 'Unexpected error',
-      missing: [],
-      metalsMissingWastage: [],
-      problems: [],
-      orderProblems: [],
-    };
+    return { status: 0, message: 'Unexpected error', missing: [], metalsMissingWastage: [], problems: [], orderProblems: [] };
   }
   let body: ApiErrorBody | string | null = err.error;
   if (body instanceof Blob) {
@@ -58,8 +51,6 @@ export async function toApiError(err: unknown): Promise<ApiError> {
     missing: obj?.missing ?? obj?.stone_rates_missing ?? [],
     metalsMissingWastage: obj?.metals_missing_wastage ?? [],
     problems: (obj?.problems ?? []).filter((p): p is CostDesignProblem => 'design_id' in p),
-    orderProblems: (obj?.problems ?? []).filter(
-      (p): p is OrderProblem => !('design_id' in p) && 'variation_id' in p,
-    ),
+    orderProblems: (obj?.problems ?? []).filter((p): p is OrderProblem => !('design_id' in p) && 'variation_id' in p),
   };
 }
