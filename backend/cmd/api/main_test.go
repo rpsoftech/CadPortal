@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 	"github.com/rpsoftech/cad-portal/backend/internal/storage"
 )
@@ -309,5 +310,56 @@ func TestStorageKeyPrefix(t *testing.T) {
 	}
 	if _, ok := svc.Store.(*storage.Prefixed); ok {
 		t.Error("no prefix keeps the store as it was")
+	}
+}
+
+// The visitor's address reaches the API through Caddy and the web container, each adding to
+// X-Forwarded-For. Only private-network hops are trusted, so the right-most address that is not a
+// proxy is the visitor's, and an address a visitor writes into the header themselves is ignored.
+func TestClientAddressThroughProxies(t *testing.T) {
+	proxies, err := trustedProxies("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	if err := r.SetTrustedProxies(proxies); err != nil {
+		t.Fatal(err)
+	}
+	r.GET("/ip", func(c *gin.Context) { c.String(http.StatusOK, c.ClientIP()) })
+	ip := func(remote, xff string) string {
+		req := httptest.NewRequest(http.MethodGet, "/ip", nil)
+		req.RemoteAddr = remote
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Body.String()
+	}
+	cases := []struct{ name, remote, xff, want string }{
+		// Caddy (host, 172.18.0.1 to the containers) then the web container (172.18.0.5).
+		{"two hops", "172.18.0.5:41000", "49.36.10.20, 172.18.0.1", "49.36.10.20"},
+		{"one hop", "172.18.0.5:41000", "49.36.10.20", "49.36.10.20"},
+		{"spoofed header", "172.18.0.5:41000", "1.2.3.4, 49.36.10.20, 172.18.0.1", "49.36.10.20"},
+		{"straight from the internet", "49.36.10.20:5000", "1.2.3.4", "49.36.10.20"},
+		{"no header", "172.18.0.5:41000", "", "172.18.0.5"},
+	}
+	for _, tc := range cases {
+		if got := ip(tc.remote, tc.xff); got != tc.want {
+			t.Errorf("%s: client address %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTrustedProxiesSetting(t *testing.T) {
+	if p, err := trustedProxies("none"); err != nil || p != nil {
+		t.Errorf("none = %v %v", p, err)
+	}
+	if p, err := trustedProxies(" 10.1.2.3, 203.0.113.0/24 "); err != nil || len(p) != 2 || p[1] != "203.0.113.0/24" {
+		t.Errorf("list = %v %v", p, err)
+	}
+	if _, err := trustedProxies("caddy"); err == nil {
+		t.Error("a name instead of an address should be refused")
 	}
 }
