@@ -102,14 +102,26 @@ func TestExhibitionAndVisitorForm(t *testing.T) {
 		t.Errorf("bad token: %v", err)
 	}
 
-	res, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "98765 43210", City: "Surat"})
+	if !pub.OTPRequired {
+		t.Error("the public form always asks for a WhatsApp code")
+	}
+	// Without WhatsApp nobody can add a number from the open form: staff add the visitor.
+	if _, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "98765 43210", City: "Surat"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unchecked number with WhatsApp off: %v", err)
+	}
+	wa := &fakeWA{}
+	s.WhatsApp = wa
+	res, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "98765 43210", City: "Surat",
+		OTPProof: proveVisitor(t, s, wa, e.VisitorToken, "9876543210")})
 	if err != nil || res.AnnouncementLink != "https://chat.whatsapp.com/abc" {
 		t.Fatalf("submit = %+v, %v", res, err)
 	}
-	// The same number again: nothing is overwritten, consent is kept once given.
-	if _, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Someone else", Mobile: "+919876543210", WhatsappConsent: true}); err != nil {
+	// The same number again: a consent tick is kept once given.
+	if _, err := s.SubmitVisitorForm(ctx, e.VisitorToken, CustomerInput{Name: "Ramesh", Mobile: "+919876543210", WhatsappConsent: true,
+		OTPProof: proveVisitor(t, s, wa, e.VisitorToken, "9876543210")}); err != nil {
 		t.Fatal(err)
 	}
+	s.WhatsApp = nil
 	list, total, err := s.ListCustomers(ctx, CustomerFilter{Query: "98765 43210"})
 	if err != nil || total != 1 || list[0].Name != "Ramesh" || !list[0].WhatsappConsent || list[0].Source != "visitor_form" {
 		t.Fatalf("customers = %+v (%d), %v", list, total, err)
@@ -245,5 +257,39 @@ func TestExhibitionOrders(t *testing.T) {
 	}
 	if _, err := s.SetVisitInterest(ctx, e.ID, c.ID, "maybe"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("bad interest: %v", err)
+	}
+}
+
+func TestDesignAlloyLock(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	cat := firstCategoryID(t, s, "Pendants")
+	d, err := s.CreateDesign(ctx, DesignInput{Code: "Ganesh-9-1", Name: "Ganesh", CategoryID: cat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDesignAlloyLock(ctx, d.ID, "NOPE"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown alloy: %v", err)
+	}
+	if err := s.SetDesignAlloyLock(ctx, d.ID, "18KY"); err != nil {
+		t.Fatal(err)
+	}
+	found, _ := s.StallDesigns(ctx, "Ganesh-9-1", 5)
+	if len(found) != 1 || found[0].LockedAlloy != "18KY" {
+		t.Fatalf("stall lookup: %+v", found)
+	}
+	c, _ := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Mehul", Mobile: "9876543211"}, 0)
+	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: c.ID, Lines: []ExOrderLineInput{{DesignCode: "Ganesh-9-1", Pieces: 1, Purity: "22KY"}}}, 0); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "only in 18KY") {
+		t.Fatalf("another alloy on a locked design: %v", err)
+	}
+	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: c.ID, Lines: []ExOrderLineInput{{DesignCode: "ganesh-9-1", Pieces: 1, Purity: "18ky"}}}, 0); err != nil {
+		t.Fatalf("the locked alloy: %v", err)
+	}
+	if err := s.SetDesignAlloyLock(ctx, d.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: c.ID, Lines: []ExOrderLineInput{{DesignCode: "Ganesh-9-1", Pieces: 1, Purity: "22KY"}}}, 0); err != nil {
+		t.Fatalf("unlocked: %v", err)
 	}
 }

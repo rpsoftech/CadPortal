@@ -116,6 +116,7 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/designs", anyRole, h.listDesigns)
 	v1.GET("/designs/:code", anyRole, h.getDesign)
 	v1.PUT("/designs/:id", editor, h.updateDesign)
+	v1.PUT("/designs/:id/alloy-lock", editor, h.setAlloyLock)
 	v1.DELETE("/designs/:id", editor, h.deleteDesign)
 	v1.POST("/designs/:id/duplicate", editor, h.duplicateDesign)
 	v1.POST("/designs/:id/variations", editor, h.createVariation)
@@ -202,6 +203,11 @@ func fail(c *gin.Context, err error) {
 	var nte *service.NumberTakenError
 	if errors.As(err, &nte) {
 		c.JSON(http.StatusConflict, gin.H{"error": nte.Error(), "number_taken": nte})
+		return
+	}
+	var was *service.WelcomeAlreadySentError
+	if errors.As(err, &was) {
+		c.JSON(http.StatusConflict, gin.H{"error": was.Error(), "already_sent": true, "status": was.Status, "at": was.At})
 		return
 	}
 	var ude *service.UnknownDesignsError
@@ -493,6 +499,26 @@ func (h *H) updateDesign(c *gin.Context) {
 	}
 	out, err := h.S.UpdateDesign(c, id, in.input())
 	respond(c, http.StatusOK, out, err)
+}
+
+// setAlloyLock locks a design to one alloy: {"metal_code": "925"}; an empty code unlocks it.
+func (h *H) setAlloyLock(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		MetalCode string `json:"metal_code"`
+	}
+	if !bindSmallJSON(c, &in) {
+		return
+	}
+	if err := h.S.SetDesignAlloyLock(c, id, in.MetalCode); err != nil {
+		fail(c, err)
+		return
+	}
+	auditNote(c, "design", idStr(id), "alloy lock "+in.MetalCode)
+	c.JSON(http.StatusOK, gin.H{"locked_alloy": strings.TrimSpace(in.MetalCode)})
 }
 
 func (h *H) deleteDesign(c *gin.Context) {

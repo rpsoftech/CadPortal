@@ -22,6 +22,103 @@ func lastCode(t *testing.T, wa *fakeWA) string {
 	return code
 }
 
+// proveVisitor runs the visitor's WhatsApp code check for a number and returns the proof.
+func proveVisitor(t *testing.T, s *Service, wa *fakeWA, token, mobile string) string {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := s.SendVisitorOTP(ctx, token, OTPInput{Mobile: mobile}, "10.9.9.9"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := s.CheckVisitorOTP(ctx, token, OTPInput{Mobile: mobile, Code: lastCode(t, wa)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok.Proof
+}
+
+func TestVisitorCodeWithoutWhatsApp(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	_, err := s.SendVisitorOTP(ctx, e.VisitorToken, OTPInput{Mobile: "9876543210"}, "10.0.0.1")
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "ask our staff") || strings.Contains(err.Error(), "Settings") {
+		t.Fatalf("visitor sees a plain message: %v", err)
+	}
+	log, err := s.WhatsAppLog(ctx, true, "otp", 0)
+	if err != nil || len(log) != 1 || log[0].ToNumber != "919876543210" || !strings.Contains(log[0].Error, "not set up") {
+		t.Fatalf("the admin's log shows why: %+v, %v", log, err)
+	}
+	if strings.Contains(log[0].Body, "0") && sixDigits.MatchString(log[0].Body) {
+		t.Errorf("the log never shows a code: %q", log[0].Body)
+	}
+}
+
+func TestStaffCodeSwitch(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	on := true
+	if _, err := s.UpdateSettings(ctx, SettingsInput{StaffOTPRequired: &on}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.GetSettings(ctx); !v.StaffOTPRequired {
+		t.Fatal("switch not saved")
+	}
+	// Without WhatsApp no code can be sent, so staff may still add people.
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Offline", Mobile: "9876500080"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	wa := &fakeWA{}
+	s.WhatsApp = wa
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "New", Mobile: "9876500081"}, 0); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "WhatsApp code") {
+		t.Fatalf("a new number without a code: %v", err)
+	}
+	// A known number is still saved, so staff can record the visit.
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Offline", Mobile: "9876500080"}, 0); err != nil {
+		t.Fatalf("known number: %v", err)
+	}
+	if _, err := s.SendOTP(ctx, OTPPurposeStaff, 0, "", OTPInput{Mobile: "9876500081"}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := s.CheckOTP(ctx, OTPPurposeStaff, 0, OTPInput{Mobile: "9876500081", Code: lastCode(t, wa)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "New", Mobile: "9876500081", OTPProof: ok.Proof}, 0); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	s.UpdateSettings(ctx, SettingsInput{StaffOTPRequired: &off}, 0)
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Skipped", Mobile: "9876500082"}, 0); err != nil {
+		t.Fatalf("switch off allows a save without the code: %v", err)
+	}
+	checked, n, _ := s.ListCustomers(ctx, CustomerFilter{Checked: "yes"})
+	unchecked, m, _ := s.ListCustomers(ctx, CustomerFilter{Checked: "no"})
+	if n != 1 || checked[0].Name != "New" || m != 2 {
+		t.Errorf("checked filter: %d %+v / %d %+v", n, checked, m, unchecked)
+	}
+}
+
+func TestWhatsAppTestMessage(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	if out, err := s.SendWhatsAppTest(ctx, OTPInput{Mobile: "9876543210"}); err != nil || out.Sent || !strings.Contains(out.Error, "not set up") {
+		t.Fatalf("no settings: %+v, %v", out, err)
+	}
+	wa := &fakeWA{}
+	s.WhatsApp = wa
+	if out, err := s.SendWhatsAppTest(ctx, OTPInput{CountryCode: "+91", Mobile: "98765 43210"}); err != nil || !out.Sent || out.To != "919876543210" {
+		t.Fatalf("test message: %+v, %v", out, err)
+	}
+	wa.notOn = map[string]bool{"919876500000": true}
+	if out, _ := s.SendWhatsAppTest(ctx, OTPInput{Mobile: "9876500000"}); out.Sent || !strings.Contains(out.Error, "not be on WhatsApp") {
+		t.Errorf("a number the server refuses: %+v", out)
+	}
+	if _, err := s.SendWhatsAppTest(ctx, OTPInput{Mobile: "12"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad number: %v", err)
+	}
+}
+
 func TestVisitorFormWithWhatsAppCode(t *testing.T) {
 	s := newTestService(t)
 	wa := &fakeWA{}

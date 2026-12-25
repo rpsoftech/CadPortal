@@ -5,6 +5,44 @@ import { Observable, map } from 'rxjs';
 const BASE = '/api/v1';
 
 /** An exhibition (GGJS and later ones), each with its own visitor form. */
+export interface WhatsAppLogRow {
+  id: number;
+  kind: string;
+  to_number: string;
+  body: string;
+  status: 'sent' | 'failed';
+  error: string;
+  created_at: string;
+  customer_id: number | null;
+  customer_name: string;
+  sent_by_name: string;
+}
+
+export interface BulkResult {
+  recipients: number;
+  preview: string;
+  batch?: string;
+  queued: boolean;
+}
+
+export interface BulkBatch {
+  batch: string;
+  created_at: string;
+  sample: string;
+  total: number;
+  queued: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface WhatsAppTestResult {
+  to: string;
+  sent: boolean;
+  error?: string;
+  server: string;
+}
+
 export interface Exhibition {
   id: number;
   name: string;
@@ -221,6 +259,8 @@ export interface ExhibitionMessages {
   effective: { otp_template: string; welcome_template: string };
   effective_contact_name: string;
   effective_contact_numbers: string;
+  contact_card: boolean;
+  contact_card_file: string;
   preview_otp: string;
   preview_welcome: string;
   placeholders: Placeholder[];
@@ -258,6 +298,8 @@ export interface StallDesign {
   code: string;
   name: string;
   size: string;
+  /** The one alloy the design is made in; empty lets any alloy be picked. */
+  locked_alloy?: string;
   /** Gross weight per metal of the first variation, heaviest alloy first; empty gross_g when unknown. */
   weights: { metal: string; gross_g: string }[];
 }
@@ -271,6 +313,8 @@ export interface TagsRequest {
   copies: number;
   format: TagFormat;
   metal_codes: string[];
+  /** folded (default): a QR code on each half of a folding tag; single: one strip. */
+  layout?: 'folded' | 'single';
   width_mm?: number;
   height_mm?: number;
 }
@@ -373,12 +417,64 @@ export class ExhibitionsApi {
   sendWhatsApp(id: number, again = false): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibition-orders/${id}/whatsapp`, { again });
   }
-  whatsappStatus(): Observable<{ enabled: boolean }> {
-    return this.http.get<{ enabled: boolean }>(`${BASE}/whatsapp/status`);
+  whatsappStatus(): Observable<{ enabled: boolean; staff_otp_required?: boolean }> {
+    return this.http.get<{ enabled: boolean; staff_otp_required?: boolean }>(
+      `${BASE}/whatsapp/status`,
+    );
   }
-  customers(q: string, limit = 50, offset = 0, exhibitionId = 0): Observable<CustomerPage> {
+  /** Queues an exhibition's welcome for a customer; again repeats one that already went. */
+  sendWelcome(
+    customerId: number,
+    exhibitionId: number,
+    again = false,
+  ): Observable<{ queued: boolean }> {
+    return this.http.post<{ queued: boolean }>(`${BASE}/customers/${customerId}/welcome`, {
+      exhibition_id: exhibitionId,
+      again,
+    });
+  }
+  sendBulk(body: {
+    exhibition_id: number;
+    message: string;
+    dry_run: boolean;
+  }): Observable<BulkResult> {
+    return this.http.post<BulkResult>(`${BASE}/whatsapp/bulk`, body);
+  }
+  bulkBatches(): Observable<BulkBatch[]> {
+    return this.http.get<BulkBatch[]>(`${BASE}/whatsapp/bulk`);
+  }
+  cancelBulk(batch: string): Observable<{ cancelled: number }> {
+    return this.http.post<{ cancelled: number }>(
+      `${BASE}/whatsapp/bulk/${encodeURIComponent(batch)}/cancel`,
+      {},
+    );
+  }
+  /** Recent WhatsApp sends for the admin, newest first. */
+  whatsappLog(failedOnly: boolean): Observable<WhatsAppLogRow[]> {
+    let params = new HttpParams();
+    if (failedOnly) params = params.set('failed', '1');
+    return this.http.get<WhatsAppLogRow[]>(`${BASE}/whatsapp/log`, { params });
+  }
+  /** Sends one test message with the saved WhatsApp settings. */
+  whatsappTest(countryCode: string, mobile: string, card = false): Observable<WhatsAppTestResult> {
+    return this.http.post<WhatsAppTestResult>(
+      `${BASE}/settings/whatsapp-test${card ? '?card=1' : ''}`,
+      {
+        country_code: countryCode,
+        mobile,
+      },
+    );
+  }
+  customers(
+    q: string,
+    limit = 50,
+    offset = 0,
+    exhibitionId = 0,
+    checked: '' | 'yes' | 'no' = '',
+  ): Observable<CustomerPage> {
     let params = new HttpParams().set('limit', limit).set('offset', offset);
     if (q) params = params.set('q', q);
+    if (checked) params = params.set('checked', checked);
     if (exhibitionId) params = params.set('exhibition_id', exhibitionId);
     return this.http.get<Customer[]>(`${BASE}/customers`, { params, observe: 'response' }).pipe(
       map((r: HttpResponse<Customer[]>) => ({
@@ -440,10 +536,19 @@ export class ExhibitionsApi {
     id: number,
     body: Pick<
       ExhibitionMessages,
-      'otp_template' | 'welcome_template' | 'contact_name' | 'contact_numbers'
+      'otp_template' | 'welcome_template' | 'contact_name' | 'contact_numbers' | 'contact_card'
     >,
   ): Observable<ExhibitionMessages> {
     return this.http.put<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`, body);
+  }
+  /** Uploads an exhibition's own contact card (.vcf), sent as it is after the welcome. */
+  setContactCardFile(id: number, file: File): Observable<ExhibitionMessages> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.put<ExhibitionMessages>(`${BASE}/exhibitions/${id}/contact-card`, form);
+  }
+  clearContactCardFile(id: number): Observable<ExhibitionMessages> {
+    return this.http.delete<ExhibitionMessages>(`${BASE}/exhibitions/${id}/contact-card`);
   }
   topDesigns(id: number, day = ''): Observable<TopDesign[]> {
     const params = day ? new HttpParams().set('day', day) : undefined;

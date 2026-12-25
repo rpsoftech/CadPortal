@@ -2,11 +2,13 @@ import { Component, effect, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { toApiError } from '../../core/errors';
-import { ExhibitionsApi } from '../../core/exhibitions-api';
+import { ExhibitionMessages, ExhibitionsApi } from '../../core/exhibitions-api';
+import { Observable } from 'rxjs';
 
 /**
  * An exhibition's WhatsApp wording: the OTP message, the welcome after a visit and the contact card.
@@ -14,7 +16,13 @@ import { ExhibitionsApi } from '../../core/exhibitions-api';
  */
 @Component({
   selector: 'app-exhibition-messages',
-  imports: [ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule],
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatInputModule,
+  ],
   template: `
     @if (m.value(); as v) {
       <div class="cols">
@@ -44,6 +52,43 @@ import { ExhibitionsApi } from '../../core/exhibitions-api';
             />
             <mat-hint>Up to 3, with the country code. Empty uses the Settings default.</mat-hint>
           </mat-form-field>
+          <div class="row wrap">
+            @if (v.contact_card_file) {
+              <span
+                >Your card file: <span class="mono">{{ v.contact_card_file }}</span></span
+              >
+              @if (canEdit()) {
+                <button matButton type="button" (click)="clearFile()" [disabled]="busy()">
+                  Remove
+                </button>
+              }
+            } @else {
+              <span class="muted"
+                >No card file uploaded: the card is made from the name and numbers.</span
+              >
+            }
+            @if (canEdit()) {
+              <button matButton type="button" (click)="vcf.click()" [disabled]="busy()">
+                Upload a .vcf file
+              </button>
+              <input
+                #vcf
+                type="file"
+                hidden
+                accept=".vcf,text/vcard,text/x-vcard"
+                aria-label="Contact card file"
+                (change)="uploadFile($event)"
+              />
+            }
+          </div>
+          <mat-checkbox [formControl]="sendCard">
+            Send the contact card (.vcf) after the welcome
+          </mat-checkbox>
+          <p class="muted small">
+            If the card doesn't open well on phones, turn this off and put
+            {{ '{' }}contact_name{{ '}' }} {{ '{' }}contact_numbers{{ '}' }} in the welcome instead.
+            Settings has a button to send yourself a test card.
+          </p>
           @if (error()) {
             <div class="error-box" role="alert">{{ error() }}</div>
           }
@@ -59,7 +104,8 @@ import { ExhibitionsApi } from '../../core/exhibitions-api';
           <pre class="preview" aria-label="OTP message preview">{{ v.preview_otp }}</pre>
           <pre class="preview" aria-label="Welcome message preview">{{ v.preview_welcome }}</pre>
           <p class="muted">
-            Contact card: {{ v.effective_contact_name || 'none set' }}
+            Contact card{{ v.contact_card ? '' : ' (off)' }}:
+            {{ v.effective_contact_name || 'none set' }}
             {{ v.effective_contact_numbers ? '· ' + v.effective_contact_numbers : '' }}
           </p>
           <h3>Tags you can use</h3>
@@ -76,6 +122,15 @@ import { ExhibitionsApi } from '../../core/exhibitions-api';
     }
   `,
   styles: `
+    .wrap {
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .small {
+      font-size: 0.85em;
+      margin-top: 0;
+    }
     .cols {
       display: flex;
       flex-wrap: wrap;
@@ -111,6 +166,7 @@ export class ExhibitionMessagesComponent {
   protected readonly welcome = new FormControl('', { nonNullable: true });
   protected readonly cardName = new FormControl('', { nonNullable: true });
   protected readonly cardNumbers = new FormControl('', { nonNullable: true });
+  protected readonly sendCard = new FormControl(true, { nonNullable: true });
   protected readonly m = rxResource({
     params: () => this.exhibitionId(),
     stream: ({ params }) => this.api.exhibitionMessages(params),
@@ -124,6 +180,7 @@ export class ExhibitionMessagesComponent {
       this.welcome.setValue(v.welcome_template);
       this.cardName.setValue(v.contact_name);
       this.cardNumbers.setValue(v.contact_numbers);
+      this.sendCard.setValue(v.contact_card);
     });
   }
 
@@ -136,6 +193,7 @@ export class ExhibitionMessagesComponent {
         welcome_template: this.welcome.value,
         contact_name: this.cardName.value,
         contact_numbers: this.cardNumbers.value,
+        contact_card: this.sendCard.value,
       })
       .subscribe({
         next: (v) => {
@@ -148,5 +206,40 @@ export class ExhibitionMessagesComponent {
           this.busy.set(false);
         },
       });
+  }
+
+  uploadFile(ev: Event): void {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 100 * 1024) {
+      this.error.set('The contact card file is at most 100 KB');
+      return;
+    }
+    this.fileCall(
+      this.api.setContactCardFile(this.exhibitionId(), file),
+      'Contact card file saved',
+    );
+  }
+
+  clearFile(): void {
+    this.fileCall(this.api.clearContactCardFile(this.exhibitionId()), 'Contact card file removed');
+  }
+
+  private fileCall(call: Observable<ExhibitionMessages>, done: string): void {
+    this.busy.set(true);
+    this.error.set('');
+    call.subscribe({
+      next: (v) => {
+        this.m.set(v);
+        this.busy.set(false);
+        this.snack.open(done, 'OK', { duration: 3000 });
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
   }
 }

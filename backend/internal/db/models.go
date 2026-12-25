@@ -203,6 +203,9 @@ type Exhibition struct {
 	WelcomeTemplate  string             `json:"welcome_template"`
 	ContactName      string             `json:"contact_name"`
 	ContactNumbers   string             `json:"contact_numbers"`
+	ContactCard      bool               `json:"contact_card"`
+	ContactVcf       []byte             `json:"contact_vcf"`
+	ContactVcfName   string             `json:"contact_vcf_name"`
 }
 
 type ExhibitionOrder struct {
@@ -252,14 +255,15 @@ type MaintenanceClaim struct {
 }
 
 type MasterDesign struct {
-	ID         int64              `json:"id"`
-	Code       string             `json:"code"`
-	Name       string             `json:"name"`
-	CategoryID int64              `json:"category_id"`
-	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	Size       string             `json:"size"`
+	ID            int64              `json:"id"`
+	Code          string             `json:"code"`
+	Name          string             `json:"name"`
+	CategoryID    int64              `json:"category_id"`
+	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	Size          string             `json:"size"`
+	LockedMetalID pgtype.Int8        `json:"locked_metal_id"`
 }
 
 type Metal struct {
@@ -476,4 +480,5 @@ type WhatsappOutbox struct {
 	CreatedBy    pgtype.Int8        `json:"created_by"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	SentAt       pgtype.Timestamptz `json:"sent_at"`
+	Batch        string             `json:"batch"`
 }

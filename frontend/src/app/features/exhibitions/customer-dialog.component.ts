@@ -1,6 +1,6 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { catchError, map, of, switchMap } from 'rxjs';
+import { catchError, of, switchMap } from 'rxjs';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -87,9 +87,14 @@ export interface CustomerDialogData {
                 <button matButton type="button" (click)="sendCode()" [disabled]="busy()">
                   Send a code on WhatsApp
                 </button>
-                <span class="muted"
-                  >Or save without it: the customer is marked as not checked.</span
-                >
+                @if (mustCheck()) {
+                  <span class="muted">A new number must be checked with a WhatsApp code.</span>
+                } @else {
+                  <span class="muted"
+                    >If the code cannot be sent, save without it: the customer is marked as not
+                    checked.</span
+                  >
+                }
               </div>
             } @else {
               <div class="row">
@@ -170,13 +175,15 @@ export class CustomerDialogComponent {
   protected readonly error = signal('');
   protected readonly fmt = formatMobile;
   protected readonly codes = COUNTRY_CODES;
-  protected readonly waOn = toSignal(
-    this.api.whatsappStatus().pipe(
-      map((r) => r.enabled),
-      catchError(() => of(false)),
-    ),
-    { initialValue: false },
+  private readonly waStatus = toSignal(
+    this.api
+      .whatsappStatus()
+      .pipe(catchError(() => of({ enabled: false, staff_otp_required: false }))),
+    { initialValue: { enabled: false, staff_otp_required: false } },
   );
+  protected readonly waOn = computed(() => this.waStatus().enabled);
+  /** The Settings switch: a new number needs a checked code before it can be saved. */
+  protected readonly mustCheck = computed(() => !!this.waStatus().staff_otp_required);
   protected readonly found = signal<Customer | null>(null);
   protected readonly codeSent = signal(false);
   protected readonly proof = signal('');

@@ -85,6 +85,14 @@ func TestSendTopDesigns(t *testing.T) {
 	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: yes.ID, Lines: []ExOrderLineInput{{DesignCode: "Ganesh-2-1", Pieces: 3, Purity: "999"}}}, 0); err != nil {
 		t.Fatal(err)
 	}
+	// Bulk sends go only to numbers known to be on WhatsApp: none yet, as staff added them unchecked.
+	if p, err := s.SendTopDesigns(ctx, e.ID, "", true, 0); err == nil && p.Recipients != 0 {
+		t.Fatalf("unchecked numbers in a bulk send: %+v", p)
+	}
+	// Their welcome messages go through, which shows the numbers are on WhatsApp.
+	for i := 0; i < 10; i++ {
+		s.SendNextQueued(ctx)
+	}
 	p, err := s.SendTopDesigns(ctx, e.ID, "", true, 0)
 	if err != nil || p.Recipients != 2 || p.Queued || !strings.Contains(p.Message, "1. Ganesh-2-1 Ganesh") {
 		t.Fatalf("%+v %v", p, err)

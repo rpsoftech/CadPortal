@@ -56,6 +56,9 @@ WHERE (sqlc.arg(q)::text = '' OR c.name ILIKE '%' || sqlc.arg(q) || '%' OR (c.co
        OR c.city ILIKE '%' || sqlc.arg(q) || '%' OR c.shop_name ILIKE '%' || sqlc.arg(q) || '%')
   AND (sqlc.arg(exhibition_id)::bigint = 0 OR EXISTS (
         SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = sqlc.arg(exhibition_id)::bigint))
+  AND (sqlc.arg(checked)::text = ''
+       OR (sqlc.arg(checked)::text = 'yes' AND c.whatsapp_verified_at IS NOT NULL)
+       OR (sqlc.arg(checked)::text = 'no' AND c.whatsapp_verified_at IS NULL))
 ORDER BY c.created_at DESC, c.id DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
@@ -139,7 +142,9 @@ WHERE o.customer_id = $1 ORDER BY o.seq DESC;
 
 -- name: FindDesignForOrder :one
 -- A typed or scanned code: capitals do not count, deleted designs are not offered.
-SELECT id, code, name, size FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL;
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy
+FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL;
 
 -- name: LogWhatsappMessage :one
 INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
@@ -188,10 +193,11 @@ DELETE FROM app_settings WHERE key = $1;
 
 -- name: ListStallDesigns :many
 -- What stall staff may see of the catalog: code, name and size (no CAD files, costing or stone data).
-SELECT id, code, name, size FROM master_designs
-WHERE deleted_at IS NULL
-  AND (sqlc.arg(q)::text = '' OR code ILIKE '%' || sqlc.arg(q) || '%' OR name ILIKE '%' || sqlc.arg(q) || '%')
-ORDER BY (lower(code) = lower(sqlc.arg(q)::text)) DESC, code
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL
+  AND (sqlc.arg(q)::text = '' OR d.code ILIKE '%' || sqlc.arg(q) || '%' OR d.name ILIKE '%' || sqlc.arg(q) || '%')
+ORDER BY (lower(d.code) = lower(sqlc.arg(q)::text)) DESC, d.code
 LIMIT sqlc.arg(lim);
 
 -- name: UseOTPProof :execrows
@@ -212,7 +218,8 @@ WHERE id = @id RETURNING *;
 
 -- name: UpdateExhibitionMessages :one
 UPDATE exhibitions SET otp_template = @otp_template, welcome_template = @welcome_template,
-    contact_name = @contact_name, contact_numbers = @contact_numbers
+    contact_name = @contact_name, contact_numbers = @contact_numbers,
+    contact_card = COALESCE(sqlc.narg(contact_card)::boolean, contact_card)
 WHERE id = @id RETURNING *;
 
 -- name: QueueWhatsapp :one
@@ -228,7 +235,9 @@ FROM whatsapp_outbox WHERE customer_id = $1 ORDER BY id DESC LIMIT 50;
 UPDATE customers SET whatsapp_opt_out = @opt_out::boolean WHERE id = @id RETURNING *;
 
 -- name: WelcomeQueued :one
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting')::boolean;
+-- A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting'
+               AND status <> 'failed')::boolean;
 
 -- name: ListCustomerContacts :many
 SELECT k.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS staff_checked_by_name
@@ -319,11 +328,12 @@ FROM customer_liked_designs l JOIN master_designs d ON d.id = l.design_id
 WHERE l.customer_id = $1 ORDER BY l.created_at;
 
 -- name: ExhibitionBroadcastNumbers :many
--- Visitors of an exhibition who agreed to WhatsApp updates, did not opt out, and whose number is not
--- known to be off WhatsApp.
+-- Visitors of an exhibition who agreed to WhatsApp updates and did not opt out, and whose number is
+-- known to be on WhatsApp: checked with a code, or a message to it went through.
 SELECT DISTINCT c.id, (c.country_code || c.mobile)::text AS number
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
-WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out AND c.whatsapp_status <> 'not_on_whatsapp'
+WHERE v.exhibition_id = $1 AND c.whatsapp_consent AND NOT c.whatsapp_opt_out
+  AND (c.whatsapp_verified_at IS NOT NULL OR c.whatsapp_status = 'on_whatsapp')
 ORDER BY c.id;
 
 -- name: OptedOutNumbers :many
@@ -333,3 +343,62 @@ WHERE whatsapp_opt_out AND (country_code || mobile) = ANY(@numbers::text[])
 UNION
 SELECT (country_code || mobile)::text FROM customer_contacts
 WHERE opted_out AND (country_code || mobile) = ANY(@numbers::text[]);
+
+-- name: ListWhatsappLog :many
+-- Every WhatsApp send, newest first, for the admin's log screen: codes included, failures with
+-- the WhatsApp server's own reason.
+SELECT m.id, m.kind, m.to_number, m.body, m.status, m.error, m.created_at,
+       m.customer_id, COALESCE(c.name, '')::text AS customer_name,
+       COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
+FROM whatsapp_messages m
+LEFT JOIN customers c ON c.id = m.customer_id
+LEFT JOIN users u ON u.id = m.sent_by
+WHERE (NOT sqlc.arg(failed_only)::bool OR m.status = 'failed')
+  AND (sqlc.arg(kind)::text = '' OR m.kind = sqlc.arg(kind)::text)
+ORDER BY m.id DESC
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: SetExhibitionContactVcf :one
+-- An exhibition's own contact card file; an empty name and nil data take it off.
+UPDATE exhibitions SET contact_vcf = @contact_vcf, contact_vcf_name = @contact_vcf_name WHERE id = @id RETURNING *;
+
+-- name: BulkRecipients :many
+-- Who a message to many people may go to: agreed to WhatsApp updates, did not opt out, and the number
+-- is known to be on WhatsApp (checked with a code, or an earlier message went through). With an
+-- exhibition, only its visitors; with customer ids, only those.
+SELECT c.id, c.name, c.shop_name, c.country_code, c.mobile
+FROM customers c
+WHERE c.whatsapp_consent AND NOT c.whatsapp_opt_out
+  AND (c.whatsapp_verified_at IS NOT NULL OR c.whatsapp_status = 'on_whatsapp')
+  AND (sqlc.arg(exhibition_id)::bigint = 0 OR EXISTS (
+        SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = sqlc.arg(exhibition_id)::bigint))
+  AND (cardinality(sqlc.arg(customer_ids)::bigint[]) = 0 OR c.id = ANY(sqlc.arg(customer_ids)::bigint[]))
+ORDER BY c.id;
+
+-- name: QueueBulk :exec
+INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, batch, created_by)
+VALUES (@customer_id, @exhibition_id, 'bulk', @to_numbers, @body, @batch, @created_by);
+
+-- name: ListBulkBatches :many
+SELECT batch, min(created_at)::timestamptz AS created_at, min(body)::text AS sample,
+       count(*)::int AS total,
+       count(*) FILTER (WHERE status = 'queued')::int AS queued,
+       count(*) FILTER (WHERE status = 'sent')::int AS sent,
+       count(*) FILTER (WHERE status = 'failed')::int AS failed,
+       count(*) FILTER (WHERE status = 'skipped')::int AS skipped
+FROM whatsapp_outbox WHERE kind = 'bulk' AND batch <> ''
+GROUP BY batch ORDER BY min(id) DESC LIMIT 30;
+
+-- name: CancelBulkBatch :execrows
+UPDATE whatsapp_outbox SET status = 'skipped', error = 'cancelled' WHERE batch = @batch AND status = 'queued';
+
+-- name: LastWelcome :one
+-- The newest welcome for a customer at an exhibition, if any.
+SELECT id, status, created_at, sent_at FROM whatsapp_outbox
+WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting' ORDER BY id DESC LIMIT 1;
+
+-- name: SetDesignAlloyLock :execrows
+UPDATE master_designs SET locked_metal_id = sqlc.narg(metal_id), updated_at = now() WHERE id = @id AND deleted_at IS NULL;
+
+-- name: ListDesignLocks :many
+SELECT d.id, m.code FROM master_designs d JOIN metals m ON m.id = d.locked_metal_id WHERE d.id = ANY(@ids::bigint[]);

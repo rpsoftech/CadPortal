@@ -22,12 +22,20 @@ import (
 func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFunc) {
 	v1.GET("/settings", admin, h.getSettings)
 	v1.PUT("/settings", admin, h.updateSettings)
+	v1.POST("/settings/whatsapp-test", admin, h.whatsappTest)
+	v1.POST("/customers/:id/welcome", stall, h.sendWelcome)
+	v1.POST("/whatsapp/bulk", admin, h.sendBulk)
+	v1.GET("/whatsapp/bulk", admin, h.listBulk)
+	v1.POST("/whatsapp/bulk/:batch/cancel", admin, h.cancelBulk)
+	v1.GET("/whatsapp/log", admin, h.whatsappLog)
 	v1.GET("/exhibitions", stall, h.listExhibitions)
 	v1.POST("/exhibitions", admin, h.createExhibition)
 	v1.GET("/exhibitions/:id", stall, h.getExhibition)
 	v1.PUT("/exhibitions/:id", admin, h.updateExhibition)
 	v1.POST("/exhibitions/:id/visitor-token", admin, h.newVisitorToken)
 	v1.GET("/exhibitions/:id/messages", stall, h.getExhibitionMessages)
+	v1.PUT("/exhibitions/:id/contact-card", admin, h.setExhibitionContactFile)
+	v1.DELETE("/exhibitions/:id/contact-card", admin, h.clearExhibitionContactFile)
 	v1.PUT("/exhibitions/:id/messages", admin, h.updateExhibitionMessages)
 	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
 	v1.GET("/exhibitions/:id/top-designs", stall, h.topDesigns)
@@ -413,14 +421,132 @@ func (h *H) sendExOrder(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
+// whatsappTest sends one test message with the saved WhatsApp settings and answers the result,
+// including the WhatsApp server's own reason when it fails.
+// With ?card=1 it sends the contact card (.vcf) instead of a text.
+func (h *H) whatsappTest(c *gin.Context) {
+	if in, ok := bindOTP(c); ok {
+		send, what := h.S.SendWhatsAppTest, "test message"
+		if c.Query("card") == "1" || c.Query("card") == "true" {
+			send, what = h.S.SendWhatsAppTestCard, "test contact card"
+		}
+		out, err := send(c, in)
+		if err == nil {
+			auditNote(c, "settings", "whatsapp", what)
+		}
+		respond(c, http.StatusOK, out, err)
+	}
+}
+
+// whatsappLog lists recent WhatsApp sends: ?failed=1 for failures only, ?kind=otp for one kind.
+func (h *H) whatsappLog(c *gin.Context) {
+	failed := c.Query("failed") == "1" || c.Query("failed") == "true"
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	out, err := h.S.WhatsAppLog(c, failed, c.Query("kind"), limit)
+	respond(c, http.StatusOK, out, err)
+}
+
+// setExhibitionContactFile takes an exhibition's own contact card: multipart with a "file" part (.vcf).
+func (h *H) setExhibitionContactFile(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 200<<10)
+	fh, err := c.FormFile("file")
+	if err != nil {
+		badRequest(c, "expected multipart/form-data with a \"file\" part (a .vcf contact card, at most 100 KB)")
+		return
+	}
+	f, err := fh.Open()
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 101<<10))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := h.S.SetExhibitionContactFile(c, id, fh.Filename, data)
+	if err == nil {
+		auditNote(c, "exhibition", idStr(id), "contact card file")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) clearExhibitionContactFile(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.SetExhibitionContactFile(c, id, "", nil)
+	respond(c, http.StatusOK, out, err)
+}
+
+// sendWelcome queues an exhibition's welcome for a customer by hand: {"exhibition_id": 1, "again": false}.
+// When one already went, it answers 409 with already_sent, and the screen asks before again=true.
+func (h *H) sendWelcome(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		ExhibitionID int64 `json:"exhibition_id"`
+		Again        bool  `json:"again"`
+	}
+	if !bindSmallJSON(c, &in) {
+		return
+	}
+	if in.ExhibitionID <= 0 {
+		badRequest(c, "exhibition_id is required")
+		return
+	}
+	if err := h.S.SendWelcome(c, id, in.ExhibitionID, in.Again, uid(c)); err != nil {
+		fail(c, err)
+		return
+	}
+	auditNote(c, "customer", idStr(id), "welcome queued")
+	c.JSON(http.StatusOK, gin.H{"queued": true})
+}
+
+// sendBulk writes one message to many visitors, through the queue. dry_run only counts and previews.
+func (h *H) sendBulk(c *gin.Context) {
+	var in service.BulkInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SendBulk(c, in, uid(c))
+	if err == nil && out.Queued {
+		auditNote(c, "whatsapp", out.Batch, fmt.Sprintf("bulk message to %d", out.Recipients))
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) listBulk(c *gin.Context) {
+	out, err := h.S.BulkBatches(c)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) cancelBulk(c *gin.Context) {
+	n, err := h.S.CancelBulk(c, c.Param("batch"))
+	if err == nil {
+		auditNote(c, "whatsapp", c.Param("batch"), fmt.Sprintf("bulk message cancelled, %d not sent", n))
+	}
+	respond(c, http.StatusOK, gin.H{"cancelled": n}, err)
+}
+
 func (h *H) whatsappStatus(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"enabled": h.S.WhatsAppEnabled(c)})
+	on := h.S.WhatsAppEnabled(c)
+	c.JSON(http.StatusOK, gin.H{"enabled": on, "staff_otp_required": on && h.S.StaffOTPRequired(c)})
 }
 
 // ---------- Customers ----------
 
 func (h *H) listCustomers(c *gin.Context) {
-	f := service.CustomerFilter{Query: c.Query("q")}
+	f := service.CustomerFilter{Query: c.Query("q"), Checked: c.Query("checked")}
 	for name, dst := range map[string]*int32{"limit": &f.Limit, "offset": &f.Offset} {
 		if s := c.Query(name); s != "" {
 			v, err := strconv.ParseInt(s, 10, 32)
@@ -618,9 +744,15 @@ func (h *H) itemTagsPDF(c *gin.Context) {
 		service.TagsRequest
 		WidthMM  float64 `json:"width_mm"`
 		HeightMM float64 `json:"height_mm"`
+		// Layout is folded (the default: two halves, a QR code on each) or single (one strip).
+		Layout string `json:"layout"`
 	}
 	if c.ShouldBindJSON(&in) != nil {
 		badRequest(c, "invalid JSON body")
+		return
+	}
+	if in.Layout != "" && in.Layout != "folded" && in.Layout != "single" {
+		badRequest(c, "layout is folded or single")
 		return
 	}
 	items, err := h.S.TagItems(c, in.TagsRequest)
@@ -628,7 +760,7 @@ func (h *H) itemTagsPDF(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	pdf, err := export.RenderItemTags(items, export.TagSize{WidthMM: in.WidthMM, HeightMM: in.HeightMM}, in.Format == service.TagFormatWeights)
+	pdf, err := export.RenderItemTags(items, export.TagSize{WidthMM: in.WidthMM, HeightMM: in.HeightMM}, in.Format == service.TagFormatWeights, in.Layout != "single")
 	if err != nil {
 		badRequest(c, err.Error())
 		return

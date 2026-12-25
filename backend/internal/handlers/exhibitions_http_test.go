@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -13,10 +14,11 @@ import (
 	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 )
 
-type waRecorder struct{ to []string }
+type waRecorder struct{ to, msgs []string }
 
-func (w *waRecorder) SendText(_ context.Context, to []string, _ string) (whatsapp.Results, error) {
+func (w *waRecorder) SendText(_ context.Context, to []string, msg string) (whatsapp.Results, error) {
 	r := whatsapp.Results{}
+	w.msgs = append(w.msgs, msg)
 	for _, n := range to {
 		w.to, r[n] = append(w.to, n), nil
 	}
@@ -84,15 +86,58 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "GGJS 2026") || strings.Contains(w.Body.String(), "chat.whatsapp") {
 		t.Errorf("public GET: %d %s", w.Code, w.Body)
 	}
-	form := jsonBody(map[string]any{"name": "Ramesh", "mobile": "98765 43210", "city": "Surat", "whatsapp_consent": true})
-	w = do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken, "", "application/json", form)
+	unchecked := jsonBody(map[string]any{"name": "Ramesh", "mobile": "98765 43210", "city": "Surat", "whatsapp_consent": true})
+	if w := do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken, "", "application/json", unchecked); w.Code != 400 || !strings.Contains(w.Body.String(), "WhatsApp code") {
+		t.Fatalf("public POST without a WhatsApp code: %d %s", w.Code, w.Body)
+	}
+	if w := do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken+"/otp", "", "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 409 || !strings.Contains(w.Body.String(), "ask our staff") {
+		t.Errorf("code with WhatsApp off: %d %s", w.Code, w.Body)
+	}
+	codes := &waRecorder{}
+	svc.WhatsApp = codes
+	prove := func() string {
+		t.Helper()
+		if w := do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken+"/otp", "", "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 200 {
+			t.Fatalf("send code: %d %s", w.Code, w.Body)
+		}
+		code := regexp.MustCompile(`\b\d{6}\b`).FindString(codes.msgs[len(codes.msgs)-1])
+		w := do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken+"/otp/check", "", "application/json", jsonBody(map[string]any{"mobile": "9876543210", "code": code}))
+		var ok struct {
+			Proof string `json:"otp_proof"`
+		}
+		if json.Unmarshal(w.Body.Bytes(), &ok); w.Code != 200 || ok.Proof == "" {
+			t.Fatalf("check code: %d %s", w.Code, w.Body)
+		}
+		return ok.Proof
+	}
+	formWith := func(proof string) []byte {
+		return jsonBody(map[string]any{"name": "Ramesh", "mobile": "98765 43210", "city": "Surat", "whatsapp_consent": true, "otp_proof": proof})
+	}
+	w = do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken, "", "application/json", formWith(prove()))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "chat.whatsapp.com/abc") {
 		t.Fatalf("public POST: %d %s", w.Code, w.Body)
 	}
-	again := do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken, "", "application/json", form)
+	again := do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken, "", "application/json", formWith(prove()))
 	if again.Code != 200 || again.Body.String() != w.Body.String() {
 		t.Errorf("same number again: %d %s", again.Code, again.Body)
 	}
+	// The admin's log and test message; reception sees neither.
+	if w := do(r, "GET", "/api/v1/whatsapp/log?kind=otp", stall, "", nil); w.Code != 403 {
+		t.Errorf("reception reads the WhatsApp log: %d", w.Code)
+	}
+	if w := do(r, "GET", "/api/v1/whatsapp/log?failed=1", admin, "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "not set up") || !strings.Contains(w.Body.String(), "•••••• is your code") {
+		t.Errorf("failed sends in the log: %d %s", w.Code, w.Body)
+	}
+	if w := do(r, "POST", "/api/v1/settings/whatsapp-test", admin, "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 200 || !strings.Contains(w.Body.String(), `"sent":true`) {
+		t.Errorf("test message: %d %s", w.Code, w.Body)
+	}
+	if w := do(r, "POST", "/api/v1/settings/whatsapp-test?card=1", admin, "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 200 || !strings.Contains(w.Body.String(), "no contact card is set") {
+		t.Errorf("test card without a card: %d %s", w.Code, w.Body)
+	}
+	if w := do(r, "POST", "/api/v1/settings/whatsapp-test", stall, "application/json", jsonBody(map[string]any{"mobile": "9876543210"})); w.Code != 403 {
+		t.Errorf("reception sends a test message: %d", w.Code)
+	}
+	svc.WhatsApp = nil
 	bot := jsonBody(map[string]any{"name": "Bot", "mobile": "9000000001", "website": "http://spam"})
 	if w := do(r, "POST", "/api/v1/public/visit/"+ex.VisitorToken, "", "application/json", bot); w.Code != 200 {
 		t.Errorf("honeypot: %d", w.Code)

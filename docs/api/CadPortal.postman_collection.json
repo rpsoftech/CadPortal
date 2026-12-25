@@ -1378,6 +1378,43 @@
           "response": []
         },
         {
+          "name": "Lock a design to one alloy, or unlock it (editors)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/designs/{{id}}/alloy-lock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "designs",
+                "{{id}}",
+                "alloy-lock"
+              ],
+              "query": []
+            },
+            "description": "Order lines for a locked design take only that alloy, and its weight tag shows only that alloy's weight. An empty metal_code unlocks it.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this; 404: Not found",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metal_code\": \"925\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Duplicate a design (designer, admin)",
           "request": {
             "method": "POST",
@@ -3340,6 +3377,62 @@
           "response": []
         },
         {
+          "name": "Upload an exhibition's own contact card file (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/contact-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "contact-card"
+              ],
+              "query": []
+            },
+            "description": "A .vcf (BEGIN:VCARD ... END:VCARD), at most 100 KB, sent as it is after the welcome in place of the card made from the contact name and numbers.\n\nResponses: 200: The exhibition's messages, with contact_card_file; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove an exhibition's own contact card file (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/contact-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "contact-card"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: The exhibition's messages; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
           "name": "The exhibition's WhatsApp wording, contact card and a preview (stall roles)",
           "request": {
             "method": "GET",
@@ -3358,7 +3451,7 @@
               ],
               "query": []
             },
-            "description": "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {otp}. Empty fields use the Settings default, then the built-in wording.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {contact_name} {contact_numbers} {otp}. Empty fields use the Settings default, then the built-in wording.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },
@@ -3389,7 +3482,7 @@
             "description": "An unknown {tag} is refused. The welcome and the contact card (.vcf) go once per visitor, through the send queue.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"+91 98765 43210, +91 98765 43211\"\n}",
+              "raw": "{\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"+91 98765 43210, +91 98765 43211\",\n  \"contact_card\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3826,6 +3919,209 @@
           "response": []
         },
         {
+          "name": "Recent WhatsApp sends, newest first (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/log",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "log"
+              ],
+              "query": [
+                {
+                  "key": "failed",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Failures only"
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Codes (masked), welcomes, contact cards, order slips and design lists, each with its status and, when it failed, the WhatsApp server's own reason.\n\nResponses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
+          "name": "Queue an exhibition's welcome (and contact card) for a customer now (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/welcome",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "welcome"
+              ],
+              "query": []
+            },
+            "description": "When a welcome already went or is waiting, answers 409 with already_sent, status and at; send again with again=true.\n\nResponses: 200: Queued; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this; 409: Already sent, or WhatsApp not set up, or the customer opted out",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"again\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Recent messages to many people, with how far each got (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "bulk"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
+          "name": "Send one message to many visitors through the queue (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "bulk"
+              ],
+              "query": []
+            },
+            "description": "Goes only to customers who agreed to WhatsApp updates, did not opt out and whose number is checked with a code or known to be on WhatsApp. The message takes the welcome's tags. dry_run counts and previews only.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"customer_ids\": [\n    1\n  ],\n  \"message\": \"\",\n  \"dry_run\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stop what is still waiting of one message to many people (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/bulk/{{batch}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "bulk",
+                "{{batch}}",
+                "cancel"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
+          "name": "Send one test WhatsApp message with the saved settings (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/whatsapp-test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "whatsapp-test"
+              ],
+              "query": [
+                {
+                  "key": "card",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Answers 200 whether or not it was sent; error holds the WhatsApp server's reason and server the address the portal called. With card=1 it sends the Settings contact card (.vcf) through send_media_64 instead.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"9876543210\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Design lookup for stall staff (stall roles)",
           "request": {
             "method": "GET",
@@ -3906,7 +4202,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4053,6 +4349,12 @@
                   "description": ""
                 },
                 {
+                  "key": "checked",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
                   "key": "limit",
                   "value": "",
                   "disabled": true,
@@ -4066,7 +4368,7 @@
                 }
               ]
             },
-            "description": "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors; `checked` yes or no keeps numbers checked, or not checked, with a WhatsApp code.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },
@@ -4706,10 +5008,10 @@
               ],
               "query": []
             },
-            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
+            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 or 2 chosen metals (metal_codes) of the design's first variation (only the locked alloy for a design locked to one). layout folded (default) prints two 27.7 mm halves, each with the QR code and the code, the size or weights on the back half, and a blank tail; single prints one strip. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12\n}",
+              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12,\n  \"layout\": \"folded\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -115,3 +115,86 @@ func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip [
 	}
 	return out, nil
 }
+
+// WhatsAppLog lists recent WhatsApp sends for the admin, newest first: codes (masked), welcomes,
+// contact cards, order slips and design lists, each with the WhatsApp server's reason when it failed.
+func (s *Service) WhatsAppLog(ctx context.Context, failedOnly bool, kind string, limit int) ([]db.ListWhatsappLogRow, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := s.Q.ListWhatsappLog(ctx, db.ListWhatsappLogParams{FailedOnly: failedOnly, Kind: strings.TrimSpace(kind), RowLimit: int32(limit)})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if rows == nil {
+		rows = []db.ListWhatsappLogRow{}
+	}
+	return rows, nil
+}
+
+// WhatsAppTest is the result of a test message from the Settings screen.
+type WhatsAppTest struct {
+	To     string `json:"to"`
+	Sent   bool   `json:"sent"`
+	Error  string `json:"error,omitempty"`
+	Server string `json:"server"` // the address the portal called, without the token
+}
+
+// SendWhatsAppTest sends one short message with the saved WhatsApp settings, so an admin can check
+// the address and token in one go. A failure is answered, not returned as an error, so the screen
+// can show the WhatsApp server's own reason.
+func (s *Service) SendWhatsAppTest(ctx context.Context, in OTPInput) (WhatsAppTest, error) {
+	return s.sendWhatsAppTest(ctx, in, false)
+}
+
+// SendWhatsAppTestCard sends the Settings screen's contact card (.vcf, as a document through
+// send_media_64) to one number, so an admin can see how it opens on a phone.
+func (s *Service) SendWhatsAppTestCard(ctx context.Context, in OTPInput) (WhatsAppTest, error) {
+	return s.sendWhatsAppTest(ctx, in, true)
+}
+
+func (s *Service) sendWhatsAppTest(ctx context.Context, in OTPInput, card bool) (WhatsAppTest, error) {
+	cc, mobile, err := NormalizePhone(in.CountryCode, in.Mobile)
+	if err != nil {
+		return WhatsAppTest{}, err
+	}
+	to := WhatsAppNumber(cc, mobile)
+	out := WhatsAppTest{To: to}
+	sender := s.whatsApp(ctx)
+	if sender == nil {
+		out.Error = "WhatsApp sending is not set up: save the server address and token first"
+		return out, nil
+	}
+	path := "/v1/send_message"
+	var res whatsapp.Results
+	if card {
+		st, err := s.loadSettings(ctx)
+		if err != nil {
+			return out, err
+		}
+		if st.contactName == "" || st.contactNum == "" {
+			out.Error = "no contact card is set: save a contact card name and numbers first"
+			return out, nil
+		}
+		path = "/v1/send_media_64"
+		res, err = sender.SendDocument(ctx, []string{to}, safeFileName(st.contactName)+".vcf", ContactCard(st.contactName, st.contactNum), "")
+		if c, ok := sender.(*whatsapp.Client); ok {
+			out.Server = c.BaseURL + path
+		}
+		return finishTest(out, to, res, err), nil
+	}
+	if c, ok := sender.(*whatsapp.Client); ok {
+		out.Server = c.BaseURL + path
+	}
+	res, err = sender.SendText(ctx, []string{to}, "Test message from the CAD portal. WhatsApp sending works.")
+	return finishTest(out, to, res, err), nil
+}
+
+func finishTest(out WhatsAppTest, to string, res whatsapp.Results, err error) WhatsAppTest {
+	if err = sentTo(to, res, err); err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	out.Sent = true
+	return out
+}

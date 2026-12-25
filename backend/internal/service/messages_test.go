@@ -118,3 +118,155 @@ func TestOTPUsesTheExhibitionWording(t *testing.T) {
 func regexpMatch(re, s string) bool {
 	return regexp.MustCompile(re).MatchString(s)
 }
+
+func TestContactCardSwitchAndTags(t *testing.T) {
+	s := newTestService(t)
+	wa := &fakeWA{}
+	s.WhatsApp = wa
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	off := false
+	m, err := s.UpdateExhibitionMessages(ctx, e.ID, ExhibitionMessagesInput{
+		WelcomeTemplate: "Thanks {customer_name}. Save us: {contact_name} {contact_numbers}",
+		ContactName:     "Golden Oak Jewels", ContactNumbers: "98765 00000", ContactCard: &off,
+	})
+	if err != nil || m.ContactCard || !strings.Contains(m.PreviewWelcome, "Save us: Golden Oak Jewels +91 9876500000") {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Mehul", Mobile: "9876543211"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		s.SendNextQueued(ctx)
+	}
+	if len(wa.sent) != 1 || !strings.Contains(wa.sent[0], "Save us: Golden Oak Jewels +91 9876500000") {
+		t.Fatalf("with the card off only the welcome goes: %q", wa.sent)
+	}
+	// Leaving the switch out keeps it as it is.
+	if m, _ := s.UpdateExhibitionMessages(ctx, e.ID, ExhibitionMessagesInput{ContactName: "Golden Oak Jewels", ContactNumbers: "98765 00000"}); m.ContactCard {
+		t.Error("a save without the switch turned the card back on")
+	}
+
+	// The Settings test sends the card as a .vcf document.
+	name, nums := "Golden Oak Jewels", "+91 98765 00000"
+	if _, err := s.UpdateSettings(ctx, SettingsInput{ContactName: &name, ContactNumbers: &nums}, 0); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.SendWhatsAppTestCard(ctx, OTPInput{Mobile: "9876543213"})
+	if err != nil || !out.Sent || !strings.HasPrefix(wa.sent[len(wa.sent)-1], "919876543213|Golden Oak Jewels.vcf|") {
+		t.Fatalf("%+v %v %q", out, err, wa.sent)
+	}
+}
+
+func TestOwnContactFileAndFailedWelcomeRetry(t *testing.T) {
+	s := newTestService(t)
+	wa := &fakeWA{fail: errors.New("WhatsApp server answered 404")}
+	s.WhatsApp = wa
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	if _, err := s.SetExhibitionContactFile(ctx, e.ID, "card.vcf", []byte("hello")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("not a vCard: %v", err)
+	}
+	if _, err := s.SetExhibitionContactFile(ctx, e.ID, "big.vcf", append([]byte("BEGIN:VCARD\n"), make([]byte, 101<<10)...)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("too big: %v", err)
+	}
+	card := []byte("\ufeffBEGIN:VCARD\r\nVERSION:3.0\r\nFN:Golden Oak\r\nTEL:+919876500000\r\nEND:VCARD\r\n")
+	m, err := s.SetExhibitionContactFile(ctx, e.ID, "Golden Oak (shop).vcf", card)
+	if err != nil || m.ContactFile != "Golden Oak shop.vcf" {
+		t.Fatalf("%+v %v", m, err)
+	}
+	// A welcome that failed is sent again on the next visit.
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Mehul", Mobile: "9876543211"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		s.SendNextQueued(ctx)
+	}
+	wa.fail = nil
+	if _, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Mehul", Mobile: "9876543211"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		s.SendNextQueued(ctx)
+	}
+	if len(wa.sent) != 4 || !strings.HasPrefix(wa.sent[2], "919876543211|Dear Mehul") || !strings.HasPrefix(wa.sent[3], "919876543211|Golden Oak shop.vcf|") {
+		t.Fatalf("welcome again, then the uploaded card: %q", wa.sent)
+	}
+	if m, err := s.SetExhibitionContactFile(ctx, e.ID, "", nil); err != nil || m.ContactFile != "" {
+		t.Errorf("remove: %+v %v", m, err)
+	}
+}
+
+func TestSendWelcomeByHandAndBulk(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	c, err := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Mehul", Mobile: "9876543211", WhatsappConsent: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SendWelcome(ctx, c.ID, e.ID, false, 0); !errors.Is(err, ErrWhatsAppOff) {
+		t.Fatalf("WhatsApp off: %v", err)
+	}
+	wa := &fakeWA{}
+	s.WhatsApp = wa
+	// No welcome went when WhatsApp was off, so one goes now.
+	if err := s.SendWelcome(ctx, c.ID, e.ID, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	var already *WelcomeAlreadySentError
+	if err := s.SendWelcome(ctx, c.ID, e.ID, false, 0); !errors.As(err, &already) {
+		t.Fatalf("second welcome asks first: %v", err)
+	}
+	if err := s.SendWelcome(ctx, c.ID, e.ID, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		s.SendNextQueued(ctx)
+	}
+	if len(wa.sent) != 2 {
+		t.Fatalf("two welcomes: %q", wa.sent)
+	}
+
+	// Bulk: only consenting visitors whose number is known to be on WhatsApp (Mehul, after the welcome).
+	wa.notOn = map[string]bool{"919876543213": true}
+	s.AddCustomer(ctx, e.ID, CustomerInput{Name: "No consent", Mobile: "9876543212"}, 0)
+	s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Not on WhatsApp", Mobile: "9876543213", WhatsappConsent: true}, 0)
+	for i := 0; i < 5; i++ { // their welcomes: one goes, one comes back as not on WhatsApp
+		s.SendNextQueued(ctx)
+	}
+	if _, err := s.SendBulk(ctx, BulkInput{ExhibitionID: e.ID, Message: "  "}, 0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty message: %v", err)
+	}
+	p, err := s.SendBulk(ctx, BulkInput{ExhibitionID: e.ID, Message: "Hi {customer_name}, new designs at {exhibition_name}", DryRun: true}, 0)
+	if err != nil || p.Recipients != 1 || p.Queued || p.Preview != "Hi Mehul, new designs at GGJS 2026" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	sent := len(wa.sent)
+	r, err := s.SendBulk(ctx, BulkInput{ExhibitionID: e.ID, Message: "Hi {customer_name}"}, 0)
+	if err != nil || !r.Queued || r.Batch == "" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if n, err := s.CancelBulk(ctx, r.Batch); err != nil || n != 1 {
+		t.Fatalf("cancel: %d %v", n, err)
+	}
+	s.SendNextQueued(ctx)
+	if len(wa.sent) != sent {
+		t.Errorf("a cancelled message went: %q", wa.sent[sent:])
+	}
+	r, _ = s.SendBulk(ctx, BulkInput{CustomerIDs: []int64{c.ID}, Message: "Hello {customer_name}"}, 0)
+	for i := 0; i < 3; i++ {
+		s.SendNextQueued(ctx)
+	}
+	if len(wa.sent) != sent+1 || wa.sent[len(wa.sent)-1] != "919876543211|Hello Mehul" {
+		t.Errorf("bulk send: %q", wa.sent)
+	}
+	b, err := s.BulkBatches(ctx)
+	if err != nil || len(b) != 2 || b[0].Sent != 1 || b[1].Skipped != 1 {
+		t.Errorf("batches: %+v %v", b, err)
+	}
+	log, _ := s.WhatsAppLog(ctx, false, "bulk", 0)
+	if len(log) != 1 || log[0].Status != "sent" {
+		t.Errorf("log: %+v", log)
+	}
+}

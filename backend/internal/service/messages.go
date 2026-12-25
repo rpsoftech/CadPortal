@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -48,6 +50,8 @@ var placeholderHelp = []PlaceholderHelp{
 	{"{exhibition_dates}", "The exhibition's dates", "26 to 28 Dec 2026"},
 	{"{visit_time}", "When the visitor came, India time", "26 Dec 2026, 3:45 PM"},
 	{"{group_link}", "The exhibition's announcement group link", "https://chat.whatsapp.com/..."},
+	{"{contact_name}", "The contact card name (Settings, or the exhibition's own)", "R P Softech"},
+	{"{contact_numbers}", "The contact card numbers", "+91 98765 43210"},
 	{"{otp}", "The 6-digit code (OTP message only)", "482913"},
 }
 
@@ -117,6 +121,7 @@ func checkContactNumbers(raw string) (string, error) {
 // Message values for one send.
 type messageVars struct {
 	CustomerName, ShopName, OTP string
+	ContactName, ContactNumbers string
 	Exhibition                  db.Exhibition
 	VisitTime                   time.Time
 }
@@ -148,6 +153,8 @@ func (s *Service) render(t string, v messageVars) string {
 		"{exhibition_dates}", dates,
 		"{visit_time}", visit,
 		"{group_link}", v.Exhibition.AnnouncementLink,
+		"{contact_name}", v.ContactName,
+		"{contact_numbers}", prettyNumbers(v.ContactNumbers),
 		"{otp}", v.OTP,
 	)
 	if v.Exhibition.AnnouncementLink == "" { // no group link: drop the line that offers it
@@ -210,6 +217,8 @@ type ExhibitionMessages struct {
 	Effective       MessageTemplates  `json:"effective"`
 	EffectiveName   string            `json:"effective_contact_name"`
 	EffectiveNums   string            `json:"effective_contact_numbers"`
+	ContactCard     bool              `json:"contact_card"`      // whether the card follows the welcome
+	ContactFile     string            `json:"contact_card_file"` // the exhibition's own .vcf, if uploaded
 	PreviewOTP      string            `json:"preview_otp"`
 	PreviewWelcome  string            `json:"preview_welcome"`
 	Placeholders    []PlaceholderHelp `json:"placeholders"`
@@ -218,10 +227,11 @@ type ExhibitionMessages struct {
 func (s *Service) messagesView(ctx context.Context, e db.Exhibition) ExhibitionMessages {
 	t, name, nums := s.effectiveTemplates(ctx, e)
 	ex := messageVars{CustomerName: "Ramesh Shah", ShopName: "Shah Jewellers", OTP: "482913", Exhibition: e,
+		ContactName: name, ContactNumbers: nums,
 		VisitTime: time.Date(e.StartsOn.Time.Year(), e.StartsOn.Time.Month(), e.StartsOn.Time.Day(), 15, 45, 0, 0, s.exhibitionLocation())}
 	return ExhibitionMessages{
 		OTPTemplate: e.OtpTemplate, WelcomeTemplate: e.WelcomeTemplate, ContactName: e.ContactName, ContactNumbers: e.ContactNumbers,
-		Effective: t, EffectiveName: name, EffectiveNums: nums,
+		Effective: t, EffectiveName: name, EffectiveNums: nums, ContactCard: e.ContactCard, ContactFile: e.ContactVcfName,
 		PreviewOTP: s.render(t.OTP, ex), PreviewWelcome: s.render(t.Welcome, ex), Placeholders: placeholderHelp,
 	}
 }
@@ -239,6 +249,7 @@ type ExhibitionMessagesInput struct {
 	WelcomeTemplate string `json:"welcome_template"`
 	ContactName     string `json:"contact_name"`
 	ContactNumbers  string `json:"contact_numbers"`
+	ContactCard     *bool  `json:"contact_card"` // nil keeps it as it is
 }
 
 func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in ExhibitionMessagesInput) (ExhibitionMessages, error) {
@@ -260,11 +271,59 @@ func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in Exh
 	}
 	e, err := s.Q.UpdateExhibitionMessages(ctx, db.UpdateExhibitionMessagesParams{
 		ID: id, OtpTemplate: otp, WelcomeTemplate: welcome, ContactName: name, ContactNumbers: nums,
+		ContactCard: optBool(in.ContactCard),
 	})
 	if err != nil {
 		return ExhibitionMessages{}, mapErr(err)
 	}
 	return s.messagesView(ctx, e), nil
+}
+
+const maxVcfBytes = 100 << 10
+
+// SetExhibitionContactFile keeps an exhibition's own contact card (.vcf), sent as it is after the
+// welcome in place of the card made from the contact name and numbers. Empty data takes it off.
+func (s *Service) SetExhibitionContactFile(ctx context.Context, id int64, fileName string, data []byte) (ExhibitionMessages, error) {
+	var vcf []byte
+	name := ""
+	if len(data) > 0 {
+		if len(data) > maxVcfBytes {
+			return ExhibitionMessages{}, invalid("the contact card file is at most 100 KB")
+		}
+		text := strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff")))
+		if !utf8.Valid(data) || !strings.HasPrefix(text, "BEGIN:VCARD") || !strings.Contains(text, "END:VCARD") {
+			return ExhibitionMessages{}, invalid("that is not a contact card file (.vcf): it must start with BEGIN:VCARD")
+		}
+		vcf = data
+		name = safeFileName(strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))) + ".vcf"
+	}
+	e, err := s.Q.SetExhibitionContactVcf(ctx, db.SetExhibitionContactVcfParams{ID: id, ContactVcf: vcf, ContactVcfName: name})
+	if err != nil {
+		return ExhibitionMessages{}, mapErr(err)
+	}
+	return s.messagesView(ctx, e), nil
+}
+
+func optBool(b *bool) pgtype.Bool {
+	if b == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *b, Valid: true}
+}
+
+// prettyNumbers writes stored contact numbers (digits with the country code) as +91 98765 43210.
+func prettyNumbers(nums string) string {
+	var out []string
+	for _, n := range strings.Split(nums, ",") {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		if !strings.HasPrefix(n, "+") {
+			n = "+" + n
+		}
+		out = append(out, n)
+	}
+	return strings.Join(out, ", ")
 }
 
 // ContactCard is a vCard (.vcf) with the business name and numbers, sent after the welcome so the
@@ -301,16 +360,27 @@ func (s *Service) queueWelcome(ctx context.Context, q *db.Queries, c db.Customer
 	if done, err := q.WelcomeQueued(ctx, db.WelcomeQueuedParams{CustomerID: pgtype.Int8{Int64: c.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true}}); err != nil || done {
 		return err
 	}
+	return s.queueWelcomeNow(ctx, q, c, e, uid)
+}
+
+// queueWelcomeNow queues the welcome and the contact card without asking whether one went before.
+func (s *Service) queueWelcomeNow(ctx context.Context, q *db.Queries, c db.Customer, e db.Exhibition, uid int64) error {
 	t, name, nums := s.effectiveTemplates(ctx, e)
 	to := []string{WhatsAppNumber(c.CountryCode, c.Mobile)}
-	body := s.render(t.Welcome, messageVars{CustomerName: c.Name, ShopName: c.ShopName, Exhibition: e, VisitTime: time.Now()})
+	body := s.render(t.Welcome, messageVars{CustomerName: c.Name, ShopName: c.ShopName, Exhibition: e, VisitTime: time.Now(),
+		ContactName: name, ContactNumbers: nums})
 	by := pgtype.Int8{Int64: uid, Valid: uid > 0}
 	cid := pgtype.Int8{Int64: c.ID, Valid: true}
 	eid := pgtype.Int8{Int64: e.ID, Valid: true}
 	if _, err := q.QueueWhatsapp(ctx, db.QueueWhatsappParams{CustomerID: cid, ExhibitionID: eid, Kind: "greeting", ToNumbers: to, Body: body, CreatedBy: by}); err != nil {
 		return err
 	}
-	if name != "" && nums != "" {
+	if e.ContactCard && len(e.ContactVcf) > 0 { // the exhibition's own card file, sent as it is
+		if _, err := q.QueueWhatsapp(ctx, db.QueueWhatsappParams{CustomerID: cid, ExhibitionID: eid, Kind: "contact_card", ToNumbers: to,
+			Body: "", FileName: e.ContactVcfName, FileData: e.ContactVcf, CreatedBy: by}); err != nil {
+			return err
+		}
+	} else if e.ContactCard && name != "" && nums != "" {
 		if _, err := q.QueueWhatsapp(ctx, db.QueueWhatsappParams{CustomerID: cid, ExhibitionID: eid, Kind: "contact_card", ToNumbers: to,
 			Body: "", FileName: safeFileName(name) + ".vcf", FileData: ContactCard(name, nums), CreatedBy: by}); err != nil {
 			return err
@@ -469,4 +539,131 @@ func (s *Service) RunSendQueue(ctx context.Context, logf func(string, ...any)) {
 func (s *Service) SetCustomerOptOut(ctx context.Context, id int64, optOut bool) (db.Customer, error) {
 	c, err := s.Q.SetCustomerOptOut(ctx, db.SetCustomerOptOutParams{ID: id, OptOut: optOut})
 	return c, mapErr(err)
+}
+
+// ---------- Sending a welcome by hand, and messages to many visitors ----------
+
+// WelcomeAlreadySentError says a welcome already went to this customer for this exhibition; the
+// screen asks before sending another.
+type WelcomeAlreadySentError struct{ Status, At string }
+
+func (e *WelcomeAlreadySentError) Error() string {
+	return fmt.Sprintf("a welcome for this exhibition is already %s (%s); send again to repeat it", e.Status, e.At)
+}
+
+// SendWelcome queues the exhibition's welcome (and contact card) for a customer now: when none
+// went yet or the last one failed, or when again is set.
+func (s *Service) SendWelcome(ctx context.Context, customerID, exhibitionID int64, again bool, uid int64) error {
+	if s.whatsApp(ctx) == nil {
+		return ErrWhatsAppOff
+	}
+	c, err := s.Q.GetCustomer(ctx, customerID)
+	if err != nil {
+		return mapErr(err)
+	}
+	if c.WhatsappOptOut {
+		return conflictf("this customer asked for no WhatsApp messages")
+	}
+	e, err := s.Q.GetExhibition(ctx, exhibitionID)
+	if err != nil {
+		return mapErr(err)
+	}
+	last, err := s.Q.LastWelcome(ctx, db.LastWelcomeParams{CustomerID: pgtype.Int8{Int64: c.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true}})
+	if err == nil && !again && last.Status != "failed" && last.Status != "skipped" {
+		at := last.CreatedAt.Time
+		if last.SentAt.Valid {
+			at = last.SentAt.Time
+		}
+		return &WelcomeAlreadySentError{Status: last.Status, At: at.In(s.exhibitionLocation()).Format("2 Jan 2006, 3:04 PM")}
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return mapErr(err)
+	}
+	return s.inTx(ctx, func(q *db.Queries) error { return s.queueWelcomeNow(ctx, q, c, e, uid) })
+}
+
+// BulkInput is a message to many visitors. The wording takes the same tags as the welcome.
+type BulkInput struct {
+	ExhibitionID int64   `json:"exhibition_id"` // 0: every customer
+	CustomerIDs  []int64 `json:"customer_ids"`  // empty: everyone who qualifies
+	Message      string  `json:"message"`
+	DryRun       bool    `json:"dry_run"`
+}
+
+// BulkResult says how many get it and shows the message as the first of them will read it.
+type BulkResult struct {
+	Recipients int    `json:"recipients"`
+	Preview    string `json:"preview"`
+	Batch      string `json:"batch,omitempty"`
+	Queued     bool   `json:"queued"`
+}
+
+// SendBulk queues one message per visitor who agreed to WhatsApp updates, did not opt out and whose
+// number is known to be on WhatsApp. It goes through the queue, one message at a time with the
+// pause from Settings. A dry run only counts and previews.
+func (s *Service) SendBulk(ctx context.Context, in BulkInput, uid int64) (BulkResult, error) {
+	msg := strings.TrimSpace(in.Message)
+	if msg == "" {
+		return BulkResult{}, invalid("write the message")
+	}
+	if _, err := checkTemplate("message", msg, 4000, false); err != nil {
+		return BulkResult{}, err
+	}
+	var e db.Exhibition
+	if in.ExhibitionID > 0 {
+		var err error
+		if e, err = s.Q.GetExhibition(ctx, in.ExhibitionID); err != nil {
+			return BulkResult{}, mapErr(err)
+		}
+	}
+	ids := in.CustomerIDs
+	if ids == nil {
+		ids = []int64{}
+	}
+	rows, err := s.Q.BulkRecipients(ctx, db.BulkRecipientsParams{ExhibitionID: in.ExhibitionID, CustomerIds: ids})
+	if err != nil {
+		return BulkResult{}, mapErr(err)
+	}
+	if len(rows) == 0 {
+		return BulkResult{}, invalid("nobody can get this message: only visitors who agreed to WhatsApp updates and whose number is checked or known to be on WhatsApp")
+	}
+	_, name, nums := s.effectiveTemplates(ctx, e)
+	vars := func(r db.BulkRecipientsRow) messageVars {
+		return messageVars{CustomerName: r.Name, ShopName: r.ShopName, Exhibition: e, ContactName: name, ContactNumbers: nums}
+	}
+	out := BulkResult{Recipients: len(rows), Preview: s.render(msg, vars(rows[0]))}
+	if in.DryRun {
+		return out, nil
+	}
+	if s.whatsApp(ctx) == nil {
+		return BulkResult{}, ErrWhatsAppOff
+	}
+	out.Batch = time.Now().UTC().Format("20060102-150405") + "-" + randomHex(3)
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		for _, r := range rows {
+			if err := q.QueueBulk(ctx, db.QueueBulkParams{
+				CustomerID: pgtype.Int8{Int64: r.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: e.ID > 0},
+				ToNumbers: []string{WhatsAppNumber(r.CountryCode, r.Mobile)}, Body: s.render(msg, vars(r)),
+				Batch: out.Batch, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return BulkResult{}, mapErr(err)
+	}
+	out.Queued = true
+	return out, nil
+}
+
+// BulkBatches lists recent messages to many people with how far each has got.
+func (s *Service) BulkBatches(ctx context.Context) ([]db.ListBulkBatchesRow, error) {
+	return nonNil(s.Q.ListBulkBatches(ctx))
+}
+
+// CancelBulk stops what is still waiting of one message to many people; what went stays sent.
+func (s *Service) CancelBulk(ctx context.Context, batch string) (int64, error) {
+	n, err := s.Q.CancelBulkBatch(ctx, strings.TrimSpace(batch))
+	return n, mapErr(err)
 }

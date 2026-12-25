@@ -190,6 +190,12 @@ export class ApiService {
   recalcStatus(): Observable<RecalcStatus> {
     return this.http.get<RecalcStatus>(`${BASE}/masters/recalc-status`);
   }
+  /** Locks a design to one alloy by code; an empty code unlocks it. */
+  setAlloyLock(designId: number, metalCode: string): Observable<{ locked_alloy: string }> {
+    return this.http.put<{ locked_alloy: string }>(`${BASE}/designs/${designId}/alloy-lock`, {
+      metal_code: metalCode,
+    });
+  }
   metals(): Observable<Metal[]> {
     return this.http.get<Metal[]>(`${BASE}/masters/metals`).pipe(orEmpty());
   }
@@ -221,7 +227,13 @@ export class ApiService {
     );
   }
   /** The design code is assigned by the server from the category prefix. */
-  createDesign(body: { name: string; category_id: number; tag_ids: number[]; code?: string; size?: string }) {
+  createDesign(body: {
+    name: string;
+    category_id: number;
+    tag_ids: number[];
+    code?: string;
+    size?: string;
+  }) {
     return this.http.post<{ id: number; code: string }>(`${BASE}/designs`, body);
   }
   /** A rejected import is a normal outcome (HTTP 422 with every problem), not an error. */
@@ -236,7 +248,10 @@ export class ApiService {
         ),
       );
   }
-  updateDesign(id: number, body: { name: string; category_id: number; tag_ids: number[]; size?: string }) {
+  updateDesign(
+    id: number,
+    body: { name: string; category_id: number; tag_ids: number[]; size?: string },
+  ) {
     return this.http.put<{ id: number; code: string }>(`${BASE}/designs/${id}`, body);
   }
   deleteDesign(id: number): Observable<void> {
@@ -381,7 +396,10 @@ export class ApiService {
    */
   orderZipLink(orderId: number, kinds: CadZipKind[], pack = false): Observable<OrderZipLink> {
     const params = new HttpParams().set('files', kinds.join(','));
-    return this.http.get<OrderZipLink>(`${BASE}/orders/${orderId}/${pack ? 'package' : 'download'}/link`, { params });
+    return this.http.get<OrderZipLink>(
+      `${BASE}/orders/${orderId}/${pack ? 'package' : 'download'}/link`,
+      { params },
+    );
   }
   /** Every master-data table as CSV files in one zip (admin only). */
   masterDataZip(): Observable<Blob> {
@@ -410,7 +428,10 @@ export class ApiService {
   createCostingSheet(body: CostSheetRequest & { name: string }): Observable<CostingSheet> {
     return this.http.post<CostingSheet>(`${BASE}/costing-sheets`, body);
   }
-  costingSheets(limit: number, offset: number): Observable<{ items: CostingSheetSummary[]; total: number }> {
+  costingSheets(
+    limit: number,
+    offset: number,
+  ): Observable<{ items: CostingSheetSummary[]; total: number }> {
     const params = new HttpParams().set('limit', limit).set('offset', offset);
     return this.http
       .get<CostingSheetSummary[]>(`${BASE}/costing-sheets`, { params, observe: 'response' })
@@ -434,7 +455,12 @@ export class ApiService {
   /** A new sheet from the same variations with today's masters; rates left out stay as saved. */
   recostCostingSheet(
     id: number,
-    body: { name?: string; gold_rate_per_g?: string; setting_rate_per_pc?: string; skip_incomplete?: boolean },
+    body: {
+      name?: string;
+      gold_rate_per_g?: string;
+      setting_rate_per_pc?: string;
+      skip_incomplete?: boolean;
+    },
   ): Observable<{ sheet: CostingSheet; comparison: CostingSheetComparison }> {
     return this.http.post<{ sheet: CostingSheet; comparison: CostingSheetComparison }>(
       `${BASE}/costing-sheets/${id}/recost`,
@@ -469,12 +495,17 @@ export class ApiService {
   }
   /** Each line compared with the catalog today: unchanged, changed (what) or unavailable (why). */
   orderLive(id: number): Observable<OrderLineLive[]> {
-    return this.http.get<{ lines: OrderLineLive[] }>(`${BASE}/orders/${id}/live`).pipe(map((r) => r.lines));
+    return this.http
+      .get<{ lines: OrderLineLive[] }>(`${BASE}/orders/${id}/live`)
+      .pipe(map((r) => r.lines));
   }
   order(id: number): Observable<Order> {
     return this.http.get<Order>(`${BASE}/orders/${id}`);
   }
-  updateOrder(id: number, body: { name: string; notes: string; due_date: string }): Observable<Order> {
+  updateOrder(
+    id: number,
+    body: { name: string; notes: string; due_date: string },
+  ): Observable<Order> {
     return this.http.put<Order>(`${BASE}/orders/${id}`, body);
   }
   /** Replaces the lines of a draft order; lines already on it keep their snapshot. */
@@ -487,7 +518,12 @@ export class ApiService {
   /** A new order from an old one, re-snapshotted from the current designs, with what changed. */
   cloneOrder(
     id: number,
-    body: { name?: string; metal_code?: string; stone_code?: string; skip_unavailable?: boolean } = {},
+    body: {
+      name?: string;
+      metal_code?: string;
+      stone_code?: string;
+      skip_unavailable?: boolean;
+    } = {},
   ): Observable<{ order: Order; diff: OrderDiff }> {
     return this.http.post<{ order: Order; diff: OrderDiff }>(`${BASE}/orders/${id}/clone`, body);
   }

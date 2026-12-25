@@ -7,6 +7,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
 import { Router, RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
@@ -27,6 +28,7 @@ import {
     MatFormFieldModule,
     MatInputModule,
     MatPaginatorModule,
+    MatSelectModule,
     MatProgressBarModule,
   ],
   template: `
@@ -39,10 +41,20 @@ import {
         }
         <button matButton="filled" (click)="add()">New customer</button>
       </div>
-      <mat-form-field appearance="outline" class="q">
-        <mat-label>Search name, mobile, city or shop</mat-label>
-        <input matInput type="search" [formControl]="q" autocomplete="off" />
-      </mat-form-field>
+      <div class="row">
+        <mat-form-field appearance="outline" class="q">
+          <mat-label>Search name, mobile, city or shop</mat-label>
+          <input matInput type="search" [formControl]="q" autocomplete="off" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>WhatsApp code</mat-label>
+          <mat-select [formControl]="checked" aria-label="Filter by WhatsApp code check">
+            <mat-option value="">All numbers</mat-option>
+            <mat-option value="yes">Checked with a code</mat-option>
+            <mat-option value="no">Not checked</mat-option>
+          </mat-select>
+        </mat-form-field>
+      </div>
       @if (page.isLoading()) {
         <mat-progress-bar mode="indeterminate" aria-label="Loading customers" />
       }
@@ -57,6 +69,7 @@ import {
               <th>Shop</th>
               <th>Type</th>
               <th>WhatsApp</th>
+              <th>Number</th>
             </tr>
           </thead>
           <tbody>
@@ -70,6 +83,13 @@ import {
                 <td data-label="Shop">{{ c.shop_name }}</td>
                 <td data-label="Type">{{ c.customer_type }}</td>
                 <td data-label="WhatsApp">{{ c.whatsapp_consent ? 'agreed' : '-' }}</td>
+                <td data-label="Number">
+                  @if (c.whatsapp_verified_at) {
+                    <span class="ok">Checked</span>
+                  } @else {
+                    <span class="warn">Not checked</span>
+                  }
+                </td>
               </tr>
             }
           </tbody>
@@ -91,6 +111,13 @@ import {
     .q {
       width: min(480px, 100%);
     }
+    .ok {
+      color: var(--mat-sys-primary);
+    }
+    .warn {
+      color: var(--mat-sys-error);
+      font-weight: 500;
+    }
   `,
 })
 export class CustomersComponent {
@@ -105,10 +132,15 @@ export class CustomersComponent {
     this.q.valueChanges.pipe(debounceTime(250), distinctUntilChanged()),
     { initialValue: '' },
   );
+  protected readonly checked = new FormControl<'' | 'yes' | 'no'>('', { nonNullable: true });
+  private readonly checkedValue = toSignal(this.checked.valueChanges, {
+    initialValue: '' as const,
+  });
   protected readonly index = signal(0);
   protected readonly page = rxResource({
-    params: () => ({ q: this.query().trim(), i: this.index() }),
-    stream: ({ params }) => this.api.customers(params.q, this.size, params.i * this.size),
+    params: () => ({ q: this.query().trim(), i: this.index(), checked: this.checkedValue() }),
+    stream: ({ params }) =>
+      this.api.customers(params.q, this.size, params.i * this.size, 0, params.checked),
   });
 
   onPage(e: PageEvent): void {

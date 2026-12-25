@@ -769,6 +769,23 @@ paths:
       responses:
         "204": {description: Deleted}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/designs/{id}/alloy-lock:
+    put:
+      tags: [Designs]
+      summary: "Lock a design to one alloy, or unlock it (editors)"
+      description: "Order lines for a locked design take only that alloy, and its weight tag shows only that alloy's weight. An empty metal_code unlocks it."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [metal_code], properties: {metal_code: {type: string, example: "925"}}}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {locked_alloy: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/designs/{id}/duplicate:
     post:
       tags: [Designs]
@@ -1966,11 +1983,35 @@ paths:
               schema: {$ref: "#/components/schemas/Exhibition"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/contact-card:
+    put:
+      tags: [Exhibitions]
+      summary: "Upload an exhibition's own contact card file (admin)"
+      description: "A .vcf (BEGIN:VCARD ... END:VCARD), at most 100 KB, sent as it is after the welcome in place of the card made from the contact name and numbers."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {type: object, required: [file], properties: {file: {type: string, format: binary}}}
+      responses:
+        "200": {description: "The exhibition's messages, with contact_card_file"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    delete:
+      tags: [Exhibitions]
+      summary: "Remove an exhibition's own contact card file (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: "The exhibition's messages"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /api/v1/exhibitions/{id}/messages:
     get:
       tags: [Exhibitions]
       summary: "The exhibition's WhatsApp wording, contact card and a preview (stall roles)"
-      description: "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {otp}. Empty fields use the Settings default, then the built-in wording."
+      description: "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {contact_name} {contact_numbers} {otp}. Empty fields use the Settings default, then the built-in wording."
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
         "200":
@@ -1988,7 +2029,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, properties: {otp_template: {type: string, description: "Must hold {otp}; empty uses the Settings default"}, welcome_template: {type: string}, contact_name: {type: string}, contact_numbers: {type: string, example: "+91 98765 43210, +91 98765 43211"}}}
+            schema: {type: object, properties: {otp_template: {type: string, description: "Must hold {otp}; empty uses the Settings default"}, welcome_template: {type: string}, contact_name: {type: string}, contact_numbers: {type: string, example: "+91 98765 43210, +91 98765 43211"}, contact_card: {type: boolean, description: "Send the contact card after the welcome; left out keeps it as it is"}}}
       responses:
         "200":
           description: OK
@@ -2208,8 +2249,135 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {type: object, properties: {enabled: {type: boolean}}}
+              schema: {type: object, properties: {enabled: {type: boolean}, staff_otp_required: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/whatsapp/log:
+    get:
+      tags: [Exhibitions]
+      summary: "Recent WhatsApp sends, newest first (admin)"
+      description: "Codes (masked), welcomes, contact cards, order slips and design lists, each with its status and, when it failed, the WhatsApp server's own reason."
+      parameters:
+        - {name: failed, in: query, schema: {type: string, enum: ["1", "true"]}, description: "Failures only"}
+        - {name: kind, in: query, schema: {type: string, enum: [otp, greeting, contact_card, order, liked_designs, top_designs, bulk]}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    kind: {type: string}
+                    to_number: {type: string}
+                    body: {type: string}
+                    status: {type: string, enum: [sent, failed]}
+                    error: {type: string}
+                    created_at: {type: string, format: date-time}
+                    customer_id: {type: integer, nullable: true}
+                    customer_name: {type: string}
+                    sent_by_name: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/customers/{id}/welcome:
+    post:
+      tags: [Exhibitions]
+      summary: "Queue an exhibition's welcome (and contact card) for a customer now (stall roles)"
+      description: "When a welcome already went or is waiting, answers 409 with already_sent, status and at; send again with again=true."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [exhibition_id], properties: {exhibition_id: {type: integer, format: int64}, again: {type: boolean}}}
+      responses:
+        "200": {description: "Queued", content: {application/json: {schema: {type: object, properties: {queued: {type: boolean}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {description: "Already sent, or WhatsApp not set up, or the customer opted out"}
+  /api/v1/whatsapp/bulk:
+    get:
+      tags: [Exhibitions]
+      summary: "Recent messages to many people, with how far each got (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: object, properties: {batch: {type: string}, created_at: {type: string, format: date-time}, sample: {type: string}, total: {type: integer}, queued: {type: integer}, sent: {type: integer}, failed: {type: integer}, skipped: {type: integer}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Exhibitions]
+      summary: "Send one message to many visitors through the queue (admin)"
+      description: "Goes only to customers who agreed to WhatsApp updates, did not opt out and whose number is checked with a code or known to be on WhatsApp. The message takes the welcome's tags. dry_run counts and previews only."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                exhibition_id: {type: integer, format: int64, description: "0 or left out: every customer"}
+                customer_ids: {type: array, items: {type: integer, format: int64}}
+                message: {type: string}
+                dry_run: {type: boolean}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {recipients: {type: integer}, preview: {type: string}, batch: {type: string}, queued: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/whatsapp/bulk/{batch}/cancel:
+    post:
+      tags: [Exhibitions]
+      summary: "Stop what is still waiting of one message to many people (admin)"
+      parameters: [{name: batch, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {cancelled: {type: integer}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/settings/whatsapp-test:
+    post:
+      tags: [Exhibitions]
+      summary: "Send one test WhatsApp message with the saved settings (admin)"
+      description: "Answers 200 whether or not it was sent; error holds the WhatsApp server's reason and server the address the portal called. With card=1 it sends the Settings contact card (.vcf) through send_media_64 instead."
+      parameters: [{name: card, in: query, schema: {type: string, enum: ["1", "true"]}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile]
+              properties:
+                country_code: {type: string, example: "91"}
+                mobile: {type: string, example: "9876543210"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  to: {type: string}
+                  sent: {type: boolean}
+                  error: {type: string}
+                  server: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /api/v1/stall/designs:
     get:
       tags: [Exhibitions]
@@ -2265,6 +2433,7 @@ paths:
                 contact_name: {type: string}
                 contact_numbers: {type: string}
                 send_interval_seconds: {type: integer, description: "0 resets to the default (20)"}
+                staff_otp_required: {type: boolean, description: "Staff must check a new customer's number with a WhatsApp code (no save without it)"}
       responses:
         "200":
           description: OK
@@ -2323,8 +2492,8 @@ paths:
     get:
       tags: [Exhibitions]
       summary: "Search the customer list (stall roles)"
-      description: "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors."
-      parameters: [{name: q, in: query, schema: {type: string}}, {name: exhibition_id, in: query, schema: {type: integer, format: int64}}, {$ref: "#/components/parameters/Limit"}, {$ref: "#/components/parameters/Offset"}]
+      description: "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors; `checked` yes or no keeps numbers checked, or not checked, with a WhatsApp code."
+      parameters: [{name: q, in: query, schema: {type: string}}, {name: exhibition_id, in: query, schema: {type: integer, format: int64}}, {name: checked, in: query, schema: {type: string, enum: ["yes", "no"]}}, {$ref: "#/components/parameters/Limit"}, {$ref: "#/components/parameters/Offset"}]
       responses:
         "200":
           description: OK
@@ -2645,7 +2814,7 @@ paths:
     post:
       tags: [Exhibitions]
       summary: "Item tags for a thermal label printer, one tag per page (stall roles)"
-      description: "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them."
+      description: "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 or 2 chosen metals (metal_codes) of the design's first variation (only the locked alloy for a design locked to one). layout folded (default) prints two 27.7 mm halves, each with the QR code and the code, the size or weights on the back half, and a blank tail; single prints one strip. Unknown codes are a 422 listing them."
       requestBody:
         required: true
         content:
@@ -2658,9 +2827,10 @@ paths:
                 category_id: {type: integer, format: int64}
                 copies: {type: integer, minimum: 1, maximum: 50}
                 format: {type: string, enum: [item, weights]}
-                metal_codes: {type: array, maxItems: 3, items: {type: string}}
+                metal_codes: {type: array, maxItems: 2, items: {type: string}}
                 width_mm: {type: number, example: 81}
                 height_mm: {type: number, example: 12}
+                layout: {type: string, enum: [folded, single], default: folded}
       responses:
         "200":
           description: PDF
@@ -3574,6 +3744,7 @@ components:
         contact_name: {type: string}
         contact_numbers: {type: string}
         send_interval_seconds: {type: integer, description: "Pause between queued messages, 5 to 600; default 20"}
+        staff_otp_required: {type: boolean}
         built_in: {type: object}
         placeholders: {type: array, items: {type: object}}
     CustomerInput:

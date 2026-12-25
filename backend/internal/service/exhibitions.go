@@ -327,10 +327,20 @@ func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in Custom
 	if err != nil {
 		return SavedCustomer{}, err
 	}
+	// With the Settings switch on, a new number needs a checked code. Only while WhatsApp sending is
+	// set up: without it no code can be sent at all, and the stall must still be able to add people.
+	mustCheck := s.StaffOTPRequired(ctx) && s.WhatsAppEnabled(ctx)
 	var out SavedCustomer
 	err = s.inTx(ctx, func(q *db.Queries) error {
 		if exhibitionID > 0 {
 			if _, err := q.GetExhibition(ctx, exhibitionID); err != nil {
+				return err
+			}
+		}
+		if in.OTPProof == "" && mustCheck {
+			if _, err := q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: in.CountryCode, Mobile: in.Mobile}); errors.Is(err, pgx.ErrNoRows) {
+				return invalid("check this number with a WhatsApp code first (saving without the code is switched off on the Settings screen)")
+			} else if err != nil {
 				return err
 			}
 		}
@@ -408,8 +418,19 @@ func (s *Service) UpdateCustomer(ctx context.Context, id int64, in CustomerInput
 type CustomerFilter struct {
 	Query        string
 	ExhibitionID int64
+	Checked      string // "yes": number checked with a WhatsApp code; "no": not checked; "": all
 	Limit        int32
 	Offset       int32
+}
+
+func checkedFilter(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "yes", "true", "1":
+		return "yes"
+	case "no", "false", "0":
+		return "no"
+	}
+	return ""
 }
 
 func (s *Service) ListCustomers(ctx context.Context, f CustomerFilter) ([]db.Customer, int32, error) {
@@ -432,7 +453,7 @@ func (s *Service) ListCustomers(ctx context.Context, f CustomerFilter) ([]db.Cus
 	}, q); digits != "" && strings.Trim(digits, "0123456789") == "" {
 		q = strings.TrimPrefix(digits, "0")
 	}
-	rows, err := s.Q.ListCustomers(ctx, db.ListCustomersParams{Q: q, ExhibitionID: f.ExhibitionID, Lim: f.Limit, Off: f.Offset})
+	rows, err := s.Q.ListCustomers(ctx, db.ListCustomersParams{Q: q, ExhibitionID: f.ExhibitionID, Checked: checkedFilter(f.Checked), Lim: f.Limit, Off: f.Offset})
 	if err != nil {
 		return nil, 0, mapErr(err)
 	}
@@ -526,7 +547,9 @@ type PublicExhibition struct {
 	StartsOn string `json:"starts_on"`
 	EndsOn   string `json:"ends_on"`
 	Open     bool   `json:"open"`
-	// OTPRequired is true when the visitor must check their number with a WhatsApp code first.
+	// OTPRequired says the visitor must check their number with a WhatsApp code first. It is
+	// always true: the public form never saves an unchecked number. Staff add visitors who get
+	// no code, with the skip button.
 	OTPRequired bool `json:"otp_required"`
 }
 
@@ -545,7 +568,7 @@ func (s *Service) GetPublicExhibition(ctx context.Context, token string) (Public
 	}
 	v := s.exhibitionView(e, 0, 0, "")
 	return PublicExhibition{Name: v.Name, Place: v.Place, StartsOn: v.StartsOn, EndsOn: v.EndsOn, Open: e.FormOpen,
-		OTPRequired: s.WhatsAppEnabled(ctx)}, nil
+		OTPRequired: true}, nil
 }
 
 // SendVisitorOTP sends a code to the number a visitor typed on an open exhibition form.
@@ -585,10 +608,10 @@ type VisitorFormResult struct {
 	AnnouncementLink string `json:"announcement_link"`
 }
 
-// SubmitVisitorForm records a visitor who filled in the form at the stall. When WhatsApp sending is
-// set up the visitor must first prove the number with a WhatsApp code (CheckOTP); a proven visitor
-// may correct their own saved details. Without WhatsApp the form only adds: a known number is not
-// changed, except that a consent tick is kept.
+// SubmitVisitorForm records a visitor who filled in the form at the stall. The visitor must first
+// prove the number with a WhatsApp code (CheckOTP), so nobody can add or change a number from the
+// open form; a proven visitor may correct their own saved details. When no code can be sent, staff
+// add the visitor with the skip button.
 func (s *Service) SubmitVisitorForm(ctx context.Context, token string, in CustomerInput) (VisitorFormResult, error) {
 	e, err := s.publicExhibition(ctx, token)
 	if err != nil {
@@ -606,15 +629,11 @@ func (s *Service) SubmitVisitorForm(ctx context.Context, token string, in Custom
 	if err != nil {
 		return VisitorFormResult{}, err
 	}
-	needOTP := s.WhatsAppEnabled(ctx)
 	err = s.inTx(ctx, func(q *db.Queries) error {
-		proven := false
-		if needOTP || in.OTPProof != "" {
-			if err := useOTPProof(ctx, q, OTPPurposeVisitor, in.CountryCode, in.Mobile, in.OTPProof); err != nil {
-				return err
-			}
-			proven = true
+		if err := useOTPProof(ctx, q, OTPPurposeVisitor, in.CountryCode, in.Mobile, in.OTPProof); err != nil {
+			return err
 		}
+		proven := true
 		c, existing, err := upsertCustomer(ctx, q, in, e.ID, "visitor_form", 0)
 		if err != nil {
 			return err
@@ -738,6 +757,9 @@ func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLine
 		}
 		if size == "" {
 			size = d.Size // the design's default size
+		}
+		if d.LockedAlloy != "" && !strings.EqualFold(pure, d.LockedAlloy) {
+			return nil, invalid("line %d (%s): this design is made only in %s", i+1, d.Code, d.LockedAlloy)
 		}
 		out = append(out, resolvedLine{designID: d.ID, code: d.Code, name: d.Name, pure: pure, size: size, pieces: l.Pieces})
 	}
@@ -968,8 +990,8 @@ func tagWeight(w db.ListTagWeightsRow) TagWeight {
 	return t
 }
 
-// MaxTagMetals is how many weights fit on one tag line.
-const MaxTagMetals = 3
+// MaxTagMetals is how many weights fit on a tag: two, on the back half of the owner's folding tag.
+const MaxTagMetals = 2
 
 const (
 	TagFormatItem    = "item"    // QR, code and size (exhibition idols)
@@ -1055,8 +1077,21 @@ func (s *Service) TagItems(ctx context.Context, r TagsRequest) ([]TagItem, error
 		if err != nil {
 			return nil, mapErr(err)
 		}
+		// A design locked to one alloy shows only that alloy's weight.
+		locks := map[int64]string{}
+		if ls, err := s.Q.ListDesignLocks(ctx, ids); err != nil {
+			return nil, mapErr(err)
+		} else {
+			for _, l := range ls {
+				locks[l.ID] = strings.ToUpper(l.Code)
+			}
+		}
 		for _, w := range ws {
-			if len(want) > 0 && !want[strings.ToUpper(w.MetalCode)] {
+			if lock, ok := locks[w.DesignID]; ok {
+				if strings.ToUpper(w.MetalCode) != lock {
+					continue
+				}
+			} else if len(want) > 0 && !want[strings.ToUpper(w.MetalCode)] {
 				continue
 			}
 			weights[w.DesignID] = append(weights[w.DesignID], tagWeight(w))
@@ -1083,11 +1118,13 @@ func nonNilIDs(ids []int64) []int64 {
 // StallDesign is a design as stall staff see it: code, name, size and the gross weight in each metal.
 // No CAD files, costing, stone data, net weight or the difference between gross and net.
 type StallDesign struct {
-	ID      int64       `json:"id"`
-	Code    string      `json:"code"`
-	Name    string      `json:"name"`
-	Size    string      `json:"size"`
-	Weights []TagWeight `json:"weights"`
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	Size string `json:"size"`
+	// LockedAlloy is the one alloy the design is made in; empty lets order entry pick any.
+	LockedAlloy string      `json:"locked_alloy"`
+	Weights     []TagWeight `json:"weights"`
 }
 
 // StallDesigns finds designs by code or name for order entry; an exact code comes first.
@@ -1103,7 +1140,7 @@ func (s *Service) StallDesigns(ctx context.Context, q string, limit int32) ([]St
 	ids := make([]int64, len(rows))
 	at := map[int64]int{}
 	for i, r := range rows {
-		out[i] = StallDesign{ID: r.ID, Code: r.Code, Name: r.Name, Size: r.Size, Weights: []TagWeight{}}
+		out[i] = StallDesign{ID: r.ID, Code: r.Code, Name: r.Name, Size: r.Size, LockedAlloy: r.LockedAlloy, Weights: []TagWeight{}}
 		ids[i] = r.ID
 		at[r.ID] = i
 	}
@@ -1119,4 +1156,28 @@ func (s *Service) StallDesigns(ctx context.Context, q string, limit int32) ([]St
 		out[i].Weights = append(out[i].Weights, tagWeight(w))
 	}
 	return out, nil
+}
+
+// SetDesignAlloyLock locks a design to one alloy by its code, or unlocks it with an empty code.
+func (s *Service) SetDesignAlloyLock(ctx context.Context, designID int64, metalCode string) error {
+	metalCode = strings.TrimSpace(metalCode)
+	var id pgtype.Int8
+	if metalCode != "" {
+		m, err := s.Q.GetMetalByCode(ctx, metalCode)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("no alloy has the code %q (see Master data)", metalCode)
+		}
+		if err != nil {
+			return mapErr(err)
+		}
+		id = pgtype.Int8{Int64: m.ID, Valid: true}
+	}
+	n, err := s.Q.SetDesignAlloyLock(ctx, db.SetDesignAlloyLockParams{ID: designID, MetalID: id})
+	if err != nil {
+		return mapErr(err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

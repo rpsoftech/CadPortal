@@ -1,14 +1,26 @@
+import { DatePipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, effect, inject, signal } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { toApiError } from '../../core/errors';
+import { ExhibitionsApi, WhatsAppTestResult } from '../../core/exhibitions-api';
+
+const KIND_LABELS: Record<string, string> = {
+  otp: 'Code',
+  greeting: 'Welcome',
+  contact_card: 'Contact card',
+  order: 'Order slip',
+  liked_designs: 'Liked designs',
+  top_designs: 'Top designs',
+};
 
 export interface PortalSettings {
   otp_template: string;
@@ -16,6 +28,7 @@ export interface PortalSettings {
   contact_name: string;
   contact_numbers: string;
   send_interval_seconds: number;
+  staff_otp_required: boolean;
   built_in: { otp_template: string; welcome_template: string };
   placeholders: { tag: string; meaning: string; example: string }[];
   whatsapp_api_url: string;
@@ -34,9 +47,11 @@ export interface PortalSettings {
 @Component({
   selector: 'app-settings',
   imports: [
+    DatePipe,
     ReactiveFormsModule,
     RouterLink,
     MatButtonModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
     MatProgressBarModule,
@@ -56,10 +71,10 @@ export interface PortalSettings {
             <input
               matInput
               [formControl]="waUrl"
-              placeholder="https://wa.example.com"
+              placeholder="http://103.0.0.1:4000"
               autocomplete="off"
             />
-            <mat-hint>Without /v1</mat-hint>
+            <mat-hint>The server's address; with or without /v1 at the end</mat-hint>
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>WhatsApp token</mat-label>
@@ -77,6 +92,15 @@ export interface PortalSettings {
               Remove the saved token
             </button>
           }
+
+          <mat-checkbox [formControl]="staffOtp">
+            Staff must check every new number with a WhatsApp code
+          </mat-checkbox>
+          <p class="muted small">
+            Off: staff may save a visitor without the code when it cannot be sent; that number is
+            marked as not checked. The visitor form always asks for the code. Messages to many
+            people go only to numbers checked with a code or known to be on WhatsApp.
+          </p>
 
           <h2>Default WhatsApp messages</h2>
           <p class="muted">
@@ -153,6 +177,89 @@ export interface PortalSettings {
             <button matButton="filled" type="submit" [disabled]="busy()">Save</button>
           </div>
         </form>
+        <h2>Test WhatsApp</h2>
+        <p class="muted">
+          Sends one short message, or the contact card below, with the saved address and token. Save
+          first.
+        </p>
+        <div class="row wrap">
+          <mat-form-field appearance="outline" class="cc">
+            <mat-label>Code</mat-label>
+            <input matInput [formControl]="testCc" inputmode="numeric" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Mobile number</mat-label>
+            <input matInput [formControl]="testMobile" type="tel" inputmode="tel" />
+          </mat-form-field>
+          <button matButton="tonal" type="button" (click)="sendTest()" [disabled]="testing()">
+            Send a test message
+          </button>
+          <button matButton type="button" (click)="sendTest(true)" [disabled]="testing()">
+            Send a test contact card
+          </button>
+        </div>
+        @if (testResult(); as r) {
+          @if (r.sent) {
+            <p class="note" role="status">Sent to {{ r.to }}. Check that phone's WhatsApp.</p>
+          } @else {
+            <div class="error-box" role="alert">Not sent to {{ r.to }}: {{ r.error }}</div>
+          }
+          @if (r.server) {
+            <p class="muted small">
+              Called <span class="mono">{{ r.server }}</span>
+            </p>
+          }
+        }
+
+        <p>
+          To write one message to many visitors, use
+          <a routerLink="/whatsapp/bulk">Message to many visitors</a>.
+        </p>
+
+        <h2>WhatsApp log</h2>
+        <div class="row">
+          <mat-checkbox [formControl]="failedOnly">Failures only</mat-checkbox>
+          <span class="spacer"></span>
+          <button matButton type="button" (click)="log.reload()">Refresh</button>
+        </div>
+        @if (log.isLoading()) {
+          <mat-progress-bar mode="indeterminate" aria-label="Loading the WhatsApp log" />
+        }
+        @if (log.value(); as rows) {
+          @if (!rows.length) {
+            <p class="muted">Nothing sent yet.</p>
+          } @else {
+            <table class="plain stack" aria-label="WhatsApp log">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>What</th>
+                  <th>To</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (m of rows; track m.id) {
+                  <tr>
+                    <td data-label="When">{{ m.created_at | date: 'd MMM, h:mm a' }}</td>
+                    <td data-label="What">{{ kindLabel(m.kind) }}</td>
+                    <td data-label="To" class="mono">
+                      +{{ m.to_number }}{{ m.customer_name ? ' (' + m.customer_name + ')' : '' }}
+                    </td>
+                    <td data-label="Result">
+                      @if (m.status === 'sent') {
+                        Sent
+                      } @else {
+                        <span class="fail">Failed: {{ m.error }}</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        }
+
         <h2>Staff</h2>
         <p>
           Staff logins are made on the <a routerLink="/users">Users</a> page. Give stall staff the
@@ -177,6 +284,23 @@ export interface PortalSettings {
     .left {
       align-self: flex-start;
     }
+    .wrap {
+      flex-wrap: wrap;
+      align-items: baseline;
+    }
+    .cc {
+      width: 90px;
+    }
+    .spacer {
+      flex: 1;
+    }
+    .small {
+      font-size: 0.85em;
+      margin-top: 0;
+    }
+    .fail {
+      color: var(--mat-sys-error);
+    }
   `,
 })
 export class SettingsComponent {
@@ -192,6 +316,20 @@ export class SettingsComponent {
   protected readonly cardName = new FormControl('', { nonNullable: true });
   protected readonly cardNumbers = new FormControl('', { nonNullable: true });
   protected readonly interval = new FormControl(20, { nonNullable: true });
+  protected readonly staffOtp = new FormControl(false, { nonNullable: true });
+  private readonly api = inject(ExhibitionsApi);
+  protected readonly testCc = new FormControl('91', { nonNullable: true });
+  protected readonly testMobile = new FormControl('', { nonNullable: true });
+  protected readonly testing = signal(false);
+  protected readonly testResult = signal<WhatsAppTestResult | null>(null);
+  protected readonly failedOnly = new FormControl(false, { nonNullable: true });
+  private readonly failedOnlyValue = toSignal(this.failedOnly.valueChanges, {
+    initialValue: false,
+  });
+  protected readonly log = rxResource({
+    params: () => ({ failed: this.failedOnlyValue() }),
+    stream: ({ params }) => this.api.whatsappLog(params.failed),
+  });
   protected readonly settings = rxResource({
     stream: () => this.http.get<PortalSettings>('/api/v1/settings'),
   });
@@ -212,9 +350,10 @@ export class SettingsComponent {
     this.cardName.setValue(s.contact_name);
     this.cardNumbers.setValue(s.contact_numbers);
     this.interval.setValue(s.send_interval_seconds);
+    this.staffOtp.setValue(s.staff_otp_required);
   }
 
-  private put(body: Record<string, string | number>): void {
+  private put(body: Record<string, string | number | boolean>): void {
     this.busy.set(true);
     this.error.set('');
     this.http.put<PortalSettings>('/api/v1/settings', body).subscribe({
@@ -232,7 +371,7 @@ export class SettingsComponent {
   }
 
   save(): void {
-    const body: Record<string, string | number> = {
+    const body: Record<string, string | number | boolean> = {
       whatsapp_api_url: this.waUrl.value.trim(),
       public_base_url: this.baseUrl.value.trim(),
       otp_template: this.otp.value,
@@ -240,9 +379,40 @@ export class SettingsComponent {
       contact_name: this.cardName.value,
       contact_numbers: this.cardNumbers.value,
       send_interval_seconds: Number(this.interval.value) || 0,
+      staff_otp_required: this.staffOtp.value,
     };
     if (this.waToken.value.trim()) body['whatsapp_api_token'] = this.waToken.value.trim();
     this.put(body);
+  }
+
+  kindLabel(kind: string): string {
+    return KIND_LABELS[kind] ?? kind;
+  }
+
+  sendTest(card = false): void {
+    const mobile = this.testMobile.value.trim();
+    if (!mobile) {
+      this.error.set('Type a mobile number for the test message');
+      return;
+    }
+    this.testing.set(true);
+    this.testResult.set(null);
+    this.api.whatsappTest(this.testCc.value.trim(), mobile, card).subscribe({
+      next: (r) => {
+        this.testResult.set(r);
+        this.testing.set(false);
+        this.log.reload();
+      },
+      error: async (e) => {
+        this.testResult.set({
+          to: mobile,
+          sent: false,
+          error: (await toApiError(e)).message,
+          server: '',
+        });
+        this.testing.set(false);
+      },
+    });
   }
 
   clearToken(): void {

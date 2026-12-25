@@ -185,6 +185,16 @@ import {
               <a [routerLink]="['/exhibitions', v.exhibition_id]">{{ v.exhibition_name }}</a> ·
               {{ v.first_seen_at | date: 'd MMM y'
               }}{{ v.interest ? ' · ' + v.interest.replace('_', ' ') : '' }}
+              @if (!c.whatsapp_opt_out) {
+                <button
+                  matButton
+                  type="button"
+                  (click)="sendWelcome(c.id, v.exhibition_id)"
+                  [disabled]="busy()"
+                >
+                  Send welcome
+                </button>
+              }
             </li>
           } @empty {
             <li class="muted">No visits recorded.</li>
@@ -342,6 +352,32 @@ export class CustomerDetailComponent {
       error: async (e) => {
         this.busy.set(false);
         this.snack.open((await toApiError(e)).message, 'OK');
+      },
+    });
+  }
+
+  /** Queues the exhibition's welcome; when one already went, asks before sending another. */
+  sendWelcome(customerId: number, exhibitionId: number, again = false): void {
+    this.busy.set(true);
+    this.api.sendWelcome(customerId, exhibitionId, again).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.reload.update((n) => n + 1);
+        this.snack.open('Welcome queued: it goes with the next queued messages', 'OK', {
+          duration: 4000,
+        });
+      },
+      error: async (e) => {
+        this.busy.set(false);
+        const body = (e as { error?: { already_sent?: boolean } })?.error;
+        if (!again && body?.already_sent) {
+          const msg = (await toApiError(e)).message;
+          if (confirm(msg.charAt(0).toUpperCase() + msg.slice(1) + '. Send it again?')) {
+            this.sendWelcome(customerId, exhibitionId, true);
+          }
+          return;
+        }
+        this.snack.open((await toApiError(e)).message, 'OK', { duration: 6000 });
       },
     });
   }
