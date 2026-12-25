@@ -22,8 +22,16 @@ describe('runState', () => {
   it.each([
     ['finished and ok', {}, 'ok'],
     ['finished with a failure', { ok: false }, 'failed'],
-    ['started a moment ago and not finished', { finished_at: null, ok: null, started_at: '2026-10-22T11:50:00Z' }, 'running'],
-    ['never finished and long ago (killed)', { finished_at: null, ok: null, started_at: '2026-10-22T02:00:00Z' }, 'interrupted'],
+    [
+      'started a moment ago and not finished',
+      { finished_at: null, ok: null, started_at: '2026-10-22T11:50:00Z' },
+      'running',
+    ],
+    [
+      'never finished and long ago (killed)',
+      { finished_at: null, ok: null, started_at: '2026-10-22T02:00:00Z' },
+      'interrupted',
+    ],
   ] as const)('%s', (_name, over, want) => {
     expect(runState(run(over as Partial<BackupRun>), NOW)).toBe(want);
   });

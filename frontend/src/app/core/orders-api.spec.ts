@@ -8,13 +8,19 @@ describe('order endpoints', () => {
   let api: ApiService;
   let http: HttpTestingController;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     api = TestBed.inject(ApiService);
     http = TestBed.inject(HttpTestingController);
   });
 
   it('creates from a selection with a quantity each', () => {
-    const body = { metal_code: '18KR', stone_code: '2HD', items: [{ variation_id: 7, quantity: 3 }] };
+    const body = {
+      metal_code: '18KR',
+      stone_code: '2HD',
+      items: [{ variation_id: 7, quantity: 3 }],
+    };
     api.createOrder(body).subscribe();
     const r = http.expectOne('/api/v1/orders');
     expect(r.request.method).toBe('POST');
@@ -24,7 +30,9 @@ describe('order endpoints', () => {
 
   it('lists with filters, dropping empty ones, and reads the total from the header', () => {
     let total = -1;
-    api.orders({ status: 'placed', q: ' ', limit: 25, offset: 50 }).subscribe((r) => (total = r.total));
+    api
+      .orders({ status: 'placed', q: ' ', limit: 25, offset: 50 })
+      .subscribe((r) => (total = r.total));
     const r = http.expectOne((x) => x.url === '/api/v1/orders');
     expect(r.request.params.get('status')).toBe('placed');
     expect(r.request.params.has('q')).toBe(false);
@@ -57,12 +65,16 @@ describe('order endpoints', () => {
 
 describe('order live check', () => {
   it('reads how each line compares with the catalog', () => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     const api = TestBed.inject(ApiService);
     const http = TestBed.inject(HttpTestingController);
     let got: unknown = null;
     api.orderLive(4).subscribe((l) => (got = l));
-    http.expectOne('/api/v1/orders/4/live').flush({ lines: [{ line_id: 9, status: 'changed', changes: [] }] });
+    http
+      .expectOne('/api/v1/orders/4/live')
+      .flush({ lines: [{ line_id: 9, status: 'changed', changes: [] }] });
     expect(got).toEqual([{ line_id: 9, status: 'changed', changes: [] }]);
   });
 });

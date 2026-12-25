@@ -102,7 +102,7 @@ func RenderExOrderSlip(d service.ExOrderDetail, photos map[int64][]byte, generat
 	}
 	kv("Exhibition", d.ExhibitionName)
 	kv("Customer", d.Customer.Name)
-	kv("Mobile", "+"+d.Customer.Mobile)
+	kv("Mobile", "+"+d.Customer.CountryCode+" "+d.Customer.Mobile)
 	kv("City", d.Customer.City)
 	kv("Shop", d.Customer.ShopName)
 	kv("Date", d.CreatedAt.In(slipTZ).Format("02 Jan 2006 15:04"))
@@ -241,7 +241,7 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 		ensure(14+6*float64(len(o.Lines)), nil)
 		pdf.SetFillColor(240, 240, 240)
 		pdf.SetFont("Helvetica", "B", 10)
-		title := fmt.Sprintf("%s  %s  +%s", o.Number, o.Customer.Name, o.Customer.Mobile)
+		title := fmt.Sprintf("%s  %s  +%s %s", o.Number, o.Customer.Name, o.Customer.CountryCode, o.Customer.Mobile)
 		if o.Customer.City != "" {
 			title += "  " + o.Customer.City
 		}

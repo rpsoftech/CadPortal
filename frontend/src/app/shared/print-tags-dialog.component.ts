@@ -91,7 +91,7 @@ export function parseTagCodes(text: string): string[] {
             >
           }
           <p class="muted">
-            Net metal weight of the design's first variation, as the catalog works it out.
+            Gross weight of the design's first variation, as the catalog works it out.
           </p>
         </fieldset>
       }

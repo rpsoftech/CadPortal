@@ -75,14 +75,18 @@ export function costUsable(r: CostPreview | null, skip: boolean): boolean {
           <mat-label>Gold rate / g</mat-label>
           <input matInput formControlName="goldRate" inputmode="decimal" />
           @if (form.controls.goldRate.errors; as e) {
-            <mat-error>{{ e['required'] ? 'Required' : (e['decimal'] ?? e['positive']) }}</mat-error>
+            <mat-error>{{
+              e['required'] ? 'Required' : (e['decimal'] ?? e['positive'])
+            }}</mat-error>
           }
         </mat-form-field>
         <mat-form-field appearance="outline" class="field">
           <mat-label>Setting rate / pc</mat-label>
           <input matInput formControlName="settingRate" inputmode="decimal" />
           @if (form.controls.settingRate.errors; as e) {
-            <mat-error>{{ e['required'] ? 'Required' : (e['decimal'] ?? e['positive']) }}</mat-error>
+            <mat-error>{{
+              e['required'] ? 'Required' : (e['decimal'] ?? e['positive'])
+            }}</mat-error>
           }
         </mat-form-field>
         <mat-slide-toggle formControlName="skip">
@@ -97,11 +101,15 @@ export function costUsable(r: CostPreview | null, skip: boolean): boolean {
             <input matInput formControlName="ignoreOver" inputmode="decimal" />
             <mat-hint>A centre stone with no stone matrix row</mat-hint>
             @if (form.controls.ignoreOver.errors; as e) {
-              <mat-error>{{ e['required'] ? 'Required' : (e['decimal'] ?? e['positive']) }}</mat-error>
+              <mat-error>{{
+                e['required'] ? 'Required' : (e['decimal'] ?? e['positive'])
+              }}</mat-error>
             }
           </mat-form-field>
         }
-        <button matButton="filled" type="submit" [disabled]="form.invalid || busy()">Preview</button>
+        <button matButton="filled" type="submit" [disabled]="form.invalid || busy()">
+          Preview
+        </button>
       </form>
 
       @if (busy()) {
@@ -119,7 +127,11 @@ export function costUsable(r: CostPreview | null, skip: boolean): boolean {
       @if (result(); as r) {
         @if (r.problems.length) {
           <div class="warn" role="alert">
-            <strong>Data is missing for {{ incomplete() }} variation{{ incomplete() === 1 ? '' : 's' }}.</strong>
+            <strong
+              >Data is missing for {{ incomplete() }} variation{{
+                incomplete() === 1 ? '' : 's'
+              }}.</strong
+            >
             @if (form.controls.skip.value) {
               They are left out of the costing and listed at the end of the CSV.
             } @else {
@@ -182,7 +194,9 @@ export function costUsable(r: CostPreview | null, skip: boolean): boolean {
             aria-label="Save as costing sheet"
           >
             @if (downloaded()) {
-              <p class="muted full">Downloaded. Keep this costing so it can be opened again later:</p>
+              <p class="muted full">
+                Downloaded. Keep this costing so it can be opened again later:
+              </p>
             }
             <mat-form-field appearance="outline" class="name">
               <mat-label>Costing sheet name</mat-label>
@@ -284,7 +298,9 @@ export class CostSelectedDialogComponent {
   /** The inputs the current preview was made with. */
   private previewed: CostSheetRequest | null = null;
 
-  protected readonly ignoredAny = computed(() => !!this.result()?.rows.some((r) => r.ignored_stones));
+  protected readonly ignoredAny = computed(
+    () => !!this.result()?.rows.some((r) => r.ignored_stones),
+  );
 
   protected readonly incomplete = computed(() =>
     (this.result()?.problems ?? []).reduce((n, d) => n + Math.max(d.variations.length, 1), 0),
@@ -346,7 +362,9 @@ export class CostSelectedDialogComponent {
   /** The CSV and the sheet may only be made from the previewed inputs, and only when allowed. */
   protected canUse(): boolean {
     return (
-      !!this.previewed && !this.form.invalid && costUsable(this.result(), this.form.controls.skip.value)
+      !!this.previewed &&
+      !this.form.invalid &&
+      costUsable(this.result(), this.form.controls.skip.value)
     );
   }
 

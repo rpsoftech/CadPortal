@@ -159,7 +159,9 @@ func run() error {
 		svc.Mail, svc.AppBaseURL = sender, baseURL
 		log.Printf("password reset by email is on (SMTP host %s)", os.Getenv("SMTP_HOST"))
 	}
-	// Exhibition order messages go through the owner's WhatsApp HTTP API 2 server; unset means off.
+	svc.SettingsKey = []byte(jwtSecret) // encrypts secrets kept on the Settings screen
+	// Exhibition order messages go through the owner's WhatsApp HTTP API 2 server; unset means off
+	// unless an admin sets it on the Settings screen.
 	if wa := whatsapp.New(os.Getenv("WHATSAPP_API_URL"), os.Getenv("WHATSAPP_API_TOKEN")); wa != nil {
 		svc.WhatsApp = wa
 		log.Printf("WhatsApp sending is on (%s)", wa.BaseURL)

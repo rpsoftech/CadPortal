@@ -83,7 +83,7 @@ func TestWeightTags(t *testing.T) {
 	}
 	// 200 mm3: 22KY 3.550 g, 18KR 3.050 g (the CLAUDE.md fixtures), heaviest alloy first.
 	got := items[0].Weights
-	if len(got) != 2 || got[0].Metal != "22KY" || got[0].NetG != "3.550" || got[1].Metal != "18KR" || got[1].NetG != "3.050" {
+	if len(got) != 2 || got[0].Metal != "22KY" || got[0].GrossG != "3.550" || got[1].Metal != "18KR" || got[1].GrossG != "3.050" {
 		t.Errorf("weights = %+v", got)
 	}
 	if len(items[1].Weights) != 0 {

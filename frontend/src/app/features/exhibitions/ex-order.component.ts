@@ -17,6 +17,7 @@ import {
   ExhibitionsApi,
   ExOrder,
   ExOrderLineInput,
+  StallDesign,
   chatLink,
   formatMobile,
 } from '../../core/exhibitions-api';
@@ -80,7 +81,8 @@ type LineForm = FormGroup<{
         @if (customer(); as c) {
           <div class="card row">
             <div>
-              <strong>{{ c.name }}</strong> <span class="mono">{{ fmt(c.mobile) }}</span>
+              <strong>{{ c.name }}</strong>
+              <span class="mono">{{ fmt(c.mobile, c.country_code) }}</span>
               <div class="muted">{{ c.city }}{{ c.shop_name ? ' · ' + c.shop_name : '' }}</div>
             </div>
             <span class="spacer"></span>
@@ -107,7 +109,7 @@ type LineForm = FormGroup<{
               >
                 @for (c of matches(); track c.id) {
                   <mat-option [value]="c"
-                    >{{ c.name }} · {{ fmt(c.mobile) }} {{ c.city }}</mat-option
+                    >{{ c.name }} · {{ fmt(c.mobile, c.country_code) }} {{ c.city }}</mat-option
                   >
                 }
               </mat-autocomplete>
@@ -138,7 +140,12 @@ type LineForm = FormGroup<{
                 />
                 <mat-autocomplete #des="matAutocomplete">
                   @for (d of designMatches(); track d.code) {
-                    <mat-option [value]="d.code">{{ d.code }} · {{ d.name }}</mat-option>
+                    <mat-option [value]="d.code"
+                      >{{ d.code }} · {{ d.name }}{{ d.size ? ' · ' + d.size : '' }}
+                      @if (d.weights.length) {
+                        <span class="muted">· {{ grossLine(d) }}</span>
+                      }
+                    </mat-option>
                   }
                 </mat-autocomplete>
               </mat-form-field>
@@ -217,7 +224,11 @@ type LineForm = FormGroup<{
                 {{ o.whatsapp_sent_at ? 'Send again on WhatsApp' : 'Send on WhatsApp' }}
               </button>
             }
-            <a matButton [href]="chat(o.customer.mobile)" target="_blank" rel="noopener noreferrer"
+            <a
+              matButton
+              [href]="chat(o.customer.mobile, o.customer.country_code)"
+              target="_blank"
+              rel="noopener noreferrer"
               >Open WhatsApp chat</a
             >
             @if (o.status === 'asked') {
@@ -362,7 +373,7 @@ export class ExOrderComponent {
       distinctUntilChanged(),
       switchMap((q) =>
         q.length < 2
-          ? of([])
+          ? of([] as Customer[])
           : this.api.customers(q, 8).pipe(catchError(() => of({ items: [], total: 0 }))),
       ),
       switchMap((r) => of(Array.isArray(r) ? r : r.items)),
@@ -387,10 +398,12 @@ export class ExOrderComponent {
       debounceTime(200),
       distinctUntilChanged(),
       switchMap((q) =>
-        q.length < 2 ? of([]) : this.api.suggestDesigns(q).pipe(catchError(() => of([]))),
+        q.length < 2
+          ? of([] as StallDesign[])
+          : this.api.suggestDesigns(q).pipe(catchError(() => of([] as StallDesign[]))),
       ),
     ),
-    { initialValue: [] as { code: string; name: string; cover_url: string }[] },
+    { initialValue: [] as StallDesign[] },
   );
 
   constructor() {
@@ -404,6 +417,11 @@ export class ExOrderComponent {
         this.api.customer(+cid).subscribe({ next: (c) => this.customer.set(c) });
       }
     });
+  }
+
+  /** "22KY 13.550g, 18KY 11.116g": the gross weights stall staff may see. */
+  protected grossLine(d: StallDesign): string {
+    return d.weights.map((w) => `${w.metal} ${w.gross_g ? w.gross_g + 'g' : '-'}`).join(', ');
   }
 
   private newLine(l?: ExOrderLineInput): LineForm {
@@ -545,7 +563,9 @@ export class ExOrderComponent {
     const again = !!o.whatsapp_sent_at;
     if (
       again &&
-      !confirm(`${o.number} was already sent. Send it to ${formatMobile(o.customer.mobile)} again?`)
+      !confirm(
+        `${o.number} was already sent. Send it to ${formatMobile(o.customer.mobile, o.customer.country_code)} again?`,
+      )
     )
       return;
     this.busy.set(true);
@@ -553,7 +573,11 @@ export class ExOrderComponent {
       next: (r) => {
         this.apply(r);
         this.busy.set(false);
-        this.snack.open(`Sent to ${formatMobile(r.customer.mobile)}`, 'OK', { duration: 3000 });
+        this.snack.open(
+          `Sent to ${formatMobile(r.customer.mobile, r.customer.country_code)}`,
+          'OK',
+          { duration: 3000 },
+        );
       },
       error: async (e) => {
         this.busy.set(false);

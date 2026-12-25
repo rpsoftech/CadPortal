@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -64,7 +65,7 @@ type ExhibitionView struct {
 	CreatedAt        time.Time `json:"created_at"`
 }
 
-func (s *Service) exhibitionView(e db.Exhibition, visitors, orders int32) ExhibitionView {
+func (s *Service) exhibitionView(e db.Exhibition, visitors, orders int32, base string) ExhibitionView {
 	v := ExhibitionView{
 		ID: e.ID, Name: e.Name, Place: e.Place, AnnouncementLink: e.AnnouncementLink,
 		VisitorToken: e.VisitorToken, VisitorPath: "/visit/" + e.VisitorToken, FormOpen: e.FormOpen,
@@ -76,7 +77,7 @@ func (s *Service) exhibitionView(e db.Exhibition, visitors, orders int32) Exhibi
 	if d := dateStr(e.EndsOn); d != nil {
 		v.EndsOn = *d
 	}
-	if base := strings.TrimRight(s.AppBaseURL, "/"); base != "" {
+	if base != "" {
 		v.VisitorURL = base + v.VisitorPath
 	}
 	return v
@@ -140,7 +141,7 @@ func (s *Service) CreateExhibition(ctx context.Context, in ExhibitionInput, uid 
 	if err != nil {
 		return ExhibitionView{}, mapErr(err)
 	}
-	return s.exhibitionView(e, 0, 0), nil
+	return s.exhibitionView(e, 0, 0, s.publicBaseURL(ctx)), nil
 }
 
 func (s *Service) UpdateExhibition(ctx context.Context, id int64, in ExhibitionInput) (ExhibitionView, error) {
@@ -182,12 +183,13 @@ func (s *Service) ListExhibitions(ctx context.Context) ([]ExhibitionView, error)
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	base := s.publicBaseURL(ctx)
 	out := make([]ExhibitionView, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, s.exhibitionView(db.Exhibition{
 			ID: r.ID, Name: r.Name, Place: r.Place, StartsOn: r.StartsOn, EndsOn: r.EndsOn,
 			AnnouncementLink: r.AnnouncementLink, VisitorToken: r.VisitorToken, FormOpen: r.FormOpen, CreatedAt: r.CreatedAt,
-		}, r.Visitors, r.Orders))
+		}, r.Visitors, r.Orders, base))
 	}
 	return out, nil
 }
@@ -207,40 +209,76 @@ func (s *Service) GetExhibition(ctx context.Context, id int64) (ExhibitionView, 
 
 // ---------- Customers ----------
 
-// NormalizeMobile turns a typed phone number into digits with the country code, the form the
-// customer list and the WhatsApp API use: "+91 98765 43210", "098765 43210" and "9876543210" all
-// become 919876543210. A ten-digit number is taken as Indian. Anything else must already carry its
-// country code (8 to 15 digits).
-func NormalizeMobile(in string) (string, error) {
+// DefaultCountryCode is the country code a phone number gets when none is picked: India.
+const DefaultCountryCode = "91"
+
+// knownCountryCodes lets a number typed with "+" or "00" in front be split into code and number.
+// No code here is the start of another, so at most one matches.
+var knownCountryCodes = []string{"91", "1", "44", "61", "65", "60", "66", "94", "27", "971", "977", "974",
+	"973", "966", "968", "965", "880", "852", "254"}
+
+// NormalizePhone cleans a typed phone number into its two stored parts: the country code (digits,
+// no +) and the number without it. Spaces, dashes, dots, brackets, a typed + and leading zeros are
+// stripped. countryCode is what the person picked ("" means India); a number typed with + or 00 in
+// front carries its own code, which must be one the portal knows. An Indian number must be a
+// 10-digit mobile starting 6 to 9; "91" typed in front of one is dropped.
+func NormalizePhone(countryCode, number string) (cc, mobile string, err error) {
+	cc = strings.TrimLeft(strings.TrimPrefix(strings.TrimSpace(countryCode), "+"), "0")
+	if cc == "" {
+		cc = DefaultCountryCode
+	}
+	if !regexp.MustCompile(`^[1-9][0-9]{0,3}$`).MatchString(cc) {
+		return "", "", invalid("country code %q must be 1 to 4 digits", countryCode)
+	}
 	var b strings.Builder
-	for _, r := range strings.TrimSpace(in) {
+	international := false
+	for _, r := range strings.TrimSpace(number) {
 		switch {
 		case r >= '0' && r <= '9':
 			b.WriteRune(r)
-		case r == ' ' || r == '-' || r == '(' || r == ')' || r == '.' || (r == '+' && b.Len() == 0):
+		case r == '+' && b.Len() == 0:
+			international = true
+		case r == ' ' || r == '-' || r == '(' || r == ')' || r == '.':
 		default:
-			return "", invalid("mobile number %q may only hold digits, spaces and a leading +", in)
+			return "", "", invalid("mobile number %q may only hold digits, spaces and a leading +", number)
 		}
 	}
 	d := b.String()
-	d = strings.TrimPrefix(d, "00") // 00 91 ... international prefix
+	if !international && strings.HasPrefix(d, "00") {
+		international, d = true, d[2:]
+	}
+	d = strings.TrimLeft(d, "0") // the trunk 0 of 098765 43210
+	if international {
+		found := ""
+		for _, k := range knownCountryCodes {
+			if strings.HasPrefix(d, k) {
+				found = k
+			}
+		}
+		if found == "" {
+			return "", "", invalid("mobile number %q: pick the country code and type the number without it", number)
+		}
+		cc, d = found, strings.TrimLeft(d[len(found):], "0")
+	} else if cc == "91" && len(d) == 12 && strings.HasPrefix(d, "91") {
+		d = d[2:] // 91 typed in front of a 10-digit number
+	}
 	switch {
-	case len(d) == 11 && d[0] == '0': // 0 98765 43210, the trunk prefix
-		d = "91" + d[1:]
-	case len(d) == 10:
-		d = "91" + d
+	case d == "":
+		return "", "", invalid("a mobile number is required")
+	case cc == "91" && !regexp.MustCompile(`^[6-9][0-9]{9}$`).MatchString(d):
+		return "", "", invalid("mobile number %q must be a 10-digit Indian mobile starting with 6, 7, 8 or 9", number)
+	case len(d) < 4 || len(cc)+len(d) < 8 || len(cc)+len(d) > 15:
+		return "", "", invalid("mobile number %q is too short or too long for country code +%s", number, cc)
 	}
-	if len(d) < 8 || len(d) > 15 {
-		return "", invalid("mobile number %q must have 10 digits, or a country code and the number", in)
-	}
-	if strings.HasPrefix(d, "91") && len(d) == 12 && (d[2] < '6') {
-		return "", invalid("mobile number %q is not an Indian mobile number (it must start with 6, 7, 8 or 9)", in)
-	}
-	return d, nil
+	return cc, d, nil
 }
+
+// WhatsAppNumber joins a country code and number into the digits the WhatsApp API wants: no +.
+func WhatsAppNumber(countryCode, mobile string) string { return countryCode + mobile }
 
 type CustomerInput struct {
 	Name            string `json:"name"`
+	CountryCode     string `json:"country_code"` // digits, no +; empty means India (91)
 	Mobile          string `json:"mobile"`
 	City            string `json:"city"`
 	ShopName        string `json:"shop_name"`
@@ -282,7 +320,7 @@ func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in Custom
 	if err != nil {
 		return SavedCustomer{}, err
 	}
-	mobile, err := NormalizeMobile(in.Mobile)
+	in.CountryCode, in.Mobile, err = NormalizePhone(in.CountryCode, in.Mobile)
 	if err != nil {
 		return SavedCustomer{}, err
 	}
@@ -293,7 +331,7 @@ func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in Custom
 				return err
 			}
 		}
-		c, existing, err := upsertCustomer(ctx, q, in, mobile, exhibitionID, "staff", uid)
+		c, existing, err := upsertCustomer(ctx, q, in, exhibitionID, "staff", uid)
 		if err != nil {
 			return err
 		}
@@ -309,8 +347,9 @@ func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in Custom
 // upsertCustomer returns the customer with this mobile number, creating it when there is none.
 // The insert races safely: a concurrent insert of the same number loses on the unique key and the
 // winner's row is read.
-func upsertCustomer(ctx context.Context, q *db.Queries, in CustomerInput, mobile string, exhibitionID int64, source string, uid int64) (db.Customer, bool, error) {
-	c, err := q.GetCustomerByMobile(ctx, mobile)
+// in.CountryCode and in.Mobile must already be normalized.
+func upsertCustomer(ctx context.Context, q *db.Queries, in CustomerInput, exhibitionID int64, source string, uid int64) (db.Customer, bool, error) {
+	c, err := q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: in.CountryCode, Mobile: in.Mobile})
 	if err == nil {
 		return c, true, nil
 	}
@@ -318,7 +357,7 @@ func upsertCustomer(ctx context.Context, q *db.Queries, in CustomerInput, mobile
 		return db.Customer{}, false, err
 	}
 	c, err = q.CreateCustomer(ctx, db.CreateCustomerParams{
-		Name: in.Name, Mobile: mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.CustomerType,
+		Name: in.Name, CountryCode: in.CountryCode, Mobile: in.Mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.CustomerType,
 		GstNumber: in.GSTNumber, WhatsappConsent: in.WhatsappConsent,
 		FirstExhibitionID: pgtype.Int8{Int64: exhibitionID, Valid: exhibitionID > 0},
 		Source:            source, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
@@ -374,7 +413,7 @@ func (s *Service) ListCustomers(ctx context.Context, f CustomerFilter) ([]db.Cus
 	for i, r := range rows {
 		total = r.Total
 		out[i] = db.Customer{
-			ID: r.ID, Name: r.Name, Mobile: r.Mobile, City: r.City, ShopName: r.ShopName, CustomerType: r.CustomerType,
+			ID: r.ID, Name: r.Name, CountryCode: r.CountryCode, Mobile: r.Mobile, City: r.City, ShopName: r.ShopName, CustomerType: r.CustomerType,
 			GstNumber: r.GstNumber, WhatsappConsent: r.WhatsappConsent, ConsentAt: r.ConsentAt,
 			FirstExhibitionID: r.FirstExhibitionID, Source: r.Source, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		}
@@ -461,7 +500,7 @@ func (s *Service) GetPublicExhibition(ctx context.Context, token string) (Public
 	if err != nil {
 		return PublicExhibition{}, err
 	}
-	v := s.exhibitionView(e, 0, 0)
+	v := s.exhibitionView(e, 0, 0, "")
 	return PublicExhibition{Name: v.Name, Place: v.Place, StartsOn: v.StartsOn, EndsOn: v.EndsOn, Open: e.FormOpen}, nil
 }
 
@@ -486,12 +525,12 @@ func (s *Service) SubmitVisitorForm(ctx context.Context, token string, in Custom
 	if err != nil {
 		return VisitorFormResult{}, err
 	}
-	mobile, err := NormalizeMobile(in.Mobile)
+	in.CountryCode, in.Mobile, err = NormalizePhone(in.CountryCode, in.Mobile)
 	if err != nil {
 		return VisitorFormResult{}, err
 	}
 	err = s.inTx(ctx, func(q *db.Queries) error {
-		c, existing, err := upsertCustomer(ctx, q, in, mobile, e.ID, "visitor_form", 0)
+		c, existing, err := upsertCustomer(ctx, q, in, e.ID, "visitor_form", 0)
 		if err != nil {
 			return err
 		}
@@ -813,13 +852,21 @@ type TagItem struct {
 	Code string
 	Name string
 	Size string
-	// Weights is filled for weight tags: the net metal weight in each metal, heaviest alloy first.
+	// Weights is filled for weight tags: the gross weight in each metal, heaviest alloy first.
 	Weights []TagWeight
 }
 
 type TagWeight struct {
-	Metal string
-	NetG  string // grams, 3 decimals
+	Metal  string `json:"metal"`
+	GrossG string `json:"gross_g"` // grams, 3 decimals; empty when stone data is missing
+}
+
+func tagWeight(w db.ListTagWeightsRow) TagWeight {
+	t := TagWeight{Metal: w.MetalCode}
+	if w.GrossWeightG.Valid {
+		t.GrossG = w.GrossWeightG.Decimal.StringFixed(3)
+	}
+	return t
 }
 
 // MaxTagMetals is how many weights fit on one tag line.
@@ -913,7 +960,7 @@ func (s *Service) TagItems(ctx context.Context, r TagsRequest) ([]TagItem, error
 			if len(want) > 0 && !want[strings.ToUpper(w.MetalCode)] {
 				continue
 			}
-			weights[w.DesignID] = append(weights[w.DesignID], TagWeight{Metal: w.MetalCode, NetG: w.NetWeightG.StringFixed(3)})
+			weights[w.DesignID] = append(weights[w.DesignID], tagWeight(w))
 		}
 	}
 	out := make([]TagItem, 0, len(rows)*r.Copies)
@@ -930,4 +977,47 @@ func nonNilIDs(ids []int64) []int64 {
 		return []int64{}
 	}
 	return ids
+}
+
+// ---------- What stall staff see of the catalog ----------
+
+// StallDesign is a design as stall staff see it: code, name, size and the gross weight in each metal.
+// No CAD files, costing, stone data, net weight or the difference between gross and net.
+type StallDesign struct {
+	ID      int64       `json:"id"`
+	Code    string      `json:"code"`
+	Name    string      `json:"name"`
+	Size    string      `json:"size"`
+	Weights []TagWeight `json:"weights"`
+}
+
+// StallDesigns finds designs by code or name for order entry; an exact code comes first.
+func (s *Service) StallDesigns(ctx context.Context, q string, limit int32) ([]StallDesign, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	rows, err := s.Q.ListStallDesigns(ctx, db.ListStallDesignsParams{Q: strings.TrimSpace(q), Lim: limit})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]StallDesign, len(rows))
+	ids := make([]int64, len(rows))
+	at := map[int64]int{}
+	for i, r := range rows {
+		out[i] = StallDesign{ID: r.ID, Code: r.Code, Name: r.Name, Size: r.Size, Weights: []TagWeight{}}
+		ids[i] = r.ID
+		at[r.ID] = i
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	ws, err := s.Q.ListTagWeights(ctx, ids)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	for _, w := range ws {
+		i := at[w.DesignID]
+		out[i].Weights = append(out[i].Weights, tagWeight(w))
+	}
+	return out, nil
 }

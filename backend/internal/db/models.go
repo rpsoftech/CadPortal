@@ -9,6 +9,13 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type AppSetting struct {
+	Key       string             `json:"key"`
+	Value     string             `json:"value"`
+	UpdatedBy pgtype.Int8        `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AuditLog struct {
 	ID         int64              `json:"id"`
 	At         pgtype.Timestamptz `json:"at"`
@@ -113,6 +120,7 @@ type Customer struct {
 	CreatedBy         pgtype.Int8        `json:"created_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CountryCode       string             `json:"country_code"`
 }
 
 type CustomerRemark struct {

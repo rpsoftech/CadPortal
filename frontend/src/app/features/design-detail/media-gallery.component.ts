@@ -162,11 +162,19 @@ const IDLE: UploadState = { busy: false, progress: null, current: '', errors: []
                     @if (canEdit()) {
                       <div class="actions">
                         @if (m.kind === 'image' && m.variation_id === null && !m.is_cover) {
-                          <button matButton (click)="makeCover(m)" [attr.aria-label]="'Make cover: ' + m.filename">
+                          <button
+                            matButton
+                            (click)="makeCover(m)"
+                            [attr.aria-label]="'Make cover: ' + m.filename"
+                          >
                             Make cover
                           </button>
                         }
-                        <button matButton (click)="remove(m)" [attr.aria-label]="'Delete ' + m.filename">
+                        <button
+                          matButton
+                          (click)="remove(m)"
+                          [attr.aria-label]="'Delete ' + m.filename"
+                        >
                           Delete
                         </button>
                       </div>

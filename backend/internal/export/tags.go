@@ -41,7 +41,7 @@ func (t TagSize) normalized() (TagSize, error) {
 	return t, nil
 }
 
-// RenderItemTags draws one tag per page. With weights, the second line holds the net metal weight in
+// RenderItemTags draws one tag per page. With weights, the second line holds the gross weight in
 // each metal instead of the size.
 func RenderItemTags(items []service.TagItem, size TagSize, weights bool) ([]byte, error) {
 	sz, err := size.normalized()
@@ -130,7 +130,8 @@ func RenderItemTags(items []service.TagItem, size TagSize, weights bool) ([]byte
 	return output(pdf)
 }
 
-// weightLine reads "22KY 4.200g  18KY 3.600g"; a design with no weights says so rather than print nothing.
+// weightLine reads "22KY 4.200g  18KY 3.600g" (gross weights); a design with no weights says so rather
+// than print nothing, and a metal whose gross weight is unknown (stone data missing) prints a dash.
 func weightLine(ws []service.TagWeight) string {
 	if len(ws) == 0 {
 		return "No weight yet"
@@ -140,7 +141,11 @@ func weightLine(ws []service.TagWeight) string {
 		if i > 0 {
 			out += "  "
 		}
-		out += w.Metal + " " + w.NetG + "g"
+		g := w.GrossG + "g"
+		if w.GrossG == "" {
+			g = "-"
+		}
+		out += w.Metal + " " + g
 	}
 	return out
 }

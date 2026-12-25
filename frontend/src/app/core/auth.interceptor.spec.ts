@@ -73,10 +73,12 @@ describe('authInterceptor', () => {
   it('a 401 for an idle login goes to the login page with the idle reason', () => {
     const { http, ctl, auth, nav } = setup();
     http.get('/api/v1/designs').subscribe({ error: () => undefined });
-    ctl.expectOne('/api/v1/designs').flush(
-      { error: 'you were signed out after a period without activity', code: 'idle_timeout' },
-      { status: 401, statusText: 'Unauthorized' },
-    );
+    ctl
+      .expectOne('/api/v1/designs')
+      .flush(
+        { error: 'you were signed out after a period without activity', code: 'idle_timeout' },
+        { status: 401, statusText: 'Unauthorized' },
+      );
     expect(auth.isAuthenticated()).toBe(false);
     expect(nav).toHaveBeenCalledTimes(1);
     expect(nav.mock.calls[0][1]).toMatchObject({ queryParams: { reason: 'idle' } });

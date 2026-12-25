@@ -36,7 +36,9 @@ export type CustomerType = '' | 'retail' | 'wholesale';
 export interface Customer {
   id: number;
   name: string;
-  /** Digits with the country code, e.g. 919876543210. */
+  /** Country code, digits without the +, e.g. 91. */
+  country_code: string;
+  /** The number without its country code, e.g. 9876543210. */
   mobile: string;
   city: string;
   shop_name: string;
@@ -51,6 +53,8 @@ export interface Customer {
 
 export interface CustomerInput {
   name: string;
+  /** Digits without the +; empty means India (91). */
+  country_code?: string;
   mobile: string;
   city: string;
   shop_name: string;
@@ -67,6 +71,7 @@ export interface Visitor {
   last_seen_at: string;
   id: number;
   name: string;
+  country_code: string;
   mobile: string;
   city: string;
   shop_name: string;
@@ -123,6 +128,7 @@ export interface ExOrderRow {
   notes: string;
   customer_id: number;
   customer_name: string;
+  customer_country_code: string;
   customer_mobile: string;
   customer_city: string;
   customer_consent: boolean;
@@ -158,6 +164,16 @@ export interface CustomerDetail extends Customer {
   messages: WhatsAppMessage[];
 }
 
+/** A design as stall staff see it: no CAD files, costing or net weight. */
+export interface StallDesign {
+  id: number;
+  code: string;
+  name: string;
+  size: string;
+  /** Gross weight per metal of the first variation, heaviest alloy first; empty gross_g when unknown. */
+  weights: { metal: string; gross_g: string }[];
+}
+
 export type TagFormat = 'item' | 'weights';
 
 export interface TagsRequest {
@@ -185,14 +201,15 @@ export interface CustomerPage {
 }
 
 /** Formats 919876543210 as +91 98765 43210 (other countries: + and the digits). */
-export function formatMobile(m: string): string {
-  if (/^91[6-9]\d{9}$/.test(m)) return `+91 ${m.slice(2, 7)} ${m.slice(7)}`;
-  return m ? `+${m}` : '';
+export function formatMobile(m: string, cc = '91'): string {
+  if (!m) return '';
+  if (cc === '91' && /^[6-9]\d{9}$/.test(m)) return `+91 ${m.slice(0, 5)} ${m.slice(5)}`;
+  return `+${cc} ${m}`;
 }
 
 /** The wa.me chat link for a number, for staff who want to open the chat themselves. */
-export function chatLink(m: string): string {
-  return `https://wa.me/${m}`;
+export function chatLink(m: string, cc = '91'): string {
+  return `https://wa.me/${cc}${m}`;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -281,11 +298,9 @@ export class ExhibitionsApi {
     return this.http.post(`${BASE}/customers/${id}/remarks`, { body, exhibition_id: exhibitionId });
   }
   /** Design codes that start with or contain the typed text, for the order line suggestions. */
-  suggestDesigns(q: string): Observable<{ code: string; name: string; cover_url: string }[]> {
+  suggestDesigns(q: string): Observable<StallDesign[]> {
     const params = new HttpParams().set('q', q).set('limit', 8);
-    return this.http.get<{ code: string; name: string; cover_url: string }[]>(`${BASE}/designs`, {
-      params,
-    });
+    return this.http.get<StallDesign[]>(`${BASE}/stall/designs`, { params });
   }
 
   /** Item tags for the thermal label printer (81 x 12 mm by default), one per page. */

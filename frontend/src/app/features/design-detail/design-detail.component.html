@@ -12,7 +12,9 @@
     <div class="row head">
       <div>
         <h1 class="mono">{{ d.code }}</h1>
-        <div class="muted">{{ d.name || 'Unnamed' }} · {{ categoryName() }}{{ d.size ? ' · size ' + d.size : '' }}</div>
+        <div class="muted">
+          {{ d.name || 'Unnamed' }} · {{ categoryName() }}{{ d.size ? ' · size ' + d.size : '' }}
+        </div>
       </div>
       <span class="spacer"></span>
       <button matButton (click)="printTags()">Print tag</button>
@@ -84,7 +86,9 @@
               <tr class="total muted">
                 <th scope="row">Baseline stone (ct)</th>
                 @for (v of d.variations; track v.id) {
-                  <td class="num" [attr.data-label]="v.code">{{ hasGap(v) ? '–' : (v.baseline_stone_carats | fixed: 4) }}</td>
+                  <td class="num" [attr.data-label]="v.code">
+                    {{ hasGap(v) ? '–' : (v.baseline_stone_carats | fixed: 4) }}
+                  </td>
                 }
               </tr>
             </tbody>
@@ -181,11 +185,19 @@
                       <tr>
                         <td data-label="Size (mm)">{{ l.size_mm | fixed: 2 }}</td>
                         <td data-label="Pcs" class="num">{{ l.stone_count }}</td>
-                        <td data-label="Code" class="mono">{{ l.stone_code }}{{ l.locked ? ' 🔒' : '' }}</td>
-                        <td data-label="g / stone" class="num">{{ l.carats_per_stone | stoneGrams: 5 }}</td>
+                        <td data-label="Code" class="mono">
+                          {{ l.stone_code }}{{ l.locked ? ' 🔒' : '' }}
+                        </td>
+                        <td data-label="g / stone" class="num">
+                          {{ l.carats_per_stone | stoneGrams: 5 }}
+                        </td>
                         <td data-label="Line g" class="num">{{ l.line_weight_g | fixed: 4 }}</td>
-                        <td data-label="ct / stone" class="num muted">{{ l.carats_per_stone | fixed: 4 }}</td>
-                        <td data-label="Line ct" class="num muted">{{ l.line_carats | fixed: 4 }}</td>
+                        <td data-label="ct / stone" class="num muted">
+                          {{ l.carats_per_stone | fixed: 4 }}
+                        </td>
+                        <td data-label="Line ct" class="num muted">
+                          {{ l.line_carats | fixed: 4 }}
+                        </td>
                       </tr>
                     }
                     <tr class="total">
@@ -195,7 +207,9 @@
                       <td></td>
                       <td class="num" data-label="Line g">{{ b.total_carats | stoneGrams: 4 }}</td>
                       <td></td>
-                      <td class="num muted" data-label="Line ct">{{ b.total_carats | fixed: 4 }}</td>
+                      <td class="num muted" data-label="Line ct">
+                        {{ b.total_carats | fixed: 4 }}
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -342,9 +356,7 @@
                       <div class="mono muted small">
                         sha256 {{ v.file_3dm_sha256.slice(0, 16) }}…
                       </div>
-                      <button matButton (click)="download(v, '3dm')">
-                        Download
-                      </button>
+                      <button matButton (click)="download(v, '3dm')">Download</button>
                     } @else {
                       <span class="muted">Not uploaded</span>
                     }
@@ -355,9 +367,7 @@
                       <div class="mono muted small">
                         sha256 {{ v.file_stl_sha256.slice(0, 16) }}…
                       </div>
-                      <button matButton (click)="download(v, 'stl')">
-                        Download
-                      </button>
+                      <button matButton (click)="download(v, 'stl')">Download</button>
                     } @else {
                       <span class="muted">Not uploaded</span>
                     }

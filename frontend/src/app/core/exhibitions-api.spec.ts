@@ -4,15 +4,15 @@ import { chatLink, exhibitionToday, formatMobile } from './exhibitions-api';
 
 describe('formatMobile', () => {
   it.each([
-    ['919876543210', '+91 98765 43210'],
-    ['447700900123', '+447700900123'],
-    ['', ''],
-  ])('%s -> %s', (m, want) => expect(formatMobile(m)).toBe(want));
+    ['9876543210', '91', '+91 98765 43210'],
+    ['7700900123', '44', '+44 7700900123'],
+    ['', '91', ''],
+  ])('%s %s -> %s', (m, cc, want) => expect(formatMobile(m, cc)).toBe(want));
 });
 
 describe('chatLink', () => {
   it('opens the chat with the number', () =>
-    expect(chatLink('919876543210')).toBe('https://wa.me/919876543210'));
+    expect(chatLink('9876543210', '91')).toBe('https://wa.me/919876543210'));
 });
 
 describe('exhibitionToday', () => {
@@ -27,7 +27,7 @@ describe('MOBILE_PATTERN', () => {
     'accepts %s',
     (m) => expect(MOBILE_PATTERN.test(m)).toBe(true),
   );
-  it.each(['12345', 'abc9876543210', ''])('refuses %s', (m) =>
+  it.each(['12', 'abc9876543210', ''])('refuses %s', (m) =>
     expect(MOBILE_PATTERN.test(m)).toBe(false),
   );
 });

@@ -67,7 +67,8 @@ export function parseQuantity(raw: string): number | null {
       }
       @if (!loading() && lines().length === 0 && leftOut().length === 0) {
         <p class="muted">
-          Nothing is selected. Tick designs in the <a routerLink="/">catalog</a>, then choose “Create order”.
+          Nothing is selected. Tick designs in the <a routerLink="/">catalog</a>, then choose
+          “Create order”.
         </p>
       }
 
@@ -115,12 +116,12 @@ export function parseQuantity(raw: string): number | null {
             <p class="muted" role="status">
               {{ lines().length }} line{{ lines().length === 1 ? '' : 's' }}, {{ pieces() }} piece{{
                 pieces() === 1 ? '' : 's'
-              }}.
-              Each line is one variation; the quantity is the number of pieces.
+              }}. Each line is one variation; the quantity is the number of pieces.
             </p>
             @if (lines().length > MAX_LINES) {
               <div class="error-box" role="alert">
-                An order holds at most {{ MAX_LINES }} lines; remove {{ lines().length - MAX_LINES }}.
+                An order holds at most {{ MAX_LINES }} lines; remove
+                {{ lines().length - MAX_LINES }}.
               </div>
             }
             @if (lines().length > 0) {
@@ -129,7 +130,9 @@ export function parseQuantity(raw: string): number | null {
                   <tr>
                     <th scope="col">Design</th>
                     <th scope="col">Variation</th>
-                    <th scope="col" class="num">Net g ({{ form.controls.metal.value || 'metal' }})</th>
+                    <th scope="col" class="num">
+                      Net g ({{ form.controls.metal.value || 'metal' }})
+                    </th>
                     <th scope="col" class="qty">Quantity</th>
                     <th scope="col"><span class="sr-only">Remove</span></th>
                   </tr>
@@ -180,7 +183,9 @@ export function parseQuantity(raw: string): number | null {
                 </tbody>
               </table>
             } @else {
-              <p class="muted">All lines were removed. Go back to the catalog to select more designs.</p>
+              <p class="muted">
+                All lines were removed. Go back to the catalog to select more designs.
+              </p>
             }
           </section>
 
@@ -203,7 +208,10 @@ export function parseQuantity(raw: string): number | null {
               @if (problems().length > 0) {
                 <p>
                   <button matButton type="button" (click)="leaveOutProblems()">
-                    Leave out the {{ problems().length }} line{{ problems().length === 1 ? '' : 's' }} that cannot be ordered
+                    Leave out the {{ problems().length }} line{{
+                      problems().length === 1 ? '' : 's'
+                    }}
+                    that cannot be ordered
                   </button>
                 </p>
               }
@@ -217,7 +225,12 @@ export function parseQuantity(raw: string): number | null {
             <a matButton routerLink="/">Back to the catalog</a>
             <span class="spacer"></span>
             <button matButton type="submit" [disabled]="!canSave() || busy()">Save as draft</button>
-            <button matButton="filled" type="button" [disabled]="!canSave() || busy()" (click)="save(true)">
+            <button
+              matButton="filled"
+              type="button"
+              [disabled]="!canSave() || busy()"
+              (click)="save(true)"
+            >
               Create and place
             </button>
           </div>
@@ -347,8 +360,18 @@ export class OrderNewComponent {
     this.form.statusChanges.subscribe(() => this.formStatus.set(this.form.valid));
     this.load();
     // Only one active metal / stone code: nothing to choose.
-    this.api.metals().subscribe((ms) => this.pickOnly(this.form.controls.metal, ms.filter((m) => m.active).map((m) => m.code)));
-    this.api.stoneCodes().subscribe((ss) => this.pickOnly(this.form.controls.stone, ss.filter((s) => s.active).map((s) => s.code)));
+    this.api.metals().subscribe((ms) =>
+      this.pickOnly(
+        this.form.controls.metal,
+        ms.filter((m) => m.active).map((m) => m.code),
+      ),
+    );
+    this.api.stoneCodes().subscribe((ss) =>
+      this.pickOnly(
+        this.form.controls.stone,
+        ss.filter((s) => s.active).map((s) => s.code),
+      ),
+    );
   }
 
   private formValid(): boolean {
@@ -419,7 +442,9 @@ export class OrderNewComponent {
     if (n === null) bad.add(l.variationId);
     else {
       bad.delete(l.variationId);
-      this.lines.update((ls) => ls.map((x) => (x.variationId === l.variationId ? { ...x, quantity: n } : x)));
+      this.lines.update((ls) =>
+        ls.map((x) => (x.variationId === l.variationId ? { ...x, quantity: n } : x)),
+      );
     }
     this.badQty.set(bad);
   }

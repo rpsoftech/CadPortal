@@ -8,20 +8,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/rpsoftech/cad-portal/backend/internal/db"
+	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 )
 
-// WhatsAppSender sends one message to one number (digits with the country code). The production
+// WhatsAppSender sends one message to one or more numbers in a single call (each number is the
+// country code and number as digits, no +), and says per number whether it was sent. The production
 // sender is internal/whatsapp (the owner's WhatsApp HTTP API 2); tests use a fake.
 type WhatsAppSender interface {
-	SendText(ctx context.Context, to, msg string) error
-	SendDocument(ctx context.Context, to, fileName string, data []byte, caption string) error
+	SendText(ctx context.Context, to []string, msg string) (whatsapp.Results, error)
+	SendDocument(ctx context.Context, to []string, fileName string, data []byte, caption string) (whatsapp.Results, error)
+}
+
+// sentTo turns a send to one number into one error: the call's, or that number's result.
+func sentTo(num string, res whatsapp.Results, err error) error {
+	if err != nil {
+		return err
+	}
+	if e, ok := res[whatsapp.Digits(num)]; ok {
+		return e
+	}
+	return fmt.Errorf("WhatsApp server gave no result for %s", num)
 }
 
 // ErrWhatsAppOff is returned when no WhatsApp server is configured.
-var ErrWhatsAppOff = fmt.Errorf("%w: WhatsApp sending is not set up on this server (WHATSAPP_API_URL and WHATSAPP_API_TOKEN)", ErrConflict)
+var ErrWhatsAppOff = fmt.Errorf("%w: WhatsApp sending is not set up: an admin enters the WhatsApp server address and token on the Settings screen", ErrConflict)
 
 // WhatsAppEnabled reports whether messages can be sent at all.
-func (s *Service) WhatsAppEnabled() bool { return s.WhatsApp != nil }
+func (s *Service) WhatsAppEnabled(ctx context.Context) bool { return s.whatsApp(ctx) != nil }
 
 // ExOrderMessage is the text sent to the customer with their order slip: the design numbers, pieces
 // and purity, in the order they were taken. It carries no prices.
@@ -48,7 +61,8 @@ func ExOrderMessage(d ExOrderDetail) string {
 // customer's mobile number, and logs the attempt either way. An order already sent is refused unless
 // again is set, so a double tap never sends twice. A dropped order is never sent.
 func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip []byte, again bool) (ExOrderDetail, error) {
-	if s.WhatsApp == nil {
+	sender := s.whatsApp(ctx)
+	if sender == nil {
 		return ExOrderDetail{}, ErrWhatsAppOff
 	}
 	d, err := s.GetExhibitionOrder(ctx, id)
@@ -69,7 +83,9 @@ func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip [
 		}
 	}
 	msg := ExOrderMessage(d)
-	sendErr := s.WhatsApp.SendDocument(ctx, d.Customer.Mobile, d.Number+".pdf", slip, msg)
+	to := WhatsAppNumber(d.Customer.CountryCode, d.Customer.Mobile)
+	res, sendErr := sender.SendDocument(ctx, []string{to}, d.Number+".pdf", slip, msg)
+	sendErr = sentTo(to, res, sendErr)
 	status, errText := "sent", ""
 	if sendErr != nil {
 		status, errText = "failed", sendErr.Error()
@@ -85,7 +101,7 @@ func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip [
 	}
 	if _, err := s.Q.LogWhatsappMessage(ctx, db.LogWhatsappMessageParams{
 		CustomerID: pgtype.Int8{Int64: d.Customer.ID, Valid: true}, ExhibitionOrderID: pgtype.Int8{Int64: id, Valid: true},
-		Kind: "order", ToNumber: d.Customer.Mobile, Body: msg, Status: status, Error: errText,
+		Kind: "order", ToNumber: WhatsAppNumber(d.Customer.CountryCode, d.Customer.Mobile), Body: msg, Status: status, Error: errText,
 		SentBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
 	}); err != nil {
 		return d, mapErr(err)

@@ -168,6 +168,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'settings',
+        title: 'Settings',
+        canActivate: [roleGuard('admin')],
+        loadComponent: () =>
+          import('./features/settings/settings.component').then((m) => m.SettingsComponent),
+      },
+      {
         path: 'audit',
         title: 'Audit log',
         canActivate: [roleGuard('admin')],

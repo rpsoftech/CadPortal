@@ -19,6 +19,8 @@ import (
 // Exhibitions, the customer list, exhibition orders and the public visitor form. Stall staff
 // (reception), designers and admins use the staff routes; only admins create and change exhibitions.
 func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFunc) {
+	v1.GET("/settings", admin, h.getSettings)
+	v1.PUT("/settings", admin, h.updateSettings)
 	v1.GET("/exhibitions", stall, h.listExhibitions)
 	v1.POST("/exhibitions", admin, h.createExhibition)
 	v1.GET("/exhibitions/:id", stall, h.getExhibition)
@@ -36,6 +38,8 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/exhibition-orders/:id/whatsapp", stall, h.sendExOrder)
 	v1.GET("/whatsapp/status", stall, h.whatsappStatus)
 	v1.POST("/exports/item-tags-pdf", stall, h.itemTagsPDF)
+	// Stall staff look designs up here, never through /designs: code, name, size and gross weights only.
+	v1.GET("/stall/designs", stall, h.stallDesigns)
 	v1.GET("/customers", stall, h.listCustomers)
 	v1.POST("/customers", stall, h.addCustomer)
 	v1.GET("/customers/:id", stall, h.getCustomer)
@@ -317,7 +321,7 @@ func (h *H) sendExOrder(c *gin.Context) {
 		Again bool `json:"again"`
 	}
 	_ = c.ShouldBindJSON(&in) // an empty body is a first send
-	if !h.S.WhatsAppEnabled() {
+	if !h.S.WhatsAppEnabled(c) {
 		fail(c, service.ErrWhatsAppOff)
 		return
 	}
@@ -342,7 +346,7 @@ func (h *H) sendExOrder(c *gin.Context) {
 }
 
 func (h *H) whatsappStatus(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"enabled": h.S.WhatsAppEnabled()})
+	c.JSON(http.StatusOK, gin.H{"enabled": h.S.WhatsAppEnabled(c)})
 }
 
 // ---------- Customers ----------
@@ -445,13 +449,14 @@ func (h *H) publicVisit(c *gin.Context) {
 func (h *H) submitVisit(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxJSONBody)
 	var in struct {
-		Name     string `json:"name"`
-		Mobile   string `json:"mobile"`
-		City     string `json:"city"`
-		ShopName string `json:"shop_name"`
-		Type     string `json:"customer_type"`
-		Consent  bool   `json:"whatsapp_consent"`
-		Website  string `json:"website"` // a field people never see: only bots fill it
+		Name        string `json:"name"`
+		CountryCode string `json:"country_code"`
+		Mobile      string `json:"mobile"`
+		City        string `json:"city"`
+		ShopName    string `json:"shop_name"`
+		Type        string `json:"customer_type"`
+		Consent     bool   `json:"whatsapp_consent"`
+		Website     string `json:"website"` // a field people never see: only bots fill it
 	}
 	if c.ShouldBindJSON(&in) != nil {
 		badRequest(c, "invalid JSON body")
@@ -462,7 +467,7 @@ func (h *H) submitVisit(c *gin.Context) {
 		return
 	}
 	out, err := h.S.SubmitVisitorForm(c, c.Param("token"), service.CustomerInput{
-		Name: in.Name, Mobile: in.Mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.Type, WhatsappConsent: in.Consent,
+		Name: in.Name, CountryCode: in.CountryCode, Mobile: in.Mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.Type, WhatsappConsent: in.Consent,
 	})
 	respond(c, http.StatusOK, out, err)
 }
@@ -565,4 +570,42 @@ func (h *H) itemTagsPDF(c *gin.Context) {
 	}
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+func (h *H) stallDesigns(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	out, err := h.S.StallDesigns(c, c.Query("q"), int32(limit))
+	respond(c, http.StatusOK, out, err)
+}
+
+// ---------- Settings (admin) ----------
+
+func (h *H) getSettings(c *gin.Context) {
+	out, err := h.S.GetSettings(c)
+	respond(c, http.StatusOK, out, err)
+}
+
+// updateSettings changes the WhatsApp server, its token and the portal address. The token is stored
+// encrypted and never sent back; the audit note never holds it.
+func (h *H) updateSettings(c *gin.Context) {
+	var in service.SettingsInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.UpdateSettings(c, in, uid(c))
+	if err == nil {
+		changed := []string{}
+		if in.WhatsAppURL != nil {
+			changed = append(changed, "whatsapp server")
+		}
+		if in.WhatsAppToken != nil {
+			changed = append(changed, "whatsapp token")
+		}
+		if in.PublicBaseURL != nil {
+			changed = append(changed, "portal address")
+		}
+		auditNote(c, "settings", "exhibitions", strings.Join(changed, ", "))
+	}
+	respond(c, http.StatusOK, out, err)
 }

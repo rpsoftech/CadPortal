@@ -42,12 +42,17 @@ import {
           <h1>{{ c.name }}</h1>
           <span class="spacer"></span>
           <button matButton (click)="edit(c)">Edit</button>
-          <a matButton [href]="chat(c.mobile)" target="_blank" rel="noopener noreferrer"
+          <a
+            matButton
+            [href]="chat(c.mobile, c.country_code)"
+            target="_blank"
+            rel="noopener noreferrer"
             >Open WhatsApp chat</a
           >
         </div>
         <p>
-          <span class="mono">{{ fmt(c.mobile) }}</span> · {{ c.city || 'city not known' }}
+          <span class="mono">{{ fmt(c.mobile, c.country_code) }}</span> ·
+          {{ c.city || 'city not known' }}
           {{ c.shop_name ? '· ' + c.shop_name : '' }}
           {{ c.customer_type ? '· ' + c.customer_type : '' }}
           {{ c.gst_number ? '· GST ' + c.gst_number : '' }}

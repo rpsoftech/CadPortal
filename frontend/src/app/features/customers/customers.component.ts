@@ -60,7 +60,7 @@ import {
                 <td data-label="Name">
                   <a [routerLink]="['/customers', c.id]">{{ c.name }}</a>
                 </td>
-                <td data-label="Mobile" class="mono">{{ fmt(c.mobile) }}</td>
+                <td data-label="Mobile" class="mono">{{ fmt(c.mobile, c.country_code) }}</td>
                 <td data-label="City">{{ c.city }}</td>
                 <td data-label="Shop">{{ c.shop_name }}</td>
                 <td data-label="Type">{{ c.customer_type }}</td>

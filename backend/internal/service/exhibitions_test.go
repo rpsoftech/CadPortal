@@ -3,28 +3,36 @@ package service
 import (
 	"context"
 	"errors"
+	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestNormalizeMobile(t *testing.T) {
-	for in, want := range map[string]string{
-		"9876543210":        "919876543210",
-		"+91 98765 43210":   "919876543210",
-		"098765-43210":      "919876543210",
-		"0091 9876543210":   "919876543210",
-		"(+44) 7700 900123": "447700900123",
+func TestNormalizePhone(t *testing.T) {
+	for _, c := range []struct{ cc, in, wantCC, want string }{
+		{"", "9876543210", "91", "9876543210"},
+		{"91", "+91 98765 43210", "91", "9876543210"},
+		{"+91", "098765-43210", "91", "9876543210"},
+		{"91", "0091 9876543210", "91", "9876543210"},
+		{"91", "919876543210", "91", "9876543210"},
+		{"44", "07700 900123", "44", "7700900123"},
+		{"91", "(+44) 7700 900123", "44", "7700900123"}, // a typed + code wins over the picker
+		{"971", "50 123 4567", "971", "501234567"},
 	} {
-		got, err := NormalizeMobile(in)
-		if err != nil || got != want {
-			t.Errorf("NormalizeMobile(%q) = %q, %v; want %q", in, got, err, want)
+		cc, got, err := NormalizePhone(c.cc, c.in)
+		if err != nil || cc != c.wantCC || got != c.want {
+			t.Errorf("NormalizePhone(%q, %q) = %q %q, %v; want %q %q", c.cc, c.in, cc, got, err, c.wantCC, c.want)
 		}
 	}
-	for _, in := range []string{"", "12345", "98765abc10", "1234567890", "9198765432101234567"} {
-		if _, err := NormalizeMobile(in); !errors.Is(err, ErrInvalid) {
-			t.Errorf("NormalizeMobile(%q) should be refused, got %v", in, err)
+	for _, c := range [][2]string{{"", ""}, {"", "12345"}, {"", "98765abc10"}, {"", "1234567890"},
+		{"91", "9198765432101234567"}, {"abc", "9876543210"}, {"", "+999 1234 5678"}} {
+		if _, _, err := NormalizePhone(c[0], c[1]); !errors.Is(err, ErrInvalid) {
+			t.Errorf("NormalizePhone(%q, %q) should be refused, got %v", c[0], c[1], err)
 		}
+	}
+	if WhatsAppNumber("91", "9876543210") != "919876543210" {
+		t.Error("the WhatsApp number is the code and number joined, no +")
 	}
 }
 
@@ -33,14 +41,25 @@ type fakeWA struct {
 	fail error
 }
 
-func (f *fakeWA) SendText(_ context.Context, to, msg string) error {
-	f.sent = append(f.sent, to+"|"+msg)
-	return f.fail
+func (f *fakeWA) results(to []string) (whatsapp.Results, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	r := whatsapp.Results{}
+	for _, n := range to {
+		r[n] = nil
+	}
+	return r, nil
 }
 
-func (f *fakeWA) SendDocument(_ context.Context, to, name string, _ []byte, caption string) error {
-	f.sent = append(f.sent, to+"|"+name+"|"+caption)
-	return f.fail
+func (f *fakeWA) SendText(_ context.Context, to []string, msg string) (whatsapp.Results, error) {
+	f.sent = append(f.sent, strings.Join(to, ",")+"|"+msg)
+	return f.results(to)
+}
+
+func (f *fakeWA) SendDocument(_ context.Context, to []string, name string, _ []byte, caption string) (whatsapp.Results, error) {
+	f.sent = append(f.sent, strings.Join(to, ",")+"|"+name+"|"+caption)
+	return f.results(to)
 }
 
 func newExhibition(t *testing.T, s *Service) ExhibitionView {

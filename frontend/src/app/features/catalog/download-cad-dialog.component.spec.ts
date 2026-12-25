@@ -16,11 +16,15 @@ describe('zipSummary', () => {
   });
 
   it('uses the singular', () => {
-    expect(zipSummary({ files: 1, bytes: 2048, variations: 1 }, '3dm')).toBe('1 3dm file, 2 KB, from 1 variation.');
+    expect(zipSummary({ files: 1, bytes: 2048, variations: 1 }, '3dm')).toBe(
+      '1 3dm file, 2 KB, from 1 variation.',
+    );
   });
 
   it('says so when there is nothing to download', () => {
-    expect(zipSummary({ files: 0, bytes: 0, variations: 3 }, 'stl')).toBe('None of the 3 variations has a STL file.');
+    expect(zipSummary({ files: 0, bytes: 0, variations: 3 }, 'stl')).toBe(
+      'None of the 3 variations has a STL file.',
+    );
   });
 });
 
@@ -30,7 +34,11 @@ describe('missingNote', () => {
   });
 
   it('says what happens to the files that are not there', () => {
-    expect(missingNote(1, 'stl')).toBe('1 variation has no STL file. It is listed as missing in MANIFEST.csv inside the ZIP.');
-    expect(missingNote(3, '3dm')).toBe('3 variations have no 3dm file. They are listed as missing in MANIFEST.csv inside the ZIP.');
+    expect(missingNote(1, 'stl')).toBe(
+      '1 variation has no STL file. It is listed as missing in MANIFEST.csv inside the ZIP.',
+    );
+    expect(missingNote(3, '3dm')).toBe(
+      '3 variations have no 3dm file. They are listed as missing in MANIFEST.csv inside the ZIP.',
+    );
   });
 });

@@ -17,7 +17,13 @@ export interface OrderStatusDialogData {
 /** Asks for confirmation and an optional note; closes with the note (possibly empty) or nothing. */
 @Component({
   selector: 'app-order-status-dialog',
-  imports: [ReactiveFormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule],
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+  ],
   template: `
     <h2 mat-dialog-title>{{ data.title }}</h2>
     <mat-dialog-content>
@@ -42,5 +48,8 @@ export interface OrderStatusDialogData {
 })
 export class OrderStatusDialogComponent {
   protected readonly data = inject<OrderStatusDialogData>(MAT_DIALOG_DATA);
-  protected readonly note = new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) });
+  protected readonly note = new FormControl('', {
+    nonNullable: true,
+    validators: Validators.maxLength(500),
+  });
 }

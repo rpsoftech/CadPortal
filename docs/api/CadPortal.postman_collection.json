@@ -3668,6 +3668,97 @@
           "response": []
         },
         {
+          "name": "Design lookup for stall staff (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall/designs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall",
+                "designs"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Code, name, default size and the gross weight per metal of the first variation, heaviest alloy first. No CAD files, costing, stones or net weight, so Reception can use it.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Portal settings (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings"
+              ],
+              "query": []
+            },
+            "description": "WhatsApp HTTP API 2 server address, whether a token is saved (its last 4 characters only, never the token), and the public portal address. Values saved here win over the server's environment settings.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Change portal settings (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings"
+              ],
+              "query": []
+            },
+            "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Search the customer list (stall roles)",
           "request": {
             "method": "GET",
@@ -3738,7 +3829,7 @@
             "description": "201 for a new customer, 200 with `existing: true` (unchanged) for a known number. With `exhibition_id` the customer is recorded as its visitor.\n\nResponses: 201: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"exhibition_id\": 1\n}",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"exhibition_id\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3796,7 +3887,7 @@
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"exhibition_id\": 1\n}",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"exhibition_id\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3899,7 +3990,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"whatsapp_consent\": false\n}",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"whatsapp_consent\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3932,7 +4023,7 @@
               ],
               "query": []
             },
-            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the net weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
+            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12\n}",

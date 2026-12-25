@@ -22,16 +22,16 @@ SELECT e.*,
 FROM exhibitions e
 ORDER BY e.starts_on DESC, e.id DESC;
 
--- name: GetCustomerByMobile :one
-SELECT * FROM customers WHERE mobile = $1;
+-- name: GetCustomerByPhone :one
+SELECT * FROM customers WHERE country_code = @country_code AND mobile = @mobile;
 
 -- name: GetCustomer :one
 SELECT * FROM customers WHERE id = $1;
 
 -- name: CreateCustomer :one
-INSERT INTO customers (name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at,
+INSERT INTO customers (name, country_code, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at,
                        first_exhibition_id, source, created_by)
-VALUES (@name, @mobile, @city, @shop_name, @customer_type, @gst_number, @whatsapp_consent::boolean,
+VALUES (@name, @country_code, @mobile, @city, @shop_name, @customer_type, @gst_number, @whatsapp_consent::boolean,
         CASE WHEN @whatsapp_consent::boolean THEN now() END, @first_exhibition_id, @source, @created_by)
 RETURNING *;
 
@@ -52,7 +52,7 @@ UPDATE customers SET whatsapp_consent = true, consent_at = now() WHERE id = $1 A
 -- q matches name, mobile, city or shop name; exhibition_id (0 = all) keeps visitors of one exhibition.
 SELECT c.*, count(*) OVER ()::int AS total
 FROM customers c
-WHERE (sqlc.arg(q)::text = '' OR c.name ILIKE '%' || sqlc.arg(q) || '%' OR c.mobile LIKE '%' || sqlc.arg(q) || '%'
+WHERE (sqlc.arg(q)::text = '' OR c.name ILIKE '%' || sqlc.arg(q) || '%' OR (c.country_code || c.mobile) LIKE '%' || sqlc.arg(q) || '%'
        OR c.city ILIKE '%' || sqlc.arg(q) || '%' OR c.shop_name ILIKE '%' || sqlc.arg(q) || '%')
   AND (sqlc.arg(exhibition_id)::bigint = 0 OR EXISTS (
         SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = sqlc.arg(exhibition_id)::bigint))
@@ -75,7 +75,7 @@ WHERE v.customer_id = $1 ORDER BY v.first_seen_at DESC;
 
 -- name: ListExhibitionVisitors :many
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
-       c.id, c.name, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
+       c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -120,7 +120,7 @@ SELECT * FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position;
 
 -- name: ListExhibitionOrders :many
 -- day (optional) keeps the orders created that day in the given time zone.
-SELECT o.*, c.name AS customer_name, c.mobile AS customer_mobile, c.city AS customer_city,
+SELECT o.*, c.name AS customer_name, c.country_code AS customer_country_code, c.mobile AS customer_mobile, c.city AS customer_city,
        c.whatsapp_consent AS customer_consent,
        COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name,
        (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS pieces,
@@ -165,12 +165,31 @@ WHERE deleted_at IS NULL
 ORDER BY code;
 
 -- name: ListTagWeights :many
--- Net metal weight per active metal of each design's first live variation, heaviest alloy first
--- (22K before 18K), for weight tags.
-SELECT v.design_id, v.code AS variation_code, m.code AS metal_code, w.net_weight_g
+-- Gross weight (metal plus baseline stones) per active metal of each design's first live variation,
+-- heaviest alloy first (22K before 18K), for weight tags and the stall's design lookup. NULL gross
+-- means stone data is missing.
+SELECT v.design_id, v.code AS variation_code, m.code AS metal_code, w.gross_weight_g
 FROM cad_variations v
 JOIN variation_metal_weights w ON w.variation_id = v.id
 JOIN metals m ON m.id = w.metal_id AND m.active
 WHERE v.design_id = ANY(sqlc.arg(design_ids)::bigint[]) AND v.deleted_at IS NULL
   AND v.seq = (SELECT min(x.seq) FROM cad_variations x WHERE x.design_id = v.design_id AND x.deleted_at IS NULL)
 ORDER BY v.design_id, m.specific_gravity DESC, m.code;
+
+-- name: ListSettings :many
+SELECT * FROM app_settings ORDER BY key;
+
+-- name: UpsertSetting :exec
+INSERT INTO app_settings (key, value, updated_by) VALUES ($1, $2, $3)
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- name: DeleteSetting :exec
+DELETE FROM app_settings WHERE key = $1;
+
+-- name: ListStallDesigns :many
+-- What stall staff may see of the catalog: code, name and size (no CAD files, costing or stone data).
+SELECT id, code, name, size FROM master_designs
+WHERE deleted_at IS NULL
+  AND (sqlc.arg(q)::text = '' OR code ILIKE '%' || sqlc.arg(q) || '%' OR name ILIKE '%' || sqlc.arg(q) || '%')
+ORDER BY (lower(code) = lower(sqlc.arg(q)::text)) DESC, code
+LIMIT sqlc.arg(lim);

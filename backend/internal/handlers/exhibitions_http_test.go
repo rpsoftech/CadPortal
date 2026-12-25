@@ -10,20 +10,23 @@ import (
 	"time"
 
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
+	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 )
 
 type waRecorder struct{ to []string }
 
-func (w *waRecorder) SendText(_ context.Context, to, _ string) error {
-	w.to = append(w.to, to)
-	return nil
-}
-func (w *waRecorder) SendDocument(_ context.Context, to, _ string, data []byte, _ string) error {
-	if !bytes.HasPrefix(data, []byte("%PDF")) {
-		return fmt.Errorf("not a PDF")
+func (w *waRecorder) SendText(_ context.Context, to []string, _ string) (whatsapp.Results, error) {
+	r := whatsapp.Results{}
+	for _, n := range to {
+		w.to, r[n] = append(w.to, n), nil
 	}
-	w.to = append(w.to, to)
-	return nil
+	return r, nil
+}
+func (w *waRecorder) SendDocument(_ context.Context, to []string, _ string, data []byte, _ string) (whatsapp.Results, error) {
+	if !bytes.HasPrefix(data, []byte("%PDF")) {
+		return nil, fmt.Errorf("not a PDF")
+	}
+	return w.SendText(context.Background(), to, "")
 }
 
 func TestExhibitionsOverHTTP(t *testing.T) {
@@ -42,13 +45,19 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 
 	// Stall staff sign in and read the catalog, but get nothing of the CAD side.
 	for path, want := range map[string]int{
-		"/api/v1/auth/me": 200, "/api/v1/designs": 200, "/api/v1/designs/Lakshmiji-1-1": 200, "/api/v1/masters/metals": 200,
+		"/api/v1/auth/me": 200, "/api/v1/designs": 403, "/api/v1/designs/Lakshmiji-1-1": 403, "/api/v1/masters/metals": 200,
+		"/api/v1/stall/designs?q=lakshmiji": 200, "/api/v1/variations/1/download": 403, "/api/v1/exports/designs-csv": 403,
 		"/api/v1/orders": 403, "/api/v1/costing-sheets": 403, "/api/v1/masters/stone-matrix": 403, "/api/v1/trash": 403,
 		"/api/v1/exhibitions": 200, "/api/v1/customers": 200,
 	} {
 		if w := do(r, "GET", path, stall, "", nil); w.Code != want {
 			t.Errorf("reception GET %s: %d, want %d", path, w.Code, want)
 		}
+	}
+	// The stall lookup has gross weights only: no net weight, CAD file or stone figure.
+	if w := do(r, "GET", "/api/v1/stall/designs?q=lakshmiji", stall, "", nil); !strings.Contains(w.Body.String(), `"code":"Lakshmiji-1-1"`) ||
+		strings.Contains(w.Body.String(), "net") || strings.Contains(w.Body.String(), "file") || strings.Contains(w.Body.String(), "stone") {
+		t.Errorf("stall lookup: %s", w.Body)
 	}
 	// Production keeps its catalog but never sees the customer list.
 	for path, want := range map[string]int{"/api/v1/designs": 200, "/api/v1/customers": 403, "/api/v1/exhibitions": 403} {

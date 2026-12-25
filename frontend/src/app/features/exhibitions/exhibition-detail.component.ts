@@ -132,7 +132,9 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
                         </td>
                         <td data-label="Customer">
                           {{ o.customer_name }}
-                          <span class="muted mono">{{ fmt(o.customer_mobile) }}</span>
+                          <span class="muted mono">{{
+                            fmt(o.customer_mobile, o.customer_country_code)
+                          }}</span>
                           {{ o.customer_city }}
                         </td>
                         <td data-label="Pieces" class="num">{{ o.pieces }}</td>
@@ -174,7 +176,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
                       <td data-label="Name">
                         <a [routerLink]="['/customers', v.id]">{{ v.name }}</a>
                       </td>
-                      <td data-label="Mobile" class="mono">{{ fmt(v.mobile) }}</td>
+                      <td data-label="Mobile" class="mono">{{ fmt(v.mobile, v.country_code) }}</td>
                       <td data-label="City / shop">
                         {{ v.city }}{{ v.shop_name ? ' · ' + v.shop_name : '' }}
                       </td>

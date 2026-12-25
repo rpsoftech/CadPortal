@@ -15,12 +15,23 @@
     <app-setup-checklist [compact]="true" />
   }
 
-  <form [formGroup]="form" class="filters" aria-label="Catalog filters" (ngSubmit)="filtersOpen.set(false)">
+  <form
+    [formGroup]="form"
+    class="filters"
+    aria-label="Catalog filters"
+    (ngSubmit)="filtersOpen.set(false)"
+  >
     <!-- On a phone this row stays at the top while scrolling, and the rest hides behind "Filters". -->
     <div class="search-row">
       <mat-form-field appearance="outline" class="search">
         <mat-label>Search code or name</mat-label>
-        <input matInput type="search" formControlName="q" autocomplete="off" enterkeyhint="search" />
+        <input
+          matInput
+          type="search"
+          formControlName="q"
+          autocomplete="off"
+          enterkeyhint="search"
+        />
       </mat-form-field>
       <button
         matButton="outlined"
@@ -30,7 +41,8 @@
         [attr.aria-expanded]="filtersOpen()"
         (click)="filtersOpen.set(!filtersOpen())"
       >
-        Filters@if (activeFilters() > 0) {
+        Filters
+        @if (activeFilters() > 0) {
           <span class="count"> {{ activeFilters() }}</span><span class="sr-only"> active</span>
         }
       </button>

@@ -33,7 +33,7 @@ func TestRenderItemTagsOnePagePerTag(t *testing.T) {
 }
 
 func TestWeightLine(t *testing.T) {
-	if got := weightLine([]service.TagWeight{{Metal: "22KY", NetG: "3.550"}, {Metal: "18KY", NetG: "3.116"}}); got != "22KY 3.550g  18KY 3.116g" {
+	if got := weightLine([]service.TagWeight{{Metal: "22KY", GrossG: "3.550"}, {Metal: "18KY", GrossG: "3.116"}, {Metal: "18KR"}}); got != "22KY 3.550g  18KY 3.116g  18KR -" {
 		t.Errorf("weightLine = %q", got)
 	}
 	if got := weightLine(nil); got != "No weight yet" {

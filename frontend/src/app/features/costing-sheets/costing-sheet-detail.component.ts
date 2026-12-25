@@ -44,14 +44,18 @@ export function signed(v: string | null, dp = 2): string {
         <mat-progress-bar mode="indeterminate" />
       }
       @if (sheet.error()) {
-        <div class="error-box" role="alert">This costing sheet could not be loaded. It may have been deleted.</div>
+        <div class="error-box" role="alert">
+          This costing sheet could not be loaded. It may have been deleted.
+        </div>
       }
       @if (sheet.value(); as s) {
         <div class="row head">
           <h1>{{ s.name }}</h1>
           <span class="spacer"></span>
           <button matButton="filled" (click)="download()" [disabled]="busy()">Download CSV</button>
-          <button matButton (click)="recostOpen.set(!recostOpen())" [disabled]="busy()">Re-cost…</button>
+          <button matButton (click)="recostOpen.set(!recostOpen())" [disabled]="busy()">
+            Re-cost…
+          </button>
           @if (canDelete(s.created_by)) {
             <button matButton (click)="remove()" [disabled]="busy()">Delete</button>
           }
@@ -62,17 +66,39 @@ export function signed(v: string | null, dp = 2): string {
             by {{ s.created_by_name }}
           }
           @if (s.recost_of) {
-            · re-cost of <a [routerLink]="['/costing-sheets', s.recost_of]">sheet {{ s.recost_of }}</a>
+            · re-cost of
+            <a [routerLink]="['/costing-sheets', s.recost_of]">sheet {{ s.recost_of }}</a>
           }
         </p>
         <dl class="facts">
-          <div><dt>Metal</dt><dd>{{ s.metal_code }}</dd></div>
-          <div><dt>Stone code</dt><dd>{{ s.stone_code }}</dd></div>
-          <div><dt>Gold rate / g</dt><dd>{{ fx(s.gold_rate_per_g, 2) }}</dd></div>
-          <div><dt>Setting rate / pc</dt><dd>{{ fx(s.setting_rate_per_pc, 2) }}</dd></div>
-          <div><dt>Designs</dt><dd>{{ s.design_count }}</dd></div>
-          <div><dt>Variations</dt><dd>{{ s.variation_count }}</dd></div>
-          <div><dt>Total</dt><dd class="strong">{{ fx(s.totals.total, 2) }}</dd></div>
+          <div>
+            <dt>Metal</dt>
+            <dd>{{ s.metal_code }}</dd>
+          </div>
+          <div>
+            <dt>Stone code</dt>
+            <dd>{{ s.stone_code }}</dd>
+          </div>
+          <div>
+            <dt>Gold rate / g</dt>
+            <dd>{{ fx(s.gold_rate_per_g, 2) }}</dd>
+          </div>
+          <div>
+            <dt>Setting rate / pc</dt>
+            <dd>{{ fx(s.setting_rate_per_pc, 2) }}</dd>
+          </div>
+          <div>
+            <dt>Designs</dt>
+            <dd>{{ s.design_count }}</dd>
+          </div>
+          <div>
+            <dt>Variations</dt>
+            <dd>{{ s.variation_count }}</dd>
+          </div>
+          <div>
+            <dt>Total</dt>
+            <dd class="strong">{{ fx(s.totals.total, 2) }}</dd>
+          </div>
         </dl>
 
         @if (error(); as e) {
@@ -88,10 +114,15 @@ export function signed(v: string | null, dp = 2): string {
         }
 
         @if (recostOpen()) {
-          <form [formGroup]="recost" class="row recost" (ngSubmit)="doRecost()" aria-label="Re-cost">
+          <form
+            [formGroup]="recost"
+            class="row recost"
+            (ngSubmit)="doRecost()"
+            aria-label="Re-cost"
+          >
             <p class="muted full">
-              Makes a new sheet from the same variations with today's wastage % and stone prices. The
-              rates below default to this sheet's; this sheet is not changed.
+              Makes a new sheet from the same variations with today's wastage % and stone prices.
+              The rates below default to this sheet's; this sheet is not changed.
             </p>
             <mat-form-field appearance="outline" class="field">
               <mat-label>Gold rate / g</mat-label>
@@ -103,26 +134,40 @@ export function signed(v: string | null, dp = 2): string {
               <input matInput formControlName="settingRate" inputmode="decimal" />
               <mat-hint>Empty keeps {{ fx(s.setting_rate_per_pc, 2) }}</mat-hint>
             </mat-form-field>
-            <button matButton="filled" type="submit" [disabled]="recost.invalid || busy()">Re-cost</button>
+            <button matButton="filled" type="submit" [disabled]="recost.invalid || busy()">
+              Re-cost
+            </button>
           </form>
         }
 
         @if (comparison(); as c) {
           <section aria-label="Difference from the earlier sheet">
-            <h2>Difference from <a [routerLink]="['/costing-sheets', c.previous_id]">sheet {{ c.previous_id }}</a></h2>
+            <h2>
+              Difference from
+              <a [routerLink]="['/costing-sheets', c.previous_id]">sheet {{ c.previous_id }}</a>
+            </h2>
             <p>
-              Total {{ fx(c.previous_total, 2) }} → {{ fx(c.total, 2) }}
-              (<strong>{{ signed(c.difference) }}</strong>)
+              Total {{ fx(c.previous_total, 2) }} → {{ fx(c.total, 2) }} (<strong>{{
+                signed(c.difference)
+              }}</strong
+              >)
             </p>
             <table class="plain">
               <thead>
-                <tr><th>Variation</th><th class="num">Before</th><th class="num">Now</th><th class="num">Change</th></tr>
+                <tr>
+                  <th>Variation</th>
+                  <th class="num">Before</th>
+                  <th class="num">Now</th>
+                  <th class="num">Change</th>
+                </tr>
               </thead>
               <tbody>
                 @for (r of c.rows; track r.variation_id) {
                   <tr>
                     <td class="mono">{{ r.variation_code }}</td>
-                    <td class="num">{{ r.previous_total === null ? 'not costed' : fx(r.previous_total, 2) }}</td>
+                    <td class="num">
+                      {{ r.previous_total === null ? 'not costed' : fx(r.previous_total, 2) }}
+                    </td>
                     <td class="num">{{ r.total === null ? 'not costed' : fx(r.total, 2) }}</td>
                     <td class="num">{{ signed(r.difference) }}</td>
                   </tr>
@@ -134,7 +179,10 @@ export function signed(v: string | null, dp = 2): string {
 
         @if (s.problems.length) {
           <div class="warn" role="alert">
-            <strong>{{ s.incomplete_count }} variation{{ s.incomplete_count === 1 ? '' : 's' }} not costed</strong>
+            <strong
+              >{{ s.incomplete_count }} variation{{ s.incomplete_count === 1 ? '' : 's' }} not
+              costed</strong
+            >
             because data was missing when this sheet was made:
             <app-cost-problems [problems]="s.problems" />
           </div>
@@ -209,7 +257,13 @@ export function signed(v: string | null, dp = 2): string {
           <h3>Stone prices</h3>
           <table class="plain" aria-label="Stone prices used" tabindex="0">
             <thead>
-              <tr><th>Size mm</th><th>Code</th><th>Priced</th><th class="num">Price</th><th class="num">ct / stone</th></tr>
+              <tr>
+                <th>Size mm</th>
+                <th>Code</th>
+                <th>Priced</th>
+                <th class="num">Price</th>
+                <th class="num">ct / stone</th>
+              </tr>
             </thead>
             <tbody>
               @for (p of s.rates.stone_rates; track p.size_mm + p.stone_code) {

@@ -36,7 +36,8 @@ import { OrderStatusComponent } from './order-status.component';
       <p class="muted">
         A selection of designs sent to production, kept exactly as it was when the order was made.
         @if (auth.canEdit()) {
-          To start one, select designs in the <a routerLink="/">catalog</a> and choose “Create order”.
+          To start one, select designs in the <a routerLink="/">catalog</a> and choose “Create
+          order”.
         }
       </p>
 
@@ -63,9 +64,7 @@ import { OrderStatusComponent } from './order-status.component';
         <div class="error-box" role="alert">Could not load the orders.</div>
       }
       @if (orders.value(); as o) {
-        <p class="muted" role="status">
-          {{ o.total }} order{{ o.total === 1 ? '' : 's' }}
-        </p>
+        <p class="muted" role="status">{{ o.total }} order{{ o.total === 1 ? '' : 's' }}</p>
         @if (o.items.length === 0) {
           <p class="muted empty">
             @if (filtered()) {
@@ -99,7 +98,9 @@ import { OrderStatusComponent } from './order-status.component';
                   <td data-label="Metal · stone">{{ r.metal_code }} · {{ r.stone_code }}</td>
                   <td data-label="Lines" class="num">{{ r.line_count }}</td>
                   <td data-label="Pieces" class="num">{{ r.total_quantity }}</td>
-                  <td data-label="Due">{{ r.due_date ? (r.due_date | date: 'mediumDate') : '–' }}</td>
+                  <td data-label="Due">
+                    {{ r.due_date ? (r.due_date | date: 'mediumDate') : '–' }}
+                  </td>
                   <td data-label="Created">
                     {{ r.created_at | date: 'medium' }}
                     @if (r.created_by_name) {
@@ -158,7 +159,10 @@ export class OrdersComponent {
   private readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
 
-  protected readonly statuses = ORDER_STATUSES.map((value) => ({ value, label: ORDER_STATUS_LABEL[value] }));
+  protected readonly statuses = ORDER_STATUSES.map((value) => ({
+    value,
+    label: ORDER_STATUS_LABEL[value],
+  }));
   protected readonly q = new FormControl('', { nonNullable: true });
   protected readonly status = new FormControl('', { nonNullable: true });
   protected readonly pageSizeOptions = [25, 50, 100];
@@ -166,10 +170,17 @@ export class OrdersComponent {
   protected readonly pageSize = signal(25);
 
   private readonly qValue = toSignal(
-    this.q.valueChanges.pipe(startWith(''), debounceTime(300), map((v) => v.trim()), distinctUntilChanged()),
+    this.q.valueChanges.pipe(
+      startWith(''),
+      debounceTime(300),
+      map((v) => v.trim()),
+      distinctUntilChanged(),
+    ),
     { initialValue: '' },
   );
-  private readonly statusValue = toSignal(this.status.valueChanges.pipe(startWith('')), { initialValue: '' });
+  private readonly statusValue = toSignal(this.status.valueChanges.pipe(startWith('')), {
+    initialValue: '',
+  });
 
   protected readonly orders = rxResource({
     params: () => ({
@@ -179,7 +190,12 @@ export class OrdersComponent {
       n: this.pageSize(),
     }),
     stream: ({ params }) =>
-      this.api.orders({ q: params.q, status: params.status, limit: params.n, offset: params.i * params.n }),
+      this.api.orders({
+        q: params.q,
+        status: params.status,
+        limit: params.n,
+        offset: params.i * params.n,
+      }),
   });
 
   protected filtered(): boolean {

@@ -23,8 +23,12 @@ export function kindLabel(kind: CadZipKind): string {
  * The sentence shown before a download starts: how many files, how big, from how many variations. With
  * nothing to download it says so, so the button is not offered for an empty ZIP.
  */
-export function zipSummary(l: Pick<CadZipLink, 'files' | 'bytes' | 'variations'>, kind: CadZipKind): string {
-  if (l.files === 0) return `None of the ${l.variations} variation${l.variations === 1 ? '' : 's'} has a ${kindLabel(kind)} file.`;
+export function zipSummary(
+  l: Pick<CadZipLink, 'files' | 'bytes' | 'variations'>,
+  kind: CadZipKind,
+): string {
+  if (l.files === 0)
+    return `None of the ${l.variations} variation${l.variations === 1 ? '' : 's'} has a ${kindLabel(kind)} file.`;
   return (
     `${l.files} ${kindLabel(kind)} file${l.files === 1 ? '' : 's'}, ${formatBytes(l.bytes)}, ` +
     `from ${l.variations} variation${l.variations === 1 ? '' : 's'}.`
@@ -52,12 +56,15 @@ export function missingNote(missing: number, kind: CadZipKind): string {
     <mat-dialog-content class="col">
       <p class="muted">
         One ZIP with the {{ label }} file of every variation of the
-        {{ data.designs.length }} selected design{{ data.designs.length === 1 ? '' : 's' }}, named like
-        <code>LR0001-V1.{{ data.kind }}</code>, plus a <code>MANIFEST.csv</code> with each file's
-        checksum and anything missing.
+        {{ data.designs.length }} selected design{{ data.designs.length === 1 ? '' : 's' }}, named
+        like <code>LR0001-V1.{{ data.kind }}</code
+        >, plus a <code>MANIFEST.csv</code> with each file's checksum and anything missing.
       </p>
       @if (busy()) {
-        <mat-progress-bar mode="indeterminate" [attr.aria-label]="state() === 'loading' ? 'Checking the files' : 'Starting the download'" />
+        <mat-progress-bar
+          mode="indeterminate"
+          [attr.aria-label]="state() === 'loading' ? 'Checking the files' : 'Starting the download'"
+        />
       }
       <div aria-live="polite">
         @if (link(); as l) {
@@ -68,8 +75,8 @@ export function missingNote(missing: number, kind: CadZipKind): string {
         }
         @if (state() === 'started') {
           <p class="ok">
-            The download has started. Your browser is saving the ZIP; large selections can take a few
-            minutes. If nothing arrives, you may already have a download running: wait for it to
+            The download has started. Your browser is saving the ZIP; large selections can take a
+            few minutes. If nothing arrives, you may already have a download running: wait for it to
             finish and try again.
           </p>
         }
@@ -79,7 +86,9 @@ export function missingNote(missing: number, kind: CadZipKind): string {
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button matButton type="button" mat-dialog-close>{{ state() === 'started' ? 'Close' : 'Cancel' }}</button>
+      <button matButton type="button" mat-dialog-close>
+        {{ state() === 'started' ? 'Close' : 'Cancel' }}
+      </button>
       @if (state() !== 'started') {
         <button matButton="filled" type="button" [disabled]="!canDownload()" (click)="download()">
           {{ state() === 'starting' ? 'Starting…' : 'Download ZIP' }}
@@ -113,7 +122,9 @@ export class DownloadCadDialogComponent {
   private readonly ref = inject(MatDialogRef<DownloadCadDialogComponent>);
 
   protected readonly label = kindLabel(this.data.kind);
-  protected readonly state = signal<'loading' | 'ready' | 'starting' | 'started' | 'error'>('loading');
+  protected readonly state = signal<'loading' | 'ready' | 'starting' | 'started' | 'error'>(
+    'loading',
+  );
   protected readonly link = signal<CadZipLink | null>(null);
   protected readonly error = signal('');
   protected readonly summary = (l: CadZipLink) => zipSummary(l, this.data.kind);

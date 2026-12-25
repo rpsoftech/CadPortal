@@ -20,8 +20,8 @@ const (
 	Admin      Role = "admin"
 	Designer   Role = "designer"
 	Production Role = "production"
-	// Reception is stall staff at an exhibition: visitors, customers and exhibition orders, and the
-	// catalog to look designs up. Never CAD files, costing, wastage, stone rates or master data.
+	// Reception is stall staff at an exhibition: visitors, customers and exhibition orders, and a design
+	// lookup with gross weights only. Never CAD files, costing, net weight, wastage, stone rates or master data.
 	Reception Role = "reception"
 )
 
@@ -29,7 +29,8 @@ const (
 // out on purpose: it gets only the routes that name it (see SignedIn and Stall).
 var AllRoles = []Role{Admin, Designer, Production}
 
-// SignedIn is every role there is, for the account routes and the catalog reads stall staff need.
+// SignedIn is every role there is, for the account routes and the master-data reads stall staff need
+// (categories, tags, metals without wastage). Designs reach stall staff only through /stall/designs.
 var SignedIn = []Role{Admin, Designer, Production, Reception}
 
 // Stall is who works with exhibitions, customers and exhibition orders.

@@ -113,8 +113,8 @@ func (h *H) Register(r *gin.Engine) {
 	// Designs, variations, seats
 	v1.POST("/designs", editor, h.createDesign)
 	v1.POST("/designs/import", editor, h.importDesigns)
-	v1.GET("/designs", signedIn, h.listDesigns)
-	v1.GET("/designs/:code", signedIn, h.getDesign)
+	v1.GET("/designs", anyRole, h.listDesigns)
+	v1.GET("/designs/:code", anyRole, h.getDesign)
 	v1.PUT("/designs/:id", editor, h.updateDesign)
 	v1.DELETE("/designs/:id", editor, h.deleteDesign)
 	v1.POST("/designs/:id/duplicate", editor, h.duplicateDesign)

@@ -73,15 +73,16 @@ func (q *Queries) AddExhibitionOrderLine(ctx context.Context, arg AddExhibitionO
 }
 
 const createCustomer = `-- name: CreateCustomer :one
-INSERT INTO customers (name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at,
+INSERT INTO customers (name, country_code, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at,
                        first_exhibition_id, source, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7::boolean,
-        CASE WHEN $7::boolean THEN now() END, $8, $9, $10)
-RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::boolean,
+        CASE WHEN $8::boolean THEN now() END, $9, $10, $11)
+RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code
 `
 
 type CreateCustomerParams struct {
 	Name              string      `json:"name"`
+	CountryCode       string      `json:"country_code"`
 	Mobile            string      `json:"mobile"`
 	City              string      `json:"city"`
 	ShopName          string      `json:"shop_name"`
@@ -96,6 +97,7 @@ type CreateCustomerParams struct {
 func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) (Customer, error) {
 	row := q.db.QueryRow(ctx, createCustomer,
 		arg.Name,
+		arg.CountryCode,
 		arg.Mobile,
 		arg.City,
 		arg.ShopName,
@@ -122,6 +124,7 @@ func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CountryCode,
 	)
 	return i, err
 }
@@ -219,6 +222,15 @@ func (q *Queries) DeleteExhibitionOrderLines(ctx context.Context, orderID int64)
 	return err
 }
 
+const deleteSetting = `-- name: DeleteSetting :exec
+DELETE FROM app_settings WHERE key = $1
+`
+
+func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, deleteSetting, key)
+	return err
+}
+
 const findDesignForOrder = `-- name: FindDesignForOrder :one
 SELECT id, code, name, size FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL
 `
@@ -244,7 +256,7 @@ func (q *Queries) FindDesignForOrder(ctx context.Context, lower string) (FindDes
 }
 
 const getCustomer = `-- name: GetCustomer :one
-SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at FROM customers WHERE id = $1
+SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code FROM customers WHERE id = $1
 `
 
 func (q *Queries) GetCustomer(ctx context.Context, id int64) (Customer, error) {
@@ -265,16 +277,22 @@ func (q *Queries) GetCustomer(ctx context.Context, id int64) (Customer, error) {
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CountryCode,
 	)
 	return i, err
 }
 
-const getCustomerByMobile = `-- name: GetCustomerByMobile :one
-SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at FROM customers WHERE mobile = $1
+const getCustomerByPhone = `-- name: GetCustomerByPhone :one
+SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code FROM customers WHERE country_code = $1 AND mobile = $2
 `
 
-func (q *Queries) GetCustomerByMobile(ctx context.Context, mobile string) (Customer, error) {
-	row := q.db.QueryRow(ctx, getCustomerByMobile, mobile)
+type GetCustomerByPhoneParams struct {
+	CountryCode string `json:"country_code"`
+	Mobile      string `json:"mobile"`
+}
+
+func (q *Queries) GetCustomerByPhone(ctx context.Context, arg GetCustomerByPhoneParams) (Customer, error) {
+	row := q.db.QueryRow(ctx, getCustomerByPhone, arg.CountryCode, arg.Mobile)
 	var i Customer
 	err := row.Scan(
 		&i.ID,
@@ -291,6 +309,7 @@ func (q *Queries) GetCustomerByMobile(ctx context.Context, mobile string) (Custo
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CountryCode,
 	)
 	return i, err
 }
@@ -573,9 +592,9 @@ func (q *Queries) ListCustomerWhatsappMessages(ctx context.Context, customerID p
 }
 
 const listCustomers = `-- name: ListCustomers :many
-SELECT c.id, c.name, c.mobile, c.city, c.shop_name, c.customer_type, c.gst_number, c.whatsapp_consent, c.consent_at, c.first_exhibition_id, c.source, c.created_by, c.created_at, c.updated_at, count(*) OVER ()::int AS total
+SELECT c.id, c.name, c.mobile, c.city, c.shop_name, c.customer_type, c.gst_number, c.whatsapp_consent, c.consent_at, c.first_exhibition_id, c.source, c.created_by, c.created_at, c.updated_at, c.country_code, count(*) OVER ()::int AS total
 FROM customers c
-WHERE ($1::text = '' OR c.name ILIKE '%' || $1 || '%' OR c.mobile LIKE '%' || $1 || '%'
+WHERE ($1::text = '' OR c.name ILIKE '%' || $1 || '%' OR (c.country_code || c.mobile) LIKE '%' || $1 || '%'
        OR c.city ILIKE '%' || $1 || '%' OR c.shop_name ILIKE '%' || $1 || '%')
   AND ($2::bigint = 0 OR EXISTS (
         SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = $2::bigint))
@@ -605,6 +624,7 @@ type ListCustomersRow struct {
 	CreatedBy         pgtype.Int8        `json:"created_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CountryCode       string             `json:"country_code"`
 	Total             int32              `json:"total"`
 }
 
@@ -638,6 +658,7 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CountryCode,
 			&i.Total,
 		); err != nil {
 			return nil, err
@@ -733,7 +754,7 @@ func (q *Queries) ListExhibitionOrderLines(ctx context.Context, orderID int64) (
 }
 
 const listExhibitionOrders = `-- name: ListExhibitionOrders :many
-SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, c.name AS customer_name, c.mobile AS customer_mobile, c.city AS customer_city,
+SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, c.name AS customer_name, c.country_code AS customer_country_code, c.mobile AS customer_mobile, c.city AS customer_city,
        c.whatsapp_consent AS customer_consent,
        COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name,
        (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS pieces,
@@ -755,24 +776,25 @@ type ListExhibitionOrdersParams struct {
 }
 
 type ListExhibitionOrdersRow struct {
-	ID              int64              `json:"id"`
-	Seq             int32              `json:"seq"`
-	Number          string             `json:"number"`
-	ExhibitionID    int64              `json:"exhibition_id"`
-	CustomerID      int64              `json:"customer_id"`
-	Status          string             `json:"status"`
-	Notes           string             `json:"notes"`
-	WhatsappSentAt  pgtype.Timestamptz `json:"whatsapp_sent_at"`
-	CreatedBy       pgtype.Int8        `json:"created_by"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	CustomerName    string             `json:"customer_name"`
-	CustomerMobile  string             `json:"customer_mobile"`
-	CustomerCity    string             `json:"customer_city"`
-	CustomerConsent bool               `json:"customer_consent"`
-	CreatedByName   string             `json:"created_by_name"`
-	Pieces          int32              `json:"pieces"`
-	LineCount       int32              `json:"line_count"`
+	ID                  int64              `json:"id"`
+	Seq                 int32              `json:"seq"`
+	Number              string             `json:"number"`
+	ExhibitionID        int64              `json:"exhibition_id"`
+	CustomerID          int64              `json:"customer_id"`
+	Status              string             `json:"status"`
+	Notes               string             `json:"notes"`
+	WhatsappSentAt      pgtype.Timestamptz `json:"whatsapp_sent_at"`
+	CreatedBy           pgtype.Int8        `json:"created_by"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	CustomerName        string             `json:"customer_name"`
+	CustomerCountryCode string             `json:"customer_country_code"`
+	CustomerMobile      string             `json:"customer_mobile"`
+	CustomerCity        string             `json:"customer_city"`
+	CustomerConsent     bool               `json:"customer_consent"`
+	CreatedByName       string             `json:"created_by_name"`
+	Pieces              int32              `json:"pieces"`
+	LineCount           int32              `json:"line_count"`
 }
 
 // day (optional) keeps the orders created that day in the given time zone.
@@ -803,6 +825,7 @@ func (q *Queries) ListExhibitionOrders(ctx context.Context, arg ListExhibitionOr
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.CustomerName,
+			&i.CustomerCountryCode,
 			&i.CustomerMobile,
 			&i.CustomerCity,
 			&i.CustomerConsent,
@@ -822,7 +845,7 @@ func (q *Queries) ListExhibitionOrders(ctx context.Context, arg ListExhibitionOr
 
 const listExhibitionVisitors = `-- name: ListExhibitionVisitors :many
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
-       c.id, c.name, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
+       c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -838,6 +861,7 @@ type ListExhibitionVisitorsRow struct {
 	LastSeenAt      pgtype.Timestamptz `json:"last_seen_at"`
 	ID              int64              `json:"id"`
 	Name            string             `json:"name"`
+	CountryCode     string             `json:"country_code"`
 	Mobile          string             `json:"mobile"`
 	City            string             `json:"city"`
 	ShopName        string             `json:"shop_name"`
@@ -863,6 +887,7 @@ func (q *Queries) ListExhibitionVisitors(ctx context.Context, exhibitionID int64
 			&i.LastSeenAt,
 			&i.ID,
 			&i.Name,
+			&i.CountryCode,
 			&i.Mobile,
 			&i.City,
 			&i.ShopName,
@@ -990,8 +1015,83 @@ func (q *Queries) ListOrderWhatsappMessages(ctx context.Context, exhibitionOrder
 	return items, nil
 }
 
+const listSettings = `-- name: ListSettings :many
+SELECT key, value, updated_by, updated_at FROM app_settings ORDER BY key
+`
+
+func (q *Queries) ListSettings(ctx context.Context) ([]AppSetting, error) {
+	rows, err := q.db.Query(ctx, listSettings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppSetting
+	for rows.Next() {
+		var i AppSetting
+		if err := rows.Scan(
+			&i.Key,
+			&i.Value,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStallDesigns = `-- name: ListStallDesigns :many
+SELECT id, code, name, size FROM master_designs
+WHERE deleted_at IS NULL
+  AND ($1::text = '' OR code ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%')
+ORDER BY (lower(code) = lower($1::text)) DESC, code
+LIMIT $2
+`
+
+type ListStallDesignsParams struct {
+	Q   string `json:"q"`
+	Lim int32  `json:"lim"`
+}
+
+type ListStallDesignsRow struct {
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	Size string `json:"size"`
+}
+
+// What stall staff may see of the catalog: code, name and size (no CAD files, costing or stone data).
+func (q *Queries) ListStallDesigns(ctx context.Context, arg ListStallDesignsParams) ([]ListStallDesignsRow, error) {
+	rows, err := q.db.Query(ctx, listStallDesigns, arg.Q, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStallDesignsRow
+	for rows.Next() {
+		var i ListStallDesignsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Size,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTagWeights = `-- name: ListTagWeights :many
-SELECT v.design_id, v.code AS variation_code, m.code AS metal_code, w.net_weight_g
+SELECT v.design_id, v.code AS variation_code, m.code AS metal_code, w.gross_weight_g
 FROM cad_variations v
 JOIN variation_metal_weights w ON w.variation_id = v.id
 JOIN metals m ON m.id = w.metal_id AND m.active
@@ -1001,14 +1101,15 @@ ORDER BY v.design_id, m.specific_gravity DESC, m.code
 `
 
 type ListTagWeightsRow struct {
-	DesignID      int64           `json:"design_id"`
-	VariationCode string          `json:"variation_code"`
-	MetalCode     string          `json:"metal_code"`
-	NetWeightG    decimal.Decimal `json:"net_weight_g"`
+	DesignID      int64               `json:"design_id"`
+	VariationCode string              `json:"variation_code"`
+	MetalCode     string              `json:"metal_code"`
+	GrossWeightG  decimal.NullDecimal `json:"gross_weight_g"`
 }
 
-// Net metal weight per active metal of each design's first live variation, heaviest alloy first
-// (22K before 18K), for weight tags.
+// Gross weight (metal plus baseline stones) per active metal of each design's first live variation,
+// heaviest alloy first (22K before 18K), for weight tags and the stall's design lookup. NULL gross
+// means stone data is missing.
 func (q *Queries) ListTagWeights(ctx context.Context, designIds []int64) ([]ListTagWeightsRow, error) {
 	rows, err := q.db.Query(ctx, listTagWeights, designIds)
 	if err != nil {
@@ -1022,7 +1123,7 @@ func (q *Queries) ListTagWeights(ctx context.Context, designIds []int64) ([]List
 			&i.DesignID,
 			&i.VariationCode,
 			&i.MetalCode,
-			&i.NetWeightG,
+			&i.GrossWeightG,
 		); err != nil {
 			return nil, err
 		}
@@ -1158,7 +1259,7 @@ UPDATE customers SET name = $1, city = $2, shop_name = $3, customer_type = $4,
     consent_at = CASE WHEN NOT $6::boolean THEN NULL
                       WHEN whatsapp_consent THEN consent_at ELSE now() END,
     whatsapp_consent = $6::boolean
-WHERE id = $7 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at
+WHERE id = $7 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code
 `
 
 type UpdateCustomerParams struct {
@@ -1198,6 +1299,7 @@ func (q *Queries) UpdateCustomer(ctx context.Context, arg UpdateCustomerParams) 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CountryCode,
 	)
 	return i, err
 }
@@ -1271,6 +1373,22 @@ func (q *Queries) UpdateExhibitionOrder(ctx context.Context, arg UpdateExhibitio
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertSetting = `-- name: UpsertSetting :exec
+INSERT INTO app_settings (key, value, updated_by) VALUES ($1, $2, $3)
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type UpsertSettingParams struct {
+	Key       string      `json:"key"`
+	Value     string      `json:"value"`
+	UpdatedBy pgtype.Int8 `json:"updated_by"`
+}
+
+func (q *Queries) UpsertSetting(ctx context.Context, arg UpsertSettingParams) error {
+	_, err := q.db.Exec(ctx, upsertSetting, arg.Key, arg.Value, arg.UpdatedBy)
+	return err
 }
 
 const upsertVisit = `-- name: UpsertVisit :one

@@ -6,6 +6,7 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE } from '../../core/country-codes';
 import { toApiError } from '../../core/errors';
 import { Customer, CustomerType, ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
 import { MOBILE_PATTERN } from './visit.component';
@@ -42,15 +43,27 @@ export interface CustomerDialogData {
         </mat-form-field>
         @if (data.customer) {
           <p class="muted">
-            Mobile: <span class="mono">{{ fmt(data.customer.mobile) }}</span> (cannot be changed)
+            Mobile:
+            <span class="mono">{{ fmt(data.customer.mobile, data.customer.country_code) }}</span>
+            (cannot be changed)
           </p>
         } @else {
-          <mat-form-field appearance="outline">
-            <mat-label>Mobile number</mat-label>
-            <input matInput formControlName="mobile" type="tel" inputmode="tel" required />
-            <mat-hint>10 digits, or + and the country code</mat-hint>
-            <mat-error>A mobile number is required</mat-error>
-          </mat-form-field>
+          <div class="phone">
+            <mat-form-field appearance="outline" class="cc">
+              <mat-label>Code</mat-label>
+              <mat-select formControlName="cc" aria-label="Country code">
+                @for (k of codes; track k.code) {
+                  <mat-option [value]="k.code">+{{ k.code }} {{ k.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="num">
+              <mat-label>Mobile number</mat-label>
+              <input matInput formControlName="mobile" type="tel" inputmode="tel" required />
+              <mat-hint>Without the country code</mat-hint>
+              <mat-error>A mobile number is required</mat-error>
+            </mat-form-field>
+          </div>
         }
         <mat-form-field appearance="outline">
           <mat-label>City</mat-label>
@@ -86,6 +99,16 @@ export interface CustomerDialogData {
     </form>
   `,
   styles: `
+    .phone {
+      display: flex;
+      gap: 8px;
+    }
+    .phone .cc {
+      flex: 0 0 120px;
+    }
+    .phone .num {
+      flex: 1;
+    }
     .col {
       display: flex;
       flex-direction: column;
@@ -101,12 +124,14 @@ export class CustomerDialogComponent {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly fmt = formatMobile;
+  protected readonly codes = COUNTRY_CODES;
   private readonly c = this.data.customer;
   protected readonly form = new FormGroup({
     name: new FormControl(this.c?.name ?? '', {
       nonNullable: true,
       validators: [Validators.required],
     }),
+    cc: new FormControl(DEFAULT_COUNTRY_CODE, { nonNullable: true }),
     mobile: new FormControl(this.data.mobile ?? '', {
       nonNullable: true,
       validators: this.c ? [] : [Validators.required, Validators.pattern(MOBILE_PATTERN)],
@@ -122,6 +147,7 @@ export class CustomerDialogComponent {
     const v = this.form.getRawValue();
     const body = {
       name: v.name.trim(),
+      country_code: v.cc,
       mobile: v.mobile,
       city: v.city.trim(),
       shop_name: v.shop.trim(),

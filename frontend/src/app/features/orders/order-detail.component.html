@@ -20,16 +20,36 @@
     </header>
 
     <dl class="meta">
-      <div><dt>Metal · stone</dt><dd>{{ o.metal_code }} · {{ o.stone_code }}</dd></div>
-      <div><dt>Due</dt><dd>{{ o.due_date ? (o.due_date | date: 'mediumDate') : '–' }}</dd></div>
-      <div><dt>Lines · pieces</dt><dd>{{ o.line_count }} · {{ o.total_quantity }}</dd></div>
-      <div><dt>Total net / gross</dt><dd>{{ totalNet() }} g / {{ totalGross() }} g</dd></div>
+      <div>
+        <dt>Metal · stone</dt>
+        <dd>{{ o.metal_code }} · {{ o.stone_code }}</dd>
+      </div>
+      <div>
+        <dt>Due</dt>
+        <dd>{{ o.due_date ? (o.due_date | date: 'mediumDate') : '–' }}</dd>
+      </div>
+      <div>
+        <dt>Lines · pieces</dt>
+        <dd>{{ o.line_count }} · {{ o.total_quantity }}</dd>
+      </div>
+      <div>
+        <dt>Total net / gross</dt>
+        <dd>{{ totalNet() }} g / {{ totalGross() }} g</dd>
+      </div>
       <div>
         <dt>Created</dt>
-        <dd>{{ o.created_at | date: 'medium' }}@if (o.created_by_name) { · {{ o.created_by_name }} }</dd>
+        <dd>
+          {{ o.created_at | date: 'medium' }}
+          @if (o.created_by_name) {
+            · {{ o.created_by_name }}
+          }
+        </dd>
       </div>
       @if (o.cloned_from) {
-        <div><dt>Made from</dt><dd><a [routerLink]="['/orders', o.cloned_from]">the order it was cloned from</a></dd></div>
+        <div>
+          <dt>Made from</dt>
+          <dd><a [routerLink]="['/orders', o.cloned_from]">the order it was cloned from</a></dd>
+        </div>
       }
     </dl>
 
@@ -59,18 +79,38 @@
         </button>
       }
       @if (canWrite()) {
-        <button matButton="outlined" type="button" [disabled]="busy()" (click)="cloneOrder()">Order again</button>
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="cloneOrder()">
+          Order again
+        </button>
       }
       <div class="order-extra-actions" data-slot="order-extra-actions">
         <!-- extra order actions go here -->
-        <button matButton="outlined" type="button" [disabled]="busy()" (click)="download('summary')">Summary PDF</button>
-        <button matButton="outlined" type="button" [disabled]="busy()" (click)="download('bags')">Job bags</button>
-        <button matButton="outlined" type="button" [disabled]="busy()" (click)="download('bags-piece')">
+        <button
+          matButton="outlined"
+          type="button"
+          [disabled]="busy()"
+          (click)="download('summary')"
+        >
+          Summary PDF
+        </button>
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="download('bags')">
+          Job bags
+        </button>
+        <button
+          matButton="outlined"
+          type="button"
+          [disabled]="busy()"
+          (click)="download('bags-piece')"
+        >
           Job bags, one per piece
         </button>
-        <button matButton="outlined" type="button" [disabled]="busy()" (click)="download('csv')">Order CSV</button>
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="download('csv')">
+          Order CSV
+        </button>
         @if (canWrite()) {
-          <button matButton="outlined" type="button" [disabled]="busy()" (click)="costOrder()">Cost this order</button>
+          <button matButton="outlined" type="button" [disabled]="busy()" (click)="costOrder()">
+            Cost this order
+          </button>
         }
         <!-- CAD downloads (any role): the files the order recorded, as one ZIP. -->
         <button
@@ -91,7 +131,12 @@
         >
           Download 3dm
         </button>
-        <button matButton="outlined" type="button" [disabled]="busy()" (click)="openDownload('package')">
+        <button
+          matButton="outlined"
+          type="button"
+          [disabled]="busy()"
+          (click)="openDownload('package')"
+        >
           Download package
         </button>
       </div>
@@ -116,7 +161,9 @@
             <mat-label>Notes</mat-label>
             <textarea matInput formControlName="notes" rows="3" maxlength="2000"></textarea>
           </mat-form-field>
-          <div><button matButton type="submit" [disabled]="!canSaveHeader()">Save details</button></div>
+          <div>
+            <button matButton type="submit" [disabled]="!canSaveHeader()">Save details</button>
+          </div>
         </form>
       } @else if (o.notes) {
         <p class="notes">{{ o.notes }}</p>
@@ -128,13 +175,22 @@
     <section aria-labelledby="h-lines">
       <h2 id="h-lines">Lines</h2>
       <p class="muted">
-        Weights and stones are the values saved when the line was added. Editing a design later does not
-        change them.
+        Weights and stones are the values saved when the line was added. Editing a design later does
+        not change them.
       </p>
       @if (canWrite() && isDraft()) {
         <div class="row line-actions">
-          <button matButton="filled" type="button" [disabled]="!canSaveLines()" (click)="saveLines()">Save lines</button>
-          <button matButton type="button" [disabled]="!dirtyLines()" (click)="resetLines()">Undo changes</button>
+          <button
+            matButton="filled"
+            type="button"
+            [disabled]="!canSaveLines()"
+            (click)="saveLines()"
+          >
+            Save lines
+          </button>
+          <button matButton type="button" [disabled]="!dirtyLines()" (click)="resetLines()">
+            Undo changes
+          </button>
         </div>
       }
       <table class="plain stack" aria-label="Order lines">
@@ -168,7 +224,9 @@
                         <summary>What changed</summary>
                         <ul>
                           @for (c of v.changes; track c.field) {
-                            <li>{{ field(c.field) }}: <del>{{ c.old }}</del> → <ins>{{ c.new }}</ins></li>
+                            <li>
+                              {{ field(c.field) }}: <del>{{ c.old }}</del> → <ins>{{ c.new }}</ins>
+                            </li>
                           }
                         </ul>
                       </details>
@@ -183,8 +241,11 @@
                     <ul>
                       @for (b of l.snapshot.bom; track $index) {
                         <li>
-                          {{ b.stone_count }} × {{ fx(b.size_mm, 2) }} mm {{ b.stone_code }}@if (b.locked) { (locked) } =
-                          {{ fx(b.line_weight_g, 4) }} g
+                          {{ b.stone_count }} × {{ fx(b.size_mm, 2) }} mm {{ b.stone_code }}
+                          @if (b.locked) {
+                            (locked)
+                          }
+                          = {{ fx(b.line_weight_g, 4) }} g
                         </li>
                       }
                     </ul>
@@ -258,7 +319,10 @@
           <li>
             <strong>{{ statusLabel[h.to_status] }}</strong>
             <span class="muted">
-              · {{ h.changed_at | date: 'medium' }}@if (h.changed_by_name) { · {{ h.changed_by_name }} }
+              · {{ h.changed_at | date: 'medium' }}
+              @if (h.changed_by_name) {
+                · {{ h.changed_by_name }}
+              }
             </span>
             @if (h.note) {
               <div class="note">“{{ h.note }}”</div>

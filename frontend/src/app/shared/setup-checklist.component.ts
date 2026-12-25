@@ -158,6 +158,8 @@ export class SetupChecklistComponent {
   }
 
   protected tabLabel(tab: SetupItem['tab']): string {
-    return { alloys: 'Alloys', matrix: 'Stone matrix', categories: 'Categories & tags', '': '' }[tab];
+    return { alloys: 'Alloys', matrix: 'Stone matrix', categories: 'Categories & tags', '': '' }[
+      tab
+    ];
   }
 }

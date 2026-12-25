@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { Order } from '../../core/models';
-import { orderHasFiles, orderKinds, orderZipNotes, orderZipSummary } from './order-download-dialog.component';
+import {
+  orderHasFiles,
+  orderKinds,
+  orderZipNotes,
+  orderZipSummary,
+} from './order-download-dialog.component';
 
 const file = { name: 'a', sha256: 'x', size_bytes: 1 };
 const order = (...lines: { stl?: boolean; dm?: boolean }[]) =>
   ({
-    lines: lines.map((l) => ({ snapshot: { file_stl: l.stl ? file : null, file_3dm: l.dm ? file : null } })),
+    lines: lines.map((l) => ({
+      snapshot: { file_stl: l.stl ? file : null, file_3dm: l.dm ? file : null },
+    })),
   }) as unknown as Order;
 
 describe('orderKinds', () => {
@@ -34,8 +41,12 @@ describe('orderZipSummary', () => {
   });
 
   it('says so when there is nothing to download', () => {
-    expect(orderZipSummary({ files: 0, bytes: 0, lines: 1, package: false }, '3dm')).toBe('None of the 1 line has a 3dm file.');
-    expect(orderZipSummary({ files: 0, bytes: 0, lines: 2, package: true }, 'package')).toContain('still holds the job bags');
+    expect(orderZipSummary({ files: 0, bytes: 0, lines: 1, package: false }, '3dm')).toBe(
+      'None of the 1 line has a 3dm file.',
+    );
+    expect(orderZipSummary({ files: 0, bytes: 0, lines: 2, package: true }, 'package')).toContain(
+      'still holds the job bags',
+    );
   });
 });
 

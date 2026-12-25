@@ -16,12 +16,12 @@ import { DesignImportResult } from '../../core/models';
       <p class="muted">
         Paste rows copied from a spreadsheet, or choose a CSV file. Columns, in order:
         <span class="mono">code, name, category, tags, volume_mm3, ref_weight_g, ref_metal</span>.
-        Leave <span class="mono">code</span> empty to get the next automatic code (LR0001,
-        LR0002, …) from the category's prefix, or type your own, such as
+        Leave <span class="mono">code</span> empty to get the next automatic code (LR0001, LR0002,
+        …) from the category's prefix, or type your own, such as
         <span class="mono">Lakshmiji-1-1</span> (letters and digits joined by - or _, no spaces;
-        capitals do not count when codes are compared). A row with a category starts a new design; a row with
-        no category adds another variation to the design above it. Put several tags in one cell
-        separated by <span class="mono">;</span> (write <span class="mono">Group:Name</span>
+        capitals do not count when codes are compared). A row with a category starts a new design; a
+        row with no category adds another variation to the design above it. Put several tags in one
+        cell separated by <span class="mono">;</span> (write <span class="mono">Group:Name</span>
         if a tag name exists in two groups). Give each variation either a volume, or a reference
         weight with its alloy. Categories (with a code prefix), tags and alloys must already exist.
         A category without a prefix can only take rows that bring their own code. Existing designs

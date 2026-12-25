@@ -171,7 +171,9 @@ export function ago(iso: string, now: Date = new Date()): string {
                     <td data-label="Result">
                       <span class="state" [class]="state(r)">{{ label(r) }}</span>
                     </td>
-                    <td data-label="Database" class="num">{{ r.db_bytes ? bytes(r.db_bytes) : '' }}</td>
+                    <td data-label="Database" class="num">
+                      {{ r.db_bytes ? bytes(r.db_bytes) : '' }}
+                    </td>
                     <td data-label="Files">{{ files(r) }}</td>
                     <td data-label="Problem" class="problem">{{ r.error }}</td>
                   </tr>

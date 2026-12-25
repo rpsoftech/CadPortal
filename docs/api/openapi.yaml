@@ -2138,6 +2138,63 @@ paths:
             application/json:
               schema: {type: object, properties: {enabled: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/stall/designs:
+    get:
+      tags: [Exhibitions]
+      summary: "Design lookup for stall staff (stall roles)"
+      description: "Code, name, default size and the gross weight per metal of the first variation, heaviest alloy first. No CAD files, costing, stones or net weight, so Reception can use it."
+      parameters: [{name: q, in: query, schema: {type: string}}, {$ref: "#/components/parameters/Limit"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer, format: int64}
+                    code: {type: string, example: Lakshmiji-1-1}
+                    name: {type: string}
+                    size: {type: string}
+                    weights:
+                      type: array
+                      items: {type: object, properties: {metal: {type: string, example: 22KY}, gross_g: {type: string, example: "3.550", description: "Empty when not known"}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/settings:
+    get:
+      tags: [Exhibitions]
+      summary: "Portal settings (admin)"
+      description: "WhatsApp HTTP API 2 server address, whether a token is saved (its last 4 characters only, never the token), and the public portal address. Values saved here win over the server's environment settings."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Settings"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    put:
+      tags: [Exhibitions]
+      summary: "Change portal settings (admin)"
+      description: "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                whatsapp_api_url: {type: string, example: "https://wa.example.com"}
+                whatsapp_api_token: {type: string, writeOnly: true}
+                public_base_url: {type: string, example: "https://staging.example.com"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Settings"}
+        "400": {$ref: "#/components/responses/BadRequest"}
   /api/v1/customers:
     get:
       tags: [Exhibitions]
@@ -2238,7 +2295,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [name, mobile], properties: {name: {type: string}, mobile: {type: string}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}, whatsapp_consent: {type: boolean}}}
+            schema: {type: object, required: [name, mobile], properties: {name: {type: string}, country_code: {type: string, example: "91", description: "Empty means India"}, mobile: {type: string, description: "Without the country code"}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}, whatsapp_consent: {type: boolean}}}
       responses:
         "200":
           description: OK
@@ -2258,7 +2315,7 @@ paths:
     post:
       tags: [Exhibitions]
       summary: "Item tags for a thermal label printer, one tag per page (stall roles)"
-      description: "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the net weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them."
+      description: "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them."
       requestBody:
         required: true
         content:
@@ -3173,12 +3230,22 @@ components:
         form_open: {type: boolean}
         visitors: {type: integer}
         orders: {type: integer}
+    Settings:
+      type: object
+      properties:
+        whatsapp_api_url: {type: string}
+        whatsapp_token_set: {type: boolean}
+        whatsapp_token_last4: {type: string}
+        public_base_url: {type: string}
+        env_whatsapp: {type: boolean, description: "The server's environment has a WhatsApp address and token"}
+        env_public_base_url: {type: string}
     CustomerInput:
       type: object
       required: [name, mobile]
       properties:
         name: {type: string}
-        mobile: {type: string, description: "Typed freely; stored as digits with the country code (a 10-digit number is Indian)"}
+        country_code: {type: string, example: "91", description: "Digits without the +; empty means India (91). A number typed with + or 00 in front carries its own code."}
+        mobile: {type: string, description: "The number without its country code; spaces, dashes, a typed + and leading zeros are stripped. Unique together with country_code."}
         city: {type: string}
         shop_name: {type: string}
         customer_type: {type: string, enum: ["", retail, wholesale]}
@@ -3190,7 +3257,8 @@ components:
       properties:
         id: {type: integer, format: int64}
         name: {type: string}
-        mobile: {type: string, example: "919876543210"}
+        country_code: {type: string, example: "91"}
+        mobile: {type: string, example: "9876543210", description: "Without the country code; WhatsApp gets country_code + mobile"}
         city: {type: string}
         shop_name: {type: string}
         customer_type: {type: string}

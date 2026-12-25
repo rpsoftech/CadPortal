@@ -64,9 +64,7 @@ export function copyName(name: string): string {
           <p class="muted">This design has no variations; only the design itself is copied.</p>
         }
 
-        <mat-checkbox formControlName="copyTags"
-          >Copy the tags ({{ data.tagCount }})</mat-checkbox
-        >
+        <mat-checkbox formControlName="copyTags">Copy the tags ({{ data.tagCount }})</mat-checkbox>
 
         <p class="note">
           Each copied variation keeps its base input and stone seats; weights are worked out again.

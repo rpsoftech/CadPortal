@@ -32,8 +32,8 @@ export interface OrderCloneData {
       <mat-dialog-content class="col">
         <p>
           Makes a new draft with the same quantities, in {{ data.order.metal_code }} ·
-          {{ data.order.stone_code }}, using the designs as they are <strong>today</strong>. Afterwards you
-          see what differs from the old order.
+          {{ data.order.stone_code }}, using the designs as they are <strong>today</strong>.
+          Afterwards you see what differs from the old order.
         </p>
         <mat-form-field appearance="outline">
           <mat-label>Title / buyer</mat-label>
@@ -52,7 +52,8 @@ export interface OrderCloneData {
               <ul>
                 @for (p of problems(); track $index) {
                   <li>
-                    <span class="mono">{{ p.variation_code || '#' + p.variation_id }}</span>: {{ p.message }}
+                    <span class="mono">{{ p.variation_code || '#' + p.variation_id }}</span>:
+                    {{ p.message }}
                   </li>
                 }
               </ul>
@@ -62,14 +63,19 @@ export interface OrderCloneData {
       </mat-dialog-content>
       <mat-dialog-actions align="end">
         <button matButton mat-dialog-close>Cancel</button>
-        <button matButton="filled" (click)="clone()" [disabled]="busy() || name.invalid">Make new draft</button>
+        <button matButton="filled" (click)="clone()" [disabled]="busy() || name.invalid">
+          Make new draft
+        </button>
       </mat-dialog-actions>
     } @else {
       <h2 mat-dialog-title>{{ result()!.order.number }} created</h2>
       <mat-dialog-content class="col">
         <p role="status">
-          {{ result()!.diff.unchanged }} line{{ result()!.diff.unchanged === 1 ? '' : 's' }} unchanged,
-          {{ result()!.diff.changed }} changed, {{ result()!.diff.unavailable }} left out.
+          {{ result()!.diff.unchanged }} line{{
+            result()!.diff.unchanged === 1 ? '' : 's'
+          }}
+          unchanged, {{ result()!.diff.changed }} changed, {{ result()!.diff.unavailable }} left
+          out.
         </p>
         @for (l of changedLines(); track $index) {
           <section class="diff" [attr.aria-label]="l.variation_code + ' ' + l.status">
@@ -154,7 +160,10 @@ export class OrderCloneDialogComponent {
     this.error.set('');
     this.problems.set([]);
     this.api
-      .cloneOrder(this.data.order.id, { name: this.name.value.trim(), skip_unavailable: this.skip.value })
+      .cloneOrder(this.data.order.id, {
+        name: this.name.value.trim(),
+        skip_unavailable: this.skip.value,
+      })
       .subscribe({
         next: (r) => {
           this.result.set(r);

@@ -51,57 +51,113 @@ type mediaBody struct {
 	Base64   string   `json:"base64"`
 }
 
-// SendText sends one text message to one number.
-func (c *Client) SendText(ctx context.Context, to, msg string) error {
-	return c.post(ctx, "/v1/send_message", to, textBody{To: []string{to}, Msg: msg})
+// Results says, for each number a message went to, whether it was sent: nil means sent.
+type Results map[string]error
+
+// Digits makes one recipient the way the server wants it: the country code and number as digits
+// only, with no +, spaces, dashes or leading zeros ("+91 98765-43210" becomes "919876543210").
+func Digits(n string) string {
+	var b strings.Builder
+	for _, r := range n {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimLeft(b.String(), "0")
 }
 
-// SendDocument sends a file (the order slip PDF) with a caption to one number.
-func (c *Client) SendDocument(ctx context.Context, to, fileName string, data []byte, caption string) error {
-	return c.post(ctx, "/v1/send_media_64", to, mediaBody{
-		To: []string{to}, Msg: caption, FileName: fileName, Base64: base64.StdEncoding.EncodeToString(data),
+// recipients cleans the numbers and drops empty and repeated ones, keeping their order.
+func recipients(to []string) ([]string, error) {
+	out := make([]string, 0, len(to))
+	seen := map[string]bool{}
+	for _, n := range to {
+		d := Digits(n)
+		if len(d) < 8 || len(d) > 15 {
+			return nil, fmt.Errorf("%q is not a phone number with its country code", n)
+		}
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no number to send to")
+	}
+	return out, nil
+}
+
+// SendText sends one text message to every number in to, in one call to the server.
+func (c *Client) SendText(ctx context.Context, to []string, msg string) (Results, error) {
+	nums, err := recipients(to)
+	if err != nil {
+		return nil, err
+	}
+	return c.post(ctx, "/v1/send_message", nums, textBody{To: nums, Msg: msg})
+}
+
+// SendDocument sends a file (the order slip PDF) with a caption to every number in to, in one call.
+func (c *Client) SendDocument(ctx context.Context, to []string, fileName string, data []byte, caption string) (Results, error) {
+	nums, err := recipients(to)
+	if err != nil {
+		return nil, err
+	}
+	return c.post(ctx, "/v1/send_media_64", nums, mediaBody{
+		To: nums, Msg: caption, FileName: fileName, Base64: base64.StdEncoding.EncodeToString(data),
 	})
 }
 
-func (c *Client) post(ctx context.Context, path, to string, body any) error {
+// post sends the body and reads the server's answer: a map from number to false (not sent) or a
+// receipt. An error return means nothing is known to have been sent.
+func (c *Client) post(ctx context.Context, path string, nums []string, body any) (Results, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Token", c.Token)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("WhatsApp server unreachable: %w", scrub(err, c.Token))
+		return nil, fmt.Errorf("WhatsApp server unreachable: %w", scrub(err, c.Token))
 	}
 	defer resp.Body.Close()
-	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("WhatsApp server answered %d: %s", resp.StatusCode, serverMessage(payload))
+		return nil, fmt.Errorf("WhatsApp server answered %d: %s", resp.StatusCode, serverMessage(payload))
 	}
 	var results map[string]any
 	if err := json.Unmarshal(payload, &results); err != nil {
-		return fmt.Errorf("WhatsApp server answered something unreadable")
+		return nil, fmt.Errorf("WhatsApp server answered something unreadable")
 	}
+	out := make(Results, len(nums))
 	if ok, found := results["success"].(bool); found && len(results) == 1 { // a headless (fire and forget) answer
-		if ok {
-			return nil
+		for _, n := range nums {
+			if !ok {
+				out[n] = ErrNotOnWhatsApp
+			} else {
+				out[n] = nil
+			}
 		}
-		return ErrNotOnWhatsApp
+		return out, nil
 	}
-	switch v := results[to].(type) {
-	case nil:
-		return fmt.Errorf("WhatsApp server gave no result for %s", to)
-	case bool:
-		if !v {
-			return ErrNotOnWhatsApp
+	for _, n := range nums {
+		switch v := results[n].(type) {
+		case nil:
+			out[n] = fmt.Errorf("WhatsApp server gave no result for %s", n)
+		case bool:
+			if v {
+				out[n] = nil
+			} else {
+				out[n] = ErrNotOnWhatsApp
+			}
+		default:
+			out[n] = nil // a send receipt object
 		}
 	}
-	return nil // a send receipt object, or true
+	return out, nil
 }
 
 // serverMessage picks the server's own error message out of its JSON, or a short piece of the body.

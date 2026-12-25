@@ -8,11 +8,12 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
+import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE } from '../../core/country-codes';
 import { toApiError } from '../../core/errors';
 import { CustomerType, ExhibitionsApi } from '../../core/exhibitions-api';
 
-/** Ten digits (an Indian mobile), or + and a country code; spaces and dashes are fine. */
-export const MOBILE_PATTERN = /^\s*(\+|00)?[\d\s\-().]{8,20}\s*$/;
+/** The number without its country code (picked beside it); spaces and dashes are fine. */
+export const MOBILE_PATTERN = /^\s*(\+|00)?[\d\s\-().]{4,20}\s*$/;
 
 /**
  * The visitor form a stall QR code opens: no sign-in. A visitor (or staff on their behalf) leaves
@@ -79,19 +80,29 @@ export const MOBILE_PATTERN = /^\s*(\+|00)?[\d\s\-().]{8,20}\s*$/;
                   <input matInput formControlName="name" autocomplete="name" required />
                   <mat-error>Please write your name</mat-error>
                 </mat-form-field>
-                <mat-form-field appearance="outline">
-                  <mat-label>Mobile number (WhatsApp)</mat-label>
-                  <input
-                    matInput
-                    formControlName="mobile"
-                    type="tel"
-                    inputmode="tel"
-                    autocomplete="tel"
-                    required
-                  />
-                  <mat-hint>10 digits, or + and your country code</mat-hint>
-                  <mat-error>Please write a mobile number</mat-error>
-                </mat-form-field>
+                <div class="phone">
+                  <mat-form-field appearance="outline" class="cc">
+                    <mat-label>Code</mat-label>
+                    <mat-select formControlName="cc" aria-label="Country code">
+                      @for (k of codes; track k.code) {
+                        <mat-option [value]="k.code">+{{ k.code }} {{ k.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" class="num">
+                    <mat-label>Mobile number (WhatsApp)</mat-label>
+                    <input
+                      matInput
+                      formControlName="mobile"
+                      type="tel"
+                      inputmode="tel"
+                      autocomplete="tel"
+                      required
+                    />
+                    <mat-hint>Without the country code</mat-hint>
+                    <mat-error>Please write a mobile number</mat-error>
+                  </mat-form-field>
+                </div>
                 <mat-form-field appearance="outline">
                   <mat-label>City</mat-label>
                   <input matInput formControlName="city" autocomplete="address-level2" />
@@ -131,6 +142,16 @@ export const MOBILE_PATTERN = /^\s*(\+|00)?[\d\s\-().]{8,20}\s*$/;
     </div>
   `,
   styles: `
+    .phone {
+      display: flex;
+      gap: 8px;
+    }
+    .phone .cc {
+      flex: 0 0 120px;
+    }
+    .phone .num {
+      flex: 1;
+    }
     .wrap {
       max-width: 480px;
       margin: 16px auto;
@@ -173,12 +194,14 @@ export class VisitComponent {
   protected readonly error = signal('');
   protected readonly done = signal(false);
   protected readonly link = signal('');
+  protected readonly codes = COUNTRY_CODES;
 
   protected readonly form = new FormGroup({
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(120)],
     }),
+    cc: new FormControl(DEFAULT_COUNTRY_CODE, { nonNullable: true }),
     mobile: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.pattern(MOBILE_PATTERN)],
@@ -205,6 +228,7 @@ export class VisitComponent {
     this.api
       .submitVisit(this.token(), {
         name: v.name.trim(),
+        country_code: v.cc,
         mobile: v.mobile,
         city: v.city.trim(),
         shop_name: v.shop.trim(),
@@ -228,6 +252,7 @@ export class VisitComponent {
   reset(): void {
     this.form.reset({
       name: '',
+      cc: DEFAULT_COUNTRY_CODE,
       mobile: '',
       city: '',
       shop: '',
