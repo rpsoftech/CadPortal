@@ -77,7 +77,7 @@ INSERT INTO customers (name, country_code, mobile, city, shop_name, customer_typ
                        first_exhibition_id, source, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::boolean,
         CASE WHEN $8::boolean THEN now() END, $9, $10, $11)
-RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code
+RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at
 `
 
 type CreateCustomerParams struct {
@@ -125,6 +125,7 @@ func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
 	)
 	return i, err
 }
@@ -256,7 +257,7 @@ func (q *Queries) FindDesignForOrder(ctx context.Context, lower string) (FindDes
 }
 
 const getCustomer = `-- name: GetCustomer :one
-SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code FROM customers WHERE id = $1
+SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at FROM customers WHERE id = $1
 `
 
 func (q *Queries) GetCustomer(ctx context.Context, id int64) (Customer, error) {
@@ -278,12 +279,13 @@ func (q *Queries) GetCustomer(ctx context.Context, id int64) (Customer, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
 	)
 	return i, err
 }
 
 const getCustomerByPhone = `-- name: GetCustomerByPhone :one
-SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code FROM customers WHERE country_code = $1 AND mobile = $2
+SELECT id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at FROM customers WHERE country_code = $1 AND mobile = $2
 `
 
 type GetCustomerByPhoneParams struct {
@@ -310,6 +312,7 @@ func (q *Queries) GetCustomerByPhone(ctx context.Context, arg GetCustomerByPhone
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
 	)
 	return i, err
 }
@@ -592,7 +595,7 @@ func (q *Queries) ListCustomerWhatsappMessages(ctx context.Context, customerID p
 }
 
 const listCustomers = `-- name: ListCustomers :many
-SELECT c.id, c.name, c.mobile, c.city, c.shop_name, c.customer_type, c.gst_number, c.whatsapp_consent, c.consent_at, c.first_exhibition_id, c.source, c.created_by, c.created_at, c.updated_at, c.country_code, count(*) OVER ()::int AS total
+SELECT c.id, c.name, c.mobile, c.city, c.shop_name, c.customer_type, c.gst_number, c.whatsapp_consent, c.consent_at, c.first_exhibition_id, c.source, c.created_by, c.created_at, c.updated_at, c.country_code, c.whatsapp_verified_at, count(*) OVER ()::int AS total
 FROM customers c
 WHERE ($1::text = '' OR c.name ILIKE '%' || $1 || '%' OR (c.country_code || c.mobile) LIKE '%' || $1 || '%'
        OR c.city ILIKE '%' || $1 || '%' OR c.shop_name ILIKE '%' || $1 || '%')
@@ -610,22 +613,23 @@ type ListCustomersParams struct {
 }
 
 type ListCustomersRow struct {
-	ID                int64              `json:"id"`
-	Name              string             `json:"name"`
-	Mobile            string             `json:"mobile"`
-	City              string             `json:"city"`
-	ShopName          string             `json:"shop_name"`
-	CustomerType      string             `json:"customer_type"`
-	GstNumber         string             `json:"gst_number"`
-	WhatsappConsent   bool               `json:"whatsapp_consent"`
-	ConsentAt         pgtype.Timestamptz `json:"consent_at"`
-	FirstExhibitionID pgtype.Int8        `json:"first_exhibition_id"`
-	Source            string             `json:"source"`
-	CreatedBy         pgtype.Int8        `json:"created_by"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	CountryCode       string             `json:"country_code"`
-	Total             int32              `json:"total"`
+	ID                 int64              `json:"id"`
+	Name               string             `json:"name"`
+	Mobile             string             `json:"mobile"`
+	City               string             `json:"city"`
+	ShopName           string             `json:"shop_name"`
+	CustomerType       string             `json:"customer_type"`
+	GstNumber          string             `json:"gst_number"`
+	WhatsappConsent    bool               `json:"whatsapp_consent"`
+	ConsentAt          pgtype.Timestamptz `json:"consent_at"`
+	FirstExhibitionID  pgtype.Int8        `json:"first_exhibition_id"`
+	Source             string             `json:"source"`
+	CreatedBy          pgtype.Int8        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	CountryCode        string             `json:"country_code"`
+	WhatsappVerifiedAt pgtype.Timestamptz `json:"whatsapp_verified_at"`
+	Total              int32              `json:"total"`
 }
 
 // q matches name, mobile, city or shop name; exhibition_id (0 = all) keeps visitors of one exhibition.
@@ -659,6 +663,7 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.CountryCode,
+			&i.WhatsappVerifiedAt,
 			&i.Total,
 		); err != nil {
 			return nil, err
@@ -1178,6 +1183,15 @@ func (q *Queries) LogWhatsappMessage(ctx context.Context, arg LogWhatsappMessage
 	return i, err
 }
 
+const markCustomerVerified = `-- name: MarkCustomerVerified :exec
+UPDATE customers SET whatsapp_verified_at = now() WHERE id = $1
+`
+
+func (q *Queries) MarkCustomerVerified(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markCustomerVerified, id)
+	return err
+}
+
 const markExhibitionOrderSent = `-- name: MarkExhibitionOrderSent :exec
 UPDATE exhibition_orders SET whatsapp_sent_at = now() WHERE id = $1
 `
@@ -1259,7 +1273,7 @@ UPDATE customers SET name = $1, city = $2, shop_name = $3, customer_type = $4,
     consent_at = CASE WHEN NOT $6::boolean THEN NULL
                       WHEN whatsapp_consent THEN consent_at ELSE now() END,
     whatsapp_consent = $6::boolean
-WHERE id = $7 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code
+WHERE id = $7 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at
 `
 
 type UpdateCustomerParams struct {
@@ -1300,6 +1314,53 @@ func (q *Queries) UpdateCustomer(ctx context.Context, arg UpdateCustomerParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
+	)
+	return i, err
+}
+
+const updateCustomerFromVisitor = `-- name: UpdateCustomerFromVisitor :one
+UPDATE customers SET name = $1, city = $2, shop_name = $3,
+    customer_type = CASE WHEN $4::text = '' THEN customer_type ELSE $4::text END,
+    whatsapp_verified_at = now()
+WHERE id = $5 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at
+`
+
+type UpdateCustomerFromVisitorParams struct {
+	Name         string `json:"name"`
+	City         string `json:"city"`
+	ShopName     string `json:"shop_name"`
+	CustomerType string `json:"customer_type"`
+	ID           int64  `json:"id"`
+}
+
+// A visitor who proved their number with a WhatsApp code may correct their own details.
+func (q *Queries) UpdateCustomerFromVisitor(ctx context.Context, arg UpdateCustomerFromVisitorParams) (Customer, error) {
+	row := q.db.QueryRow(ctx, updateCustomerFromVisitor,
+		arg.Name,
+		arg.City,
+		arg.ShopName,
+		arg.CustomerType,
+		arg.ID,
+	)
+	var i Customer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Mobile,
+		&i.City,
+		&i.ShopName,
+		&i.CustomerType,
+		&i.GstNumber,
+		&i.WhatsappConsent,
+		&i.ConsentAt,
+		&i.FirstExhibitionID,
+		&i.Source,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
 	)
 	return i, err
 }
@@ -1416,4 +1477,33 @@ func (q *Queries) UpsertVisit(ctx context.Context, arg UpsertVisitParams) (Exhib
 		&i.LastSeenAt,
 	)
 	return i, err
+}
+
+const useOTPProof = `-- name: UseOTPProof :execrows
+UPDATE otp_challenges SET proof_used_at = now()
+WHERE proof_hash = $1 AND country_code = $2 AND mobile = $3 AND purpose = $4
+  AND proof_used_at IS NULL AND verified_at > now() - $5::interval
+`
+
+type UseOTPProofParams struct {
+	ProofHash   pgtype.Text     `json:"proof_hash"`
+	CountryCode string          `json:"country_code"`
+	Mobile      string          `json:"mobile"`
+	Purpose     string          `json:"purpose"`
+	MaxAge      pgtype.Interval `json:"max_age"`
+}
+
+// A checked WhatsApp code's proof is spent once, within max_age of the check, for that number only.
+func (q *Queries) UseOTPProof(ctx context.Context, arg UseOTPProofParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useOTPProof,
+		arg.ProofHash,
+		arg.CountryCode,
+		arg.Mobile,
+		arg.Purpose,
+		arg.MaxAge,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

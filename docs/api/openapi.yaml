@@ -2195,6 +2195,53 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Settings"}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/lookup:
+    get:
+      tags: [Exhibitions]
+      summary: "The customer saved for a number (stall roles)"
+      description: "For prefilling a returning customer. 404 when the number is not in the list."
+      parameters: [{name: country_code, in: query, schema: {type: string, example: "91"}}, {name: mobile, in: query, required: true, schema: {type: string}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Customer"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/otp:
+    post:
+      tags: [Exhibitions]
+      summary: "Send a WhatsApp code to a customer at the stall (stall roles)"
+      description: "Three codes per number per 15 minutes; the code is valid for 10 minutes. 409 when WhatsApp is not set up or the send failed."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [mobile], properties: {country_code: {type: string, example: "91"}, mobile: {type: string}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {country_code: {type: string}, mobile: {type: string}, expires_in_seconds: {type: integer}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/otp/check:
+    post:
+      tags: [Exhibitions]
+      summary: "Check the code the customer read out (stall roles)"
+      description: "Five tries per code. The proof goes in otp_proof when adding the customer; saving without one is allowed and noted on the customer."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [mobile, code], properties: {country_code: {type: string}, mobile: {type: string}, code: {type: string, example: "123456"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {otp_proof: {type: string, description: "Send with the form or the new customer; works once, for 30 minutes"}, known: {type: object, nullable: true, description: "Visitor form only: the details saved for this number", properties: {name: {type: string}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
   /api/v1/customers:
     get:
       tags: [Exhibitions]
@@ -2271,6 +2318,42 @@ paths:
             application/json:
               schema: {type: object}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/public/visit/{token}/otp:
+    post:
+      tags: [Exhibitions]
+      parameters: [{name: token, in: path, required: true, schema: {type: string}}]
+      summary: "Send a WhatsApp code to the visitor (no login)"
+      description: "The same answer whether the number is known. Limited per number and per address."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [mobile], properties: {country_code: {type: string, example: "91"}, mobile: {type: string}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {country_code: {type: string}, mobile: {type: string}, expires_in_seconds: {type: integer}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/public/visit/{token}/otp/check:
+    post:
+      tags: [Exhibitions]
+      parameters: [{name: token, in: path, required: true, schema: {type: string}}]
+      summary: "Check the visitor code (no login)"
+      description: "Once right, answers a proof and the details already saved for this number, so a returning visitor need not type them again."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [mobile, code], properties: {country_code: {type: string}, mobile: {type: string}, code: {type: string, example: "123456"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {otp_proof: {type: string, description: "Send with the form or the new customer; works once, for 30 minutes"}, known: {type: object, nullable: true, description: "Visitor form only: the details saved for this number", properties: {name: {type: string}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
   /api/v1/public/visit/{token}:
     get:
       tags: [Exhibitions]
@@ -2282,7 +2365,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {type: object, properties: {name: {type: string}, place: {type: string}, starts_on: {type: string}, ends_on: {type: string}, open: {type: boolean}}}
+              schema: {type: object, properties: {name: {type: string}, place: {type: string}, starts_on: {type: string}, ends_on: {type: string}, open: {type: boolean}, otp_required: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
     post:
@@ -2295,7 +2378,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [name, mobile], properties: {name: {type: string}, country_code: {type: string, example: "91", description: "Empty means India"}, mobile: {type: string, description: "Without the country code"}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}, whatsapp_consent: {type: boolean}}}
+            schema: {type: object, required: [name, mobile], properties: {name: {type: string}, country_code: {type: string, example: "91", description: "Empty means India"}, mobile: {type: string, description: "Without the country code"}, otp_proof: {type: string, description: "Required when otp_required is true on the GET"}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}, whatsapp_consent: {type: boolean}}}
       responses:
         "200":
           description: OK
@@ -3251,6 +3334,7 @@ components:
         customer_type: {type: string, enum: ["", retail, wholesale]}
         gst_number: {type: string}
         whatsapp_consent: {type: boolean}
+        otp_proof: {type: string, description: "POST only: proof from /customers/otp/check; without it the number is saved as not checked"}
         exhibition_id: {type: integer, format: int64, description: "POST only: record the customer as a visitor"}
     Customer:
       type: object
@@ -3264,6 +3348,7 @@ components:
         customer_type: {type: string}
         whatsapp_consent: {type: boolean}
         source: {type: string, enum: [staff, visitor_form, import]}
+        whatsapp_verified_at: {type: string, format: date-time, nullable: true, description: "When the number was last proven with a WhatsApp code"}
         existing: {type: boolean}
     ExhibitionOrderInput:
       type: object

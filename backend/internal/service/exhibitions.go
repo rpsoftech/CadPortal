@@ -285,6 +285,9 @@ type CustomerInput struct {
 	CustomerType    string `json:"customer_type"` // "", retail or wholesale
 	GSTNumber       string `json:"gst_number"`
 	WhatsappConsent bool   `json:"whatsapp_consent"`
+	// OTPProof is the proof from a checked WhatsApp code for this number. Staff may save without
+	// one (the skip button); the visitor form needs one whenever WhatsApp sending is set up.
+	OTPProof string `json:"otp_proof"`
 }
 
 func checkCustomer(in CustomerInput) (CustomerInput, error) {
@@ -334,6 +337,24 @@ func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in Custom
 		c, existing, err := upsertCustomer(ctx, q, in, exhibitionID, "staff", uid)
 		if err != nil {
 			return err
+		}
+		if in.OTPProof != "" {
+			if err := useOTPProof(ctx, q, OTPPurposeStaff, in.CountryCode, in.Mobile, in.OTPProof); err != nil {
+				return err
+			}
+			if err := q.MarkCustomerVerified(ctx, c.ID); err != nil {
+				return err
+			}
+			if c, err = q.GetCustomer(ctx, c.ID); err != nil {
+				return err
+			}
+		} else if !existing || !c.WhatsappVerifiedAt.Valid {
+			if _, err := q.AddCustomerRemark(ctx, db.AddCustomerRemarkParams{
+				CustomerID: c.ID, ExhibitionID: pgtype.Int8{Int64: exhibitionID, Valid: exhibitionID > 0},
+				Body: otpSkippedNotice, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+			}); err != nil {
+				return err
+			}
 		}
 		out = SavedCustomer{Customer: c, Existing: existing}
 		if exhibitionID > 0 {
@@ -416,6 +437,7 @@ func (s *Service) ListCustomers(ctx context.Context, f CustomerFilter) ([]db.Cus
 			ID: r.ID, Name: r.Name, CountryCode: r.CountryCode, Mobile: r.Mobile, City: r.City, ShopName: r.ShopName, CustomerType: r.CustomerType,
 			GstNumber: r.GstNumber, WhatsappConsent: r.WhatsappConsent, ConsentAt: r.ConsentAt,
 			FirstExhibitionID: r.FirstExhibitionID, Source: r.Source, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			WhatsappVerifiedAt: r.WhatsappVerifiedAt,
 		}
 	}
 	return out, total, nil
@@ -485,6 +507,8 @@ type PublicExhibition struct {
 	StartsOn string `json:"starts_on"`
 	EndsOn   string `json:"ends_on"`
 	Open     bool   `json:"open"`
+	// OTPRequired is true when the visitor must check their number with a WhatsApp code first.
+	OTPRequired bool `json:"otp_required"`
 }
 
 func (s *Service) publicExhibition(ctx context.Context, token string) (db.Exhibition, error) {
@@ -501,7 +525,39 @@ func (s *Service) GetPublicExhibition(ctx context.Context, token string) (Public
 		return PublicExhibition{}, err
 	}
 	v := s.exhibitionView(e, 0, 0, "")
-	return PublicExhibition{Name: v.Name, Place: v.Place, StartsOn: v.StartsOn, EndsOn: v.EndsOn, Open: e.FormOpen}, nil
+	return PublicExhibition{Name: v.Name, Place: v.Place, StartsOn: v.StartsOn, EndsOn: v.EndsOn, Open: e.FormOpen,
+		OTPRequired: s.WhatsAppEnabled(ctx)}, nil
+}
+
+// SendVisitorOTP sends a code to the number a visitor typed on an open exhibition form.
+func (s *Service) SendVisitorOTP(ctx context.Context, token string, in OTPInput, ip string) (OTPSent, error) {
+	e, err := s.publicExhibition(ctx, token)
+	if err != nil {
+		return OTPSent{}, err
+	}
+	if !e.FormOpen {
+		return OTPSent{}, conflictf("this form is closed")
+	}
+	return s.SendOTP(ctx, OTPPurposeVisitor, e.ID, e.Name, in, ip, 0)
+}
+
+// CheckVisitorOTP checks the code a visitor typed; once right it answers their saved details.
+func (s *Service) CheckVisitorOTP(ctx context.Context, token string, in OTPInput) (OTPChecked, error) {
+	e, err := s.publicExhibition(ctx, token)
+	if err != nil {
+		return OTPChecked{}, err
+	}
+	return s.CheckOTP(ctx, OTPPurposeVisitor, e.ID, in)
+}
+
+// FindCustomerByPhone is the staff lookup behind prefilling a returning customer.
+func (s *Service) FindCustomerByPhone(ctx context.Context, countryCode, mobile string) (db.Customer, error) {
+	cc, m, err := NormalizePhone(countryCode, mobile)
+	if err != nil {
+		return db.Customer{}, err
+	}
+	c, err := s.Q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: cc, Mobile: m})
+	return c, mapErr(err)
 }
 
 // VisitorFormResult is the same whether the visitor was new or already in the list, so the form
@@ -510,8 +566,10 @@ type VisitorFormResult struct {
 	AnnouncementLink string `json:"announcement_link"`
 }
 
-// SubmitVisitorForm records a visitor who filled in the form at the stall. It only ever adds: a new
-// mobile number becomes a customer; a known one is not changed, except that a consent tick is kept.
+// SubmitVisitorForm records a visitor who filled in the form at the stall. When WhatsApp sending is
+// set up the visitor must first prove the number with a WhatsApp code (CheckOTP); a proven visitor
+// may correct their own saved details. Without WhatsApp the form only adds: a known number is not
+// changed, except that a consent tick is kept.
 func (s *Service) SubmitVisitorForm(ctx context.Context, token string, in CustomerInput) (VisitorFormResult, error) {
 	e, err := s.publicExhibition(ctx, token)
 	if err != nil {
@@ -529,10 +587,30 @@ func (s *Service) SubmitVisitorForm(ctx context.Context, token string, in Custom
 	if err != nil {
 		return VisitorFormResult{}, err
 	}
+	needOTP := s.WhatsAppEnabled(ctx)
 	err = s.inTx(ctx, func(q *db.Queries) error {
+		proven := false
+		if needOTP || in.OTPProof != "" {
+			if err := useOTPProof(ctx, q, OTPPurposeVisitor, in.CountryCode, in.Mobile, in.OTPProof); err != nil {
+				return err
+			}
+			proven = true
+		}
 		c, existing, err := upsertCustomer(ctx, q, in, e.ID, "visitor_form", 0)
 		if err != nil {
 			return err
+		}
+		if proven {
+			// The visitor proved the number is theirs: their corrections to their own details stand.
+			if existing {
+				if c, err = q.UpdateCustomerFromVisitor(ctx, db.UpdateCustomerFromVisitorParams{
+					ID: c.ID, Name: in.Name, City: in.City, ShopName: in.ShopName, CustomerType: in.CustomerType,
+				}); err != nil {
+					return err
+				}
+			} else if err := q.MarkCustomerVerified(ctx, c.ID); err != nil {
+				return err
+			}
 		}
 		if existing && in.WhatsappConsent {
 			if err := q.GiveCustomerConsent(ctx, c.ID); err != nil {

@@ -1,4 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { catchError, map, of, switchMap } from 'rxjs';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -59,11 +61,51 @@ export interface CustomerDialogData {
             </mat-form-field>
             <mat-form-field appearance="outline" class="num">
               <mat-label>Mobile number</mat-label>
-              <input matInput formControlName="mobile" type="tel" inputmode="tel" required />
+              <input
+                matInput
+                formControlName="mobile"
+                type="tel"
+                inputmode="tel"
+                required
+                (blur)="lookup()"
+              />
               <mat-hint>Without the country code</mat-hint>
               <mat-error>A mobile number is required</mat-error>
             </mat-form-field>
           </div>
+          @if (found(); as f) {
+            <p class="note" role="status">
+              Already in the list as {{ f.name }}. Their details are filled in; your changes are
+              saved to the same customer.
+            </p>
+          }
+          @if (waOn()) {
+            @if (proof()) {
+              <p class="note" role="status">Number checked with a WhatsApp code.</p>
+            } @else if (!codeSent()) {
+              <div class="row">
+                <button matButton type="button" (click)="sendCode()" [disabled]="busy()">
+                  Send a code on WhatsApp
+                </button>
+                <span class="muted"
+                  >Or save without it: the customer is marked as not checked.</span
+                >
+              </div>
+            } @else {
+              <div class="row">
+                <mat-form-field appearance="outline">
+                  <mat-label>Code from their WhatsApp</mat-label>
+                  <input matInput [formControl]="code" inputmode="numeric" maxlength="6" />
+                </mat-form-field>
+                <button matButton="tonal" type="button" (click)="checkCode()" [disabled]="busy()">
+                  Check
+                </button>
+                <button matButton type="button" (click)="sendCode()" [disabled]="busy()">
+                  Send again
+                </button>
+              </div>
+            }
+          }
         }
         <mat-form-field appearance="outline">
           <mat-label>City</mat-label>
@@ -109,6 +151,9 @@ export interface CustomerDialogData {
     .phone .num {
       flex: 1;
     }
+    .note {
+      margin: 0 0 8px;
+    }
     .col {
       display: flex;
       flex-direction: column;
@@ -125,6 +170,18 @@ export class CustomerDialogComponent {
   protected readonly error = signal('');
   protected readonly fmt = formatMobile;
   protected readonly codes = COUNTRY_CODES;
+  protected readonly waOn = toSignal(
+    this.api.whatsappStatus().pipe(
+      map((r) => r.enabled),
+      catchError(() => of(false)),
+    ),
+    { initialValue: false },
+  );
+  protected readonly found = signal<Customer | null>(null);
+  protected readonly codeSent = signal(false);
+  protected readonly proof = signal('');
+  protected readonly code = new FormControl('', { nonNullable: true });
+  private lookedUp = '';
   private readonly c = this.data.customer;
   protected readonly form = new FormGroup({
     name: new FormControl(this.c?.name ?? '', {
@@ -143,6 +200,63 @@ export class CustomerDialogComponent {
     consent: new FormControl(this.c?.whatsapp_consent ?? false, { nonNullable: true }),
   });
 
+  /** A returning customer: fill in what is saved for the number, so staff need not type it again. */
+  lookup(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    const key = `${cc} ${mobile.trim()}`;
+    if (this.c || this.form.controls.mobile.invalid || key === this.lookedUp) return;
+    this.lookedUp = key;
+    this.api.lookupCustomer(cc, mobile).subscribe({
+      next: (c) => {
+        this.found.set(c);
+        this.form.patchValue({
+          name: c.name,
+          city: c.city,
+          shop: c.shop_name,
+          type: c.customer_type,
+          gst: c.gst_number,
+          consent: c.whatsapp_consent,
+        });
+        if (c.whatsapp_verified_at) this.proof.set('');
+      },
+      error: () => this.found.set(null),
+    });
+  }
+
+  sendCode(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    this.busy.set(true);
+    this.error.set('');
+    this.api.staffSendOtp(cc, mobile).subscribe({
+      next: () => {
+        this.codeSent.set(true);
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
+  checkCode(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    this.busy.set(true);
+    this.error.set('');
+    this.api.staffCheckOtp(cc, mobile, this.code.value.trim()).subscribe({
+      next: (r) => {
+        this.proof.set(r.otp_proof);
+        this.form.controls.cc.disable();
+        this.form.controls.mobile.disable();
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
   save(): void {
     const v = this.form.getRawValue();
     const body = {
@@ -157,9 +271,19 @@ export class CustomerDialogComponent {
     };
     this.busy.set(true);
     this.error.set('');
+    const found = this.found();
     const req = this.c
       ? this.api.updateCustomer(this.c.id, body)
-      : this.api.addCustomer({ ...body, exhibition_id: this.data.exhibitionId });
+      : this.api
+          .addCustomer({
+            ...body,
+            otp_proof: this.proof() || undefined,
+            exhibition_id: this.data.exhibitionId,
+          })
+          .pipe(
+            // A returning customer: adding records the visit; the edits go to the same record.
+            switchMap((c) => (found && c.existing ? this.api.updateCustomer(c.id, body) : of(c))),
+          );
     req.subscribe({
       next: (c) => this.ref.close(c),
       error: async (e) => {

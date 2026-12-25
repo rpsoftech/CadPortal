@@ -103,38 +103,84 @@ export const MOBILE_PATTERN = /^\s*(\+|00)?[\d\s\-().]{4,20}\s*$/;
                     <mat-error>Please write a mobile number</mat-error>
                   </mat-form-field>
                 </div>
-                <mat-form-field appearance="outline">
-                  <mat-label>City</mat-label>
-                  <input matInput formControlName="city" autocomplete="address-level2" />
-                </mat-form-field>
-                <mat-form-field appearance="outline">
-                  <mat-label>Shop or firm name</mat-label>
-                  <input matInput formControlName="shop" autocomplete="organization" />
-                </mat-form-field>
-                <mat-form-field appearance="outline">
-                  <mat-label>You are</mat-label>
-                  <mat-select formControlName="type">
-                    <mat-option value="">Prefer not to say</mat-option>
-                    <mat-option value="retail">Retailer</mat-option>
-                    <mat-option value="wholesale">Wholesaler</mat-option>
-                  </mat-select>
-                </mat-form-field>
-                <!-- Left empty by people; filled only by bots, which are then ignored. -->
-                <div class="hp" aria-hidden="true">
-                  <label
-                    >Website <input tabindex="-1" autocomplete="off" formControlName="website"
-                  /></label>
-                </div>
-                <mat-checkbox formControlName="consent">
-                  Send me new designs and updates on WhatsApp
-                </mat-checkbox>
-                @if (error()) {
-                  <div class="error-box" role="alert">{{ error() }}</div>
+                @if (e.otp_required && !proof()) {
+                  @if (!codeSent()) {
+                    <button
+                      matButton="filled"
+                      type="button"
+                      (click)="sendCode()"
+                      [disabled]="busy()"
+                    >
+                      Send me a code on WhatsApp
+                    </button>
+                  } @else {
+                    <p class="muted">We sent a 6-digit code to +{{ codeTo() }} on WhatsApp.</p>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Code from WhatsApp</mat-label>
+                      <input
+                        matInput
+                        [formControl]="code"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        maxlength="6"
+                      />
+                    </mat-form-field>
+                    <div class="row">
+                      <button
+                        matButton="filled"
+                        type="button"
+                        (click)="checkCode()"
+                        [disabled]="busy()"
+                      >
+                        Check the code
+                      </button>
+                      <button matButton type="button" (click)="sendCode()" [disabled]="busy()">
+                        Send again
+                      </button>
+                      <button matButton type="button" (click)="changeNumber()">
+                        Change number
+                      </button>
+                    </div>
+                  }
+                  @if (error()) {
+                    <div class="error-box" role="alert">{{ error() }}</div>
+                  }
+                } @else {
+                  <mat-form-field appearance="outline">
+                    <mat-label>City</mat-label>
+                    <input matInput formControlName="city" autocomplete="address-level2" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Shop or firm name</mat-label>
+                    <input matInput formControlName="shop" autocomplete="organization" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>You are</mat-label>
+                    <mat-select formControlName="type">
+                      <mat-option value="">Prefer not to say</mat-option>
+                      <mat-option value="retail">Retailer</mat-option>
+                      <mat-option value="wholesale">Wholesaler</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                  <!-- Left empty by people; filled only by bots, which are then ignored. -->
+                  <div class="hp" aria-hidden="true">
+                    <label
+                      >Website <input tabindex="-1" autocomplete="off" formControlName="website"
+                    /></label>
+                  </div>
+                  <mat-checkbox formControlName="consent">
+                    Send me new designs and updates on WhatsApp
+                  </mat-checkbox>
+                  @if (error()) {
+                    <div class="error-box" role="alert">{{ error() }}</div>
+                  }
                 }
               </mat-card-content>
-              <mat-card-actions align="end">
-                <button matButton="filled" type="submit" [disabled]="busy()">Send</button>
-              </mat-card-actions>
+              @if (!e.otp_required || proof()) {
+                <mat-card-actions align="end">
+                  <button matButton="filled" type="submit" [disabled]="busy()">Send</button>
+                </mat-card-actions>
+              }
             </form>
           }
         }
@@ -195,6 +241,10 @@ export class VisitComponent {
   protected readonly done = signal(false);
   protected readonly link = signal('');
   protected readonly codes = COUNTRY_CODES;
+  protected readonly codeSent = signal(false);
+  protected readonly codeTo = signal('');
+  protected readonly proof = signal('');
+  protected readonly code = new FormControl('', { nonNullable: true });
 
   protected readonly form = new FormGroup({
     name: new FormControl('', {
@@ -217,6 +267,59 @@ export class VisitComponent {
     return a === b ? a : `${a} to ${b}`;
   }
 
+  sendCode(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    if (this.form.controls.mobile.invalid) {
+      this.form.controls.mobile.markAsTouched();
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    this.api.visitorSendOtp(this.token(), cc, mobile).subscribe({
+      next: (r) => {
+        this.codeTo.set(`${r.country_code} ${r.mobile}`);
+        this.codeSent.set(true);
+        this.code.setValue('');
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
+  checkCode(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    this.busy.set(true);
+    this.error.set('');
+    this.api.visitorCheckOtp(this.token(), cc, mobile, this.code.value.trim()).subscribe({
+      next: (r) => {
+        this.proof.set(r.otp_proof);
+        this.form.controls.cc.disable();
+        this.form.controls.mobile.disable();
+        if (r.known) {
+          this.form.patchValue({
+            name: r.known.name,
+            city: r.known.city,
+            shop: r.known.shop_name,
+            type: r.known.customer_type,
+          });
+        }
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
+  changeNumber(): void {
+    this.codeSent.set(false);
+    this.error.set('');
+  }
+
   submit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -234,6 +337,7 @@ export class VisitComponent {
         shop_name: v.shop.trim(),
         customer_type: v.type,
         whatsapp_consent: v.consent,
+        otp_proof: this.proof() || undefined,
         website: v.website,
       })
       .subscribe({
@@ -260,6 +364,11 @@ export class VisitComponent {
       consent: true,
       website: '',
     });
+    this.form.controls.cc.enable();
+    this.form.controls.mobile.enable();
+    this.proof.set('');
+    this.codeSent.set(false);
+    this.code.setValue('');
     this.done.set(false);
   }
 }

@@ -46,6 +46,8 @@ export interface Customer {
   gst_number: string;
   whatsapp_consent: boolean;
   source: 'staff' | 'visitor_form' | 'import';
+  /** When the number was last proven with a WhatsApp code; null when never. */
+  whatsapp_verified_at: string | null;
   created_at: string;
   /** Only when adding: the mobile number was already in the list (the record was not changed). */
   existing?: boolean;
@@ -61,6 +63,8 @@ export interface CustomerInput {
   customer_type: CustomerType;
   gst_number?: string;
   whatsapp_consent: boolean;
+  /** Proof from a checked WhatsApp code for this number; staff may save without one. */
+  otp_proof?: string;
 }
 
 export interface Visitor {
@@ -193,6 +197,20 @@ export interface PublicExhibition {
   starts_on: string;
   ends_on: string;
   open: boolean;
+  /** The visitor checks their number with a WhatsApp code before the form is sent. */
+  otp_required: boolean;
+}
+
+export interface OtpSent {
+  country_code: string;
+  mobile: string;
+  expires_in_seconds: number;
+}
+
+export interface OtpChecked {
+  otp_proof: string;
+  /** The details saved for this number, shown once the visitor proved it is theirs. */
+  known: { name: string; city: string; shop_name: string; customer_type: CustomerType } | null;
 }
 
 export interface CustomerPage {
@@ -309,6 +327,42 @@ export class ExhibitionsApi {
   }
 
   // The public visitor form (no sign-in).
+  visitorSendOtp(token: string, country_code: string, mobile: string): Observable<OtpSent> {
+    return this.http.post<OtpSent>(`${BASE}/public/visit/${encodeURIComponent(token)}/otp`, {
+      country_code,
+      mobile,
+    });
+  }
+  visitorCheckOtp(
+    token: string,
+    country_code: string,
+    mobile: string,
+    code: string,
+  ): Observable<OtpChecked> {
+    return this.http.post<OtpChecked>(
+      `${BASE}/public/visit/${encodeURIComponent(token)}/otp/check`,
+      {
+        country_code,
+        mobile,
+        code,
+      },
+    );
+  }
+  staffSendOtp(country_code: string, mobile: string): Observable<OtpSent> {
+    return this.http.post<OtpSent>(`${BASE}/customers/otp`, { country_code, mobile });
+  }
+  staffCheckOtp(country_code: string, mobile: string, code: string): Observable<OtpChecked> {
+    return this.http.post<OtpChecked>(`${BASE}/customers/otp/check`, {
+      country_code,
+      mobile,
+      code,
+    });
+  }
+  /** The customer saved for this number, or a 404. */
+  lookupCustomer(country_code: string, mobile: string): Observable<Customer> {
+    const params = new HttpParams().set('country_code', country_code).set('mobile', mobile);
+    return this.http.get<Customer>(`${BASE}/customers/lookup`, { params });
+  }
   publicVisit(token: string): Observable<PublicExhibition> {
     return this.http.get<PublicExhibition>(`${BASE}/public/visit/${encodeURIComponent(token)}`);
   }

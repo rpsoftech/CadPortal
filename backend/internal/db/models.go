@@ -106,21 +106,22 @@ type CostingSheet struct {
 }
 
 type Customer struct {
-	ID                int64              `json:"id"`
-	Name              string             `json:"name"`
-	Mobile            string             `json:"mobile"`
-	City              string             `json:"city"`
-	ShopName          string             `json:"shop_name"`
-	CustomerType      string             `json:"customer_type"`
-	GstNumber         string             `json:"gst_number"`
-	WhatsappConsent   bool               `json:"whatsapp_consent"`
-	ConsentAt         pgtype.Timestamptz `json:"consent_at"`
-	FirstExhibitionID pgtype.Int8        `json:"first_exhibition_id"`
-	Source            string             `json:"source"`
-	CreatedBy         pgtype.Int8        `json:"created_by"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	CountryCode       string             `json:"country_code"`
+	ID                 int64              `json:"id"`
+	Name               string             `json:"name"`
+	Mobile             string             `json:"mobile"`
+	City               string             `json:"city"`
+	ShopName           string             `json:"shop_name"`
+	CustomerType       string             `json:"customer_type"`
+	GstNumber          string             `json:"gst_number"`
+	WhatsappConsent    bool               `json:"whatsapp_consent"`
+	ConsentAt          pgtype.Timestamptz `json:"consent_at"`
+	FirstExhibitionID  pgtype.Int8        `json:"first_exhibition_id"`
+	Source             string             `json:"source"`
+	CreatedBy          pgtype.Int8        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	CountryCode        string             `json:"country_code"`
+	WhatsappVerifiedAt pgtype.Timestamptz `json:"whatsapp_verified_at"`
 }
 
 type CustomerRemark struct {
@@ -279,6 +280,24 @@ type OrderStatusHistory struct {
 	ChangedBy  pgtype.Int8        `json:"changed_by"`
 	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
 	Note       string             `json:"note"`
+}
+
+type OtpChallenge struct {
+	ID           int64              `json:"id"`
+	CountryCode  string             `json:"country_code"`
+	Mobile       string             `json:"mobile"`
+	Purpose      string             `json:"purpose"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	CodeHash     string             `json:"code_hash"`
+	Attempts     int32              `json:"attempts"`
+	Sent         bool               `json:"sent"`
+	ClientIp     string             `json:"client_ip"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	VerifiedAt   pgtype.Timestamptz `json:"verified_at"`
+	ProofHash    pgtype.Text        `json:"proof_hash"`
+	ProofUsedAt  pgtype.Timestamptz `json:"proof_used_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type PasswordReset struct {

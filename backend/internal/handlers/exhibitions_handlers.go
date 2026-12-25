@@ -41,6 +41,9 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	// Stall staff look designs up here, never through /designs: code, name, size and gross weights only.
 	v1.GET("/stall/designs", stall, h.stallDesigns)
 	v1.GET("/customers", stall, h.listCustomers)
+	v1.GET("/customers/lookup", stall, h.lookupCustomer)
+	v1.POST("/customers/otp", stall, h.staffSendOTP)
+	v1.POST("/customers/otp/check", stall, h.staffCheckOTP)
 	v1.POST("/customers", stall, h.addCustomer)
 	v1.GET("/customers/:id", stall, h.getCustomer)
 	v1.PUT("/customers/:id", stall, h.updateCustomer)
@@ -50,6 +53,54 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	// as well as in the web container.
 	v1.GET("/public/visit/:token", h.publicVisit)
 	v1.POST("/public/visit/:token", h.visitLimiter().middleware(), h.submitVisit)
+	v1.POST("/public/visit/:token/otp", h.visitLimiter().middleware(), h.visitorSendOTP)
+	v1.POST("/public/visit/:token/otp/check", h.visitLimiter().middleware(), h.visitorCheckOTP)
+}
+
+// ---------- WhatsApp codes ----------
+
+func bindOTP(c *gin.Context) (service.OTPInput, bool) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxJSONBody)
+	var in service.OTPInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return in, false
+	}
+	return in, true
+}
+
+func (h *H) visitorSendOTP(c *gin.Context) {
+	if in, ok := bindOTP(c); ok {
+		out, err := h.S.SendVisitorOTP(c, c.Param("token"), in, c.ClientIP())
+		respond(c, http.StatusOK, out, err)
+	}
+}
+
+func (h *H) visitorCheckOTP(c *gin.Context) {
+	if in, ok := bindOTP(c); ok {
+		out, err := h.S.CheckVisitorOTP(c, c.Param("token"), in)
+		respond(c, http.StatusOK, out, err)
+	}
+}
+
+func (h *H) staffSendOTP(c *gin.Context) {
+	if in, ok := bindOTP(c); ok {
+		out, err := h.S.SendOTP(c, service.OTPPurposeStaff, 0, "", in, c.ClientIP(), uid(c))
+		respond(c, http.StatusOK, out, err)
+	}
+}
+
+func (h *H) staffCheckOTP(c *gin.Context) {
+	if in, ok := bindOTP(c); ok {
+		out, err := h.S.CheckOTP(c, service.OTPPurposeStaff, 0, in)
+		out.Known = nil // staff look the customer up with /customers/lookup
+		respond(c, http.StatusOK, out, err)
+	}
+}
+
+func (h *H) lookupCustomer(c *gin.Context) {
+	out, err := h.S.FindCustomerByPhone(c, c.Query("country_code"), c.Query("mobile"))
+	respond(c, http.StatusOK, out, err)
 }
 
 func uid(c *gin.Context) int64 {
@@ -456,6 +507,7 @@ func (h *H) submitVisit(c *gin.Context) {
 		ShopName    string `json:"shop_name"`
 		Type        string `json:"customer_type"`
 		Consent     bool   `json:"whatsapp_consent"`
+		OTPProof    string `json:"otp_proof"`
 		Website     string `json:"website"` // a field people never see: only bots fill it
 	}
 	if c.ShouldBindJSON(&in) != nil {
@@ -467,7 +519,7 @@ func (h *H) submitVisit(c *gin.Context) {
 		return
 	}
 	out, err := h.S.SubmitVisitorForm(c, c.Param("token"), service.CustomerInput{
-		Name: in.Name, CountryCode: in.CountryCode, Mobile: in.Mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.Type, WhatsappConsent: in.Consent,
+		Name: in.Name, CountryCode: in.CountryCode, Mobile: in.Mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.Type, WhatsappConsent: in.Consent, OTPProof: in.OTPProof,
 	})
 	respond(c, http.StatusOK, out, err)
 }

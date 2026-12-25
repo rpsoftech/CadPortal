@@ -3759,6 +3759,114 @@
           "response": []
         },
         {
+          "name": "The customer saved for a number (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/lookup?mobile=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "lookup"
+              ],
+              "query": [
+                {
+                  "key": "country_code",
+                  "value": "91",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "mobile",
+                  "value": "",
+                  "disabled": false,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "For prefilling a returning customer. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Send a WhatsApp code to a customer at the stall (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "otp"
+              ],
+              "query": []
+            },
+            "description": "Three codes per number per 15 minutes; the code is valid for 10 minutes. 409 when WhatsApp is not set up or the send failed.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Check the code the customer read out (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/otp/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "otp",
+                "check"
+              ],
+              "query": []
+            },
+            "description": "Five tries per code. The proof goes in otp_proof when adding the customer; saving without one is allowed and noted on the customer.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"\",\n  \"mobile\": \"\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Search the customer list (stall roles)",
           "request": {
             "method": "GET",
@@ -3829,7 +3937,7 @@
             "description": "201 for a new customer, 200 with `existing: true` (unchanged) for a known number. With `exhibition_id` the customer is recorded as its visitor.\n\nResponses: 201: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"exhibition_id\": 1\n}",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"otp_proof\": \"\",\n  \"exhibition_id\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3887,7 +3995,7 @@
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"exhibition_id\": 1\n}",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"otp_proof\": \"\",\n  \"exhibition_id\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3925,6 +4033,83 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"body\": \"\",\n  \"exhibition_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Send a WhatsApp code to the visitor (no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/visit/{{token}}/otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "visit",
+                "{{token}}",
+                "otp"
+              ],
+              "query": []
+            },
+            "description": "The same answer whether the number is known. Limited per number and per address.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Check the visitor code (no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/visit/{{token}}/otp/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "visit",
+                "{{token}}",
+                "otp",
+                "check"
+              ],
+              "query": []
+            },
+            "description": "Once right, answers a proof and the details already saved for this number, so a returning visitor need not type them again.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"\",\n  \"mobile\": \"\",\n  \"code\": \"123456\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3990,7 +4175,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"whatsapp_consent\": false\n}",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"otp_proof\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"whatsapp_consent\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"

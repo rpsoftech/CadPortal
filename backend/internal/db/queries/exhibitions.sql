@@ -193,3 +193,19 @@ WHERE deleted_at IS NULL
   AND (sqlc.arg(q)::text = '' OR code ILIKE '%' || sqlc.arg(q) || '%' OR name ILIKE '%' || sqlc.arg(q) || '%')
 ORDER BY (lower(code) = lower(sqlc.arg(q)::text)) DESC, code
 LIMIT sqlc.arg(lim);
+
+-- name: UseOTPProof :execrows
+-- A checked WhatsApp code's proof is spent once, within max_age of the check, for that number only.
+UPDATE otp_challenges SET proof_used_at = now()
+WHERE proof_hash = @proof_hash AND country_code = @country_code AND mobile = @mobile AND purpose = @purpose
+  AND proof_used_at IS NULL AND verified_at > now() - sqlc.arg(max_age)::interval;
+
+-- name: MarkCustomerVerified :exec
+UPDATE customers SET whatsapp_verified_at = now() WHERE id = $1;
+
+-- name: UpdateCustomerFromVisitor :one
+-- A visitor who proved their number with a WhatsApp code may correct their own details.
+UPDATE customers SET name = @name, city = @city, shop_name = @shop_name,
+    customer_type = CASE WHEN @customer_type::text = '' THEN customer_type ELSE @customer_type::text END,
+    whatsapp_verified_at = now()
+WHERE id = @id RETURNING *;
