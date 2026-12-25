@@ -65,7 +65,7 @@ func (q *Queries) DeleteTrashedFile(ctx context.Context, id int64) error {
 }
 
 const getDeletedDesign = `-- name: GetDeletedDesign :one
-SELECT id, code, name, category_id, deleted_at, created_at, updated_at, size FROM master_designs WHERE id = $1 AND deleted_at IS NOT NULL
+SELECT id, code, name, category_id, deleted_at, created_at, updated_at, size, locked_metal_id FROM master_designs WHERE id = $1 AND deleted_at IS NOT NULL
 `
 
 func (q *Queries) GetDeletedDesign(ctx context.Context, id int64) (MasterDesign, error) {
@@ -80,6 +80,7 @@ func (q *Queries) GetDeletedDesign(ctx context.Context, id int64) (MasterDesign,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Size,
+		&i.LockedMetalID,
 	)
 	return i, err
 }

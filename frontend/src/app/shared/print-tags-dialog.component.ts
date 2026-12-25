@@ -100,6 +100,11 @@ export function parseTagCodes(text: string): string[] {
         <mat-label>Tags per design</mat-label>
         <input matInput type="number" min="1" max="50" [formControl]="copies" />
       </mat-form-field>
+      <mat-checkbox [formControl]="folded">
+        Folding tag: two 27.7 mm halves and a blank tail; the code on the front half,
+        {{ format.value === 'weights' ? 'the weights' : 'a second QR code and the size' }} on the
+        back
+      </mat-checkbox>
       <p class="muted">One 81 x 12 mm tag per page, for the thermal label printer.</p>
       @if (error()) {
         <div class="error-box" role="alert">{{ error() }}</div>
@@ -145,6 +150,7 @@ export class PrintTagsDialogComponent {
   protected readonly codes = new FormControl('', { nonNullable: true });
   protected readonly category = new FormControl(0, { nonNullable: true });
   protected readonly copies = new FormControl(1, { nonNullable: true });
+  protected readonly folded = new FormControl(true, { nonNullable: true });
 
   protected readonly categories = rxResource({ stream: () => this.api.categories() });
   private readonly metalList = rxResource({ stream: () => this.api.metals() });
@@ -187,6 +193,7 @@ export class PrintTagsDialogComponent {
         copies: Number(this.copies.value) || 1,
         format: this.format.value,
         metal_codes: weights ? this.picked() : [],
+        layout: this.folded.value ? 'folded' : 'single',
       })
       .subscribe({
         next: (b) => {

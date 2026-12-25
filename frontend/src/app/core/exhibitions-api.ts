@@ -298,6 +298,8 @@ export interface StallDesign {
   code: string;
   name: string;
   size: string;
+  /** The one alloy the design is made in; empty lets any alloy be picked. */
+  locked_alloy?: string;
   /** Gross weight per metal of the first variation, heaviest alloy first; empty gross_g when unknown. */
   weights: { metal: string; gross_g: string }[];
 }
@@ -311,6 +313,8 @@ export interface TagsRequest {
   copies: number;
   format: TagFormat;
   metal_codes: string[];
+  /** folded (default): a QR code on each half of a folding tag; single: one strip. */
+  layout?: 'folded' | 'single';
   width_mm?: number;
   height_mm?: number;
 }

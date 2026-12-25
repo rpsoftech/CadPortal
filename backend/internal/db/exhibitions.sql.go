@@ -428,14 +428,17 @@ func (q *Queries) ExhibitionBroadcastNumbers(ctx context.Context, exhibitionID i
 }
 
 const findDesignForOrder = `-- name: FindDesignForOrder :one
-SELECT id, code, name, size FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy
+FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL
 `
 
 type FindDesignForOrderRow struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
-	Size string `json:"size"`
+	ID          int64  `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Size        string `json:"size"`
+	LockedAlloy string `json:"locked_alloy"`
 }
 
 // A typed or scanned code: capitals do not count, deleted designs are not offered.
@@ -447,6 +450,7 @@ func (q *Queries) FindDesignForOrder(ctx context.Context, lower string) (FindDes
 		&i.Code,
 		&i.Name,
 		&i.Size,
+		&i.LockedAlloy,
 	)
 	return i, err
 }
@@ -1189,6 +1193,35 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 	return items, nil
 }
 
+const listDesignLocks = `-- name: ListDesignLocks :many
+SELECT d.id, m.code FROM master_designs d JOIN metals m ON m.id = d.locked_metal_id WHERE d.id = ANY($1::bigint[])
+`
+
+type ListDesignLocksRow struct {
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+}
+
+func (q *Queries) ListDesignLocks(ctx context.Context, ids []int64) ([]ListDesignLocksRow, error) {
+	rows, err := q.db.Query(ctx, listDesignLocks, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDesignLocksRow
+	for rows.Next() {
+		var i ListDesignLocksRow
+		if err := rows.Scan(&i.ID, &i.Code); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDesignsForTags = `-- name: ListDesignsForTags :many
 SELECT id, code, name, size FROM master_designs
 WHERE deleted_at IS NULL
@@ -1619,10 +1652,11 @@ func (q *Queries) ListSettings(ctx context.Context) ([]AppSetting, error) {
 }
 
 const listStallDesigns = `-- name: ListStallDesigns :many
-SELECT id, code, name, size FROM master_designs
-WHERE deleted_at IS NULL
-  AND ($1::text = '' OR code ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%')
-ORDER BY (lower(code) = lower($1::text)) DESC, code
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL
+  AND ($1::text = '' OR d.code ILIKE '%' || $1 || '%' OR d.name ILIKE '%' || $1 || '%')
+ORDER BY (lower(d.code) = lower($1::text)) DESC, d.code
 LIMIT $2
 `
 
@@ -1632,10 +1666,11 @@ type ListStallDesignsParams struct {
 }
 
 type ListStallDesignsRow struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
-	Size string `json:"size"`
+	ID          int64  `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Size        string `json:"size"`
+	LockedAlloy string `json:"locked_alloy"`
 }
 
 // What stall staff may see of the catalog: code, name and size (no CAD files, costing or stone data).
@@ -1653,6 +1688,7 @@ func (q *Queries) ListStallDesigns(ctx context.Context, arg ListStallDesignsPara
 			&i.Code,
 			&i.Name,
 			&i.Size,
+			&i.LockedAlloy,
 		); err != nil {
 			return nil, err
 		}
@@ -2145,6 +2181,23 @@ func (q *Queries) SetCustomerStaffCheck(ctx context.Context, arg SetCustomerStaf
 		&i.CardPhotoType,
 	)
 	return i, err
+}
+
+const setDesignAlloyLock = `-- name: SetDesignAlloyLock :execrows
+UPDATE master_designs SET locked_metal_id = $1, updated_at = now() WHERE id = $2 AND deleted_at IS NULL
+`
+
+type SetDesignAlloyLockParams struct {
+	MetalID pgtype.Int8 `json:"metal_id"`
+	ID      int64       `json:"id"`
+}
+
+func (q *Queries) SetDesignAlloyLock(ctx context.Context, arg SetDesignAlloyLockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDesignAlloyLock, arg.MetalID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setExhibitionContactVcf = `-- name: SetExhibitionContactVcf :one

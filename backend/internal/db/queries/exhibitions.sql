@@ -142,7 +142,9 @@ WHERE o.customer_id = $1 ORDER BY o.seq DESC;
 
 -- name: FindDesignForOrder :one
 -- A typed or scanned code: capitals do not count, deleted designs are not offered.
-SELECT id, code, name, size FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL;
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy
+FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL;
 
 -- name: LogWhatsappMessage :one
 INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
@@ -191,10 +193,11 @@ DELETE FROM app_settings WHERE key = $1;
 
 -- name: ListStallDesigns :many
 -- What stall staff may see of the catalog: code, name and size (no CAD files, costing or stone data).
-SELECT id, code, name, size FROM master_designs
-WHERE deleted_at IS NULL
-  AND (sqlc.arg(q)::text = '' OR code ILIKE '%' || sqlc.arg(q) || '%' OR name ILIKE '%' || sqlc.arg(q) || '%')
-ORDER BY (lower(code) = lower(sqlc.arg(q)::text)) DESC, code
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL
+  AND (sqlc.arg(q)::text = '' OR d.code ILIKE '%' || sqlc.arg(q) || '%' OR d.name ILIKE '%' || sqlc.arg(q) || '%')
+ORDER BY (lower(d.code) = lower(sqlc.arg(q)::text)) DESC, d.code
 LIMIT sqlc.arg(lim);
 
 -- name: UseOTPProof :execrows
@@ -393,3 +396,9 @@ UPDATE whatsapp_outbox SET status = 'skipped', error = 'cancelled' WHERE batch =
 -- The newest welcome for a customer at an exhibition, if any.
 SELECT id, status, created_at, sent_at FROM whatsapp_outbox
 WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting' ORDER BY id DESC LIMIT 1;
+
+-- name: SetDesignAlloyLock :execrows
+UPDATE master_designs SET locked_metal_id = sqlc.narg(metal_id), updated_at = now() WHERE id = @id AND deleted_at IS NULL;
+
+-- name: ListDesignLocks :many
+SELECT d.id, m.code FROM master_designs d JOIN metals m ON m.id = d.locked_metal_id WHERE d.id = ANY(@ids::bigint[]);

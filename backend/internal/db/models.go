@@ -255,14 +255,15 @@ type MaintenanceClaim struct {
 }
 
 type MasterDesign struct {
-	ID         int64              `json:"id"`
-	Code       string             `json:"code"`
-	Name       string             `json:"name"`
-	CategoryID int64              `json:"category_id"`
-	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	Size       string             `json:"size"`
+	ID            int64              `json:"id"`
+	Code          string             `json:"code"`
+	Name          string             `json:"name"`
+	CategoryID    int64              `json:"category_id"`
+	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	Size          string             `json:"size"`
+	LockedMetalID pgtype.Int8        `json:"locked_metal_id"`
 }
 
 type Metal struct {

@@ -8,6 +8,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
@@ -21,11 +22,9 @@ import {
   chatLink,
   formatMobile,
 } from '../../core/exhibitions-api';
+import { ApiService } from '../../core/api.service';
 import { saveBlob } from '../../shared/download';
 import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
-
-/** The purities offered first; anything else can be typed. */
-export const PURITIES = ['999', '995', '925', '92.5'];
 
 type LineForm = FormGroup<{
   code: FormControl<string>;
@@ -51,6 +50,7 @@ type LineForm = FormGroup<{
     MatFormFieldModule,
     MatInputModule,
     MatProgressBarModule,
+    MatSelectModule,
   ],
   template: `
     <div class="page narrow">
@@ -136,9 +136,10 @@ type LineForm = FormGroup<{
                   [matAutocomplete]="des"
                   (focus)="activeLine.set(i)"
                   (keydown.enter)="enterOnCode($event, i)"
+                  (blur)="checkLock(i)"
                   [attr.id]="'code-' + i"
                 />
-                <mat-autocomplete #des="matAutocomplete">
+                <mat-autocomplete #des="matAutocomplete" (optionSelected)="checkLock(i)">
                   @for (d of designMatches(); track d.code) {
                     <mat-option [value]="d.code"
                       >{{ d.code }} · {{ d.name }}{{ d.size ? ' · ' + d.size : '' }}
@@ -170,13 +171,12 @@ type LineForm = FormGroup<{
                 />
               </mat-form-field>
               <mat-form-field appearance="outline" class="pur">
-                <mat-label>Purity</mat-label>
-                <input
-                  matInput
-                  formControlName="purity"
-                  [attr.list]="'purities'"
-                  autocomplete="off"
-                />
+                <mat-label>{{ lockFor()[i] ? 'Alloy (locked)' : 'Alloy' }}</mat-label>
+                <mat-select formControlName="purity" [aria-label]="'Alloy for line ' + (i + 1)">
+                  @for (a of alloyOptions(i); track a) {
+                    <mat-option [value]="a">{{ a }}</mat-option>
+                  }
+                </mat-select>
               </mat-form-field>
               <button
                 matIconButton
@@ -190,11 +190,6 @@ type LineForm = FormGroup<{
               </button>
             </div>
           }
-          <datalist id="purities">
-            @for (p of purities; track p) {
-              <option [value]="p"></option>
-            }
-          </datalist>
         </div>
         @if (!locked()) {
           <button matButton type="button" (click)="addLine()">+ Add design</button>
@@ -326,6 +321,14 @@ type LineForm = FormGroup<{
 })
 export class ExOrderComponent {
   private readonly api = inject(ExhibitionsApi);
+  private readonly masters = inject(ApiService);
+  /** The portal's alloys (Master data), offered for every line. */
+  protected readonly alloys = rxResource({ stream: () => this.masters.metals() });
+  private readonly alloyCodes = computed(() =>
+    (this.alloys.value() ?? []).filter((m) => m.active).map((m) => m.code),
+  );
+  /** Per line, the one alloy its design is made in (empty: any). */
+  protected readonly lockFor = signal<Record<number, string>>({});
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
@@ -339,7 +342,6 @@ export class ExOrderComponent {
 
   protected readonly fmt = formatMobile;
   protected readonly chat = chatLink;
-  protected readonly purities = PURITIES;
   protected readonly order = signal<ExOrder | null>(null);
   protected readonly customer = signal<Customer | null>(null);
   protected readonly busy = signal(false);
@@ -424,6 +426,37 @@ export class ExOrderComponent {
     return d.weights.map((w) => `${w.metal} ${w.gross_g ? w.gross_g + 'g' : '-'}`).join(', ');
   }
 
+  /** The alloys a line may take: only the locked one, else all, keeping a saved value that is not listed. */
+  protected alloyOptions(i: number): string[] {
+    const lock = this.lockFor()[i];
+    if (lock) return [lock];
+    const list = this.alloyCodes();
+    const cur = this.lines.at(i)?.value.purity ?? '';
+    return cur && !list.includes(cur) ? [cur, ...list] : list;
+  }
+
+  private defaultAlloy(): string {
+    const ms = (this.alloys.value() ?? []).filter((m) => m.active);
+    return (ms.find((m) => m.is_default_input) ?? ms[0])?.code ?? '';
+  }
+
+  /** Looks the line's design up; a design locked to one alloy sets that alloy. */
+  checkLock(i: number): void {
+    const code = this.lines.at(i)?.value.code?.trim();
+    if (!code) {
+      this.lockFor.update((m) => ({ ...m, [i]: '' }));
+      return;
+    }
+    this.api.suggestDesigns(code).subscribe({
+      next: (ds) => {
+        const d = ds.find((x) => x.code.toLowerCase() === code.toLowerCase());
+        const lock = d?.locked_alloy ?? '';
+        this.lockFor.update((m) => ({ ...m, [i]: lock }));
+        if (lock) this.lines.at(i)?.controls.purity.setValue(lock);
+      },
+    });
+  }
+
   private newLine(l?: ExOrderLineInput): LineForm {
     return new FormGroup({
       code: new FormControl(l?.design_code ?? '', {
@@ -438,7 +471,7 @@ export class ExOrderComponent {
         nonNullable: true,
         validators: [Validators.required, Validators.min(1)],
       }),
-      purity: new FormControl(l?.purity ?? '999', {
+      purity: new FormControl(l?.purity || this.defaultAlloy(), {
         nonNullable: true,
         validators: [Validators.required],
       }),
@@ -465,6 +498,8 @@ export class ExOrderComponent {
     this.lines.clear();
     for (const l of o.lines) this.lines.push(this.newLine(l));
     if (this.lines.length === 0) this.lines.push(this.newLine());
+    this.lockFor.set({});
+    for (let i = 0; i < o.lines.length; i++) this.checkLock(i);
     this.form.controls.notes.setValue(o.notes);
     if (o.status === 'dropped') this.form.disable();
     else this.form.enable();
@@ -496,7 +531,12 @@ export class ExOrderComponent {
   addLine(focus = true): void {
     const last = this.lines.at(this.lines.length - 1)?.value;
     this.lines.push(
-      this.newLine({ design_code: '', pieces: 1, purity: last?.purity || '999', size: '' }),
+      this.newLine({
+        design_code: '',
+        pieces: 1,
+        purity: last?.purity || this.defaultAlloy(),
+        size: '',
+      }),
     );
     if (focus)
       setTimeout(() => document.getElementById('code-' + (this.lines.length - 1))?.focus());
@@ -504,12 +544,20 @@ export class ExOrderComponent {
 
   removeLine(i: number): void {
     this.lines.removeAt(i);
+    const next: Record<number, string> = {};
+    for (const [k, v] of Object.entries(this.lockFor())) {
+      const n = +k;
+      if (n < i) next[n] = v;
+      else if (n > i) next[n - 1] = v;
+    }
+    this.lockFor.set(next);
   }
 
   /** A scanner types the code and presses Enter: move on to a fresh line instead of submitting. */
   enterOnCode(ev: Event, i: number): void {
     ev.preventDefault();
     if (!this.lines.at(i).value.code?.trim()) return;
+    this.checkLock(i);
     if (i === this.lines.length - 1) this.addLine();
     else document.getElementById('code-' + (i + 1))?.focus();
   }

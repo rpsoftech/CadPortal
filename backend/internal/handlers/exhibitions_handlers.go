@@ -744,9 +744,15 @@ func (h *H) itemTagsPDF(c *gin.Context) {
 		service.TagsRequest
 		WidthMM  float64 `json:"width_mm"`
 		HeightMM float64 `json:"height_mm"`
+		// Layout is folded (the default: two halves, a QR code on each) or single (one strip).
+		Layout string `json:"layout"`
 	}
 	if c.ShouldBindJSON(&in) != nil {
 		badRequest(c, "invalid JSON body")
+		return
+	}
+	if in.Layout != "" && in.Layout != "folded" && in.Layout != "single" {
+		badRequest(c, "layout is folded or single")
 		return
 	}
 	items, err := h.S.TagItems(c, in.TagsRequest)
@@ -754,7 +760,7 @@ func (h *H) itemTagsPDF(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	pdf, err := export.RenderItemTags(items, export.TagSize{WidthMM: in.WidthMM, HeightMM: in.HeightMM}, in.Format == service.TagFormatWeights)
+	pdf, err := export.RenderItemTags(items, export.TagSize{WidthMM: in.WidthMM, HeightMM: in.HeightMM}, in.Format == service.TagFormatWeights, in.Layout != "single")
 	if err != nil {
 		badRequest(c, err.Error())
 		return

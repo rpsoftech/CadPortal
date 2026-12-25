@@ -259,3 +259,37 @@ func TestExhibitionOrders(t *testing.T) {
 		t.Errorf("bad interest: %v", err)
 	}
 }
+
+func TestDesignAlloyLock(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	e := newExhibition(t, s)
+	cat := firstCategoryID(t, s, "Pendants")
+	d, err := s.CreateDesign(ctx, DesignInput{Code: "Ganesh-9-1", Name: "Ganesh", CategoryID: cat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDesignAlloyLock(ctx, d.ID, "NOPE"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown alloy: %v", err)
+	}
+	if err := s.SetDesignAlloyLock(ctx, d.ID, "18KY"); err != nil {
+		t.Fatal(err)
+	}
+	found, _ := s.StallDesigns(ctx, "Ganesh-9-1", 5)
+	if len(found) != 1 || found[0].LockedAlloy != "18KY" {
+		t.Fatalf("stall lookup: %+v", found)
+	}
+	c, _ := s.AddCustomer(ctx, e.ID, CustomerInput{Name: "Mehul", Mobile: "9876543211"}, 0)
+	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: c.ID, Lines: []ExOrderLineInput{{DesignCode: "Ganesh-9-1", Pieces: 1, Purity: "22KY"}}}, 0); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "only in 18KY") {
+		t.Fatalf("another alloy on a locked design: %v", err)
+	}
+	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: c.ID, Lines: []ExOrderLineInput{{DesignCode: "ganesh-9-1", Pieces: 1, Purity: "18ky"}}}, 0); err != nil {
+		t.Fatalf("the locked alloy: %v", err)
+	}
+	if err := s.SetDesignAlloyLock(ctx, d.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateExhibitionOrder(ctx, e.ID, ExOrderInput{CustomerID: c.ID, Lines: []ExOrderLineInput{{DesignCode: "Ganesh-9-1", Pieces: 1, Purity: "22KY"}}}, 0); err != nil {
+		t.Fatalf("unlocked: %v", err)
+	}
+}
