@@ -1248,7 +1248,7 @@
               ],
               "query": []
             },
-            "description": "The code is assigned automatically (category prefix + 4-digit number). Sending `code` is a 400.\n\nResponses: 201: Created; 400: Invalid input",
+            "description": "Leave `code` out to get the category's next automatic code (prefix + 4-digit number), or send a typed code such as `Lakshmiji-1-1` (letters and digits joined by single `-` or `_`, 2 to 40 characters, no spaces, not ending in `-V1`). Typed codes are kept as typed; a code that differs from an existing one only in capitals is a 409. A typed code needs no category prefix. The code never changes after creation.\n\nResponses: 201: Created; 400: Invalid input",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Solitaire band\",\n  \"category_id\": 1,\n  \"tag_ids\": [\n    1,\n    4\n  ]\n}",
@@ -3194,6 +3194,1528 @@
               ]
             },
             "description": "Responses: 200: Entries; 400: Invalid input"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Exhibitions",
+      "item": [
+        {
+          "name": "List exhibitions with visitor and order counts (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Create an exhibition (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions"
+              ],
+              "query": []
+            },
+            "description": "Gets a random visitor form address (`visitor_path`, and `visitor_url` with APP_BASE_URL).\n\nResponses: 201: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"place\": \"\",\n  \"starts_on\": \"2026-12-26\",\n  \"ends_on\": \"2026-12-28\",\n  \"announcement_link\": \"\",\n  \"form_open\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One exhibition (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Change an exhibition (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "`form_open` false closes the visitor form.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"place\": \"\",\n  \"starts_on\": \"2026-12-26\",\n  \"ends_on\": \"2026-12-28\",\n  \"announcement_link\": \"\",\n  \"form_open\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "New visitor form address (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/visitor-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "visitor-token"
+              ],
+              "query": []
+            },
+            "description": "QR codes printed before stop working.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "The exhibition's WhatsApp wording, contact card and a preview (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "messages"
+              ],
+              "query": []
+            },
+            "description": "Tags: {customer_name} {shop_name} {exhibition_name} {exhibition_address} {exhibition_dates} {visit_time} {group_link} {otp}. Empty fields use the Settings default, then the built-in wording.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Change the exhibition's WhatsApp wording and contact card (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "messages"
+              ],
+              "query": []
+            },
+            "description": "An unknown {tag} is refused. The welcome and the contact card (.vcf) go once per visitor, through the send queue.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"+91 98765 43210, +91 98765 43211\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Designs ranked by pieces asked for (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/top-designs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "top-designs"
+              ],
+              "query": [
+                {
+                  "key": "day",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Empty counts every day"
+                }
+              ]
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Preview or queue the top designs list for visitors on WhatsApp (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/top-designs/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "top-designs",
+                "send"
+              ],
+              "query": []
+            },
+            "description": "Goes to the exhibition's visitors who agreed to WhatsApp updates, did not opt out and are not known to be off WhatsApp; 50 numbers per call, through the queue with the Settings pause. preview true only counts them and shows the message.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"day\": \"\",\n  \"preview\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Blank paper order slips for when the internet is down (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/backup-slips.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "backup-slips.pdf"
+              ],
+              "query": [
+                {
+                  "key": "pages",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Two slips per page"
+                }
+              ]
+            },
+            "description": "Responses: 200: PDF; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "A4 poster with the visitor form QR code (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/visitor-poster.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "visitor-poster.pdf"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: PDF; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Customers who visited this exhibition (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/visitors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "visitors"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Mark a visitor interested, not interested or neither (stall roles)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/visitors/{{customer_id}}/interest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "visitors",
+                "{{customer_id}}",
+                "interest"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"interest\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders of an exhibition, oldest first (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "day",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "customer_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "`day` (2026-12-26, in EXHIBITION_TZ) keeps one day; `customer_id` one customer.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Take an order at the stall (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "orders"
+              ],
+              "query": []
+            },
+            "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps.\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Day-end sheet: pieces per design and every order of the day (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/orders.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "orders.pdf"
+              ],
+              "query": [
+                {
+                  "key": "day",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "`day` defaults to today at the exhibition.\n\nResponses: 200: PDF; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "One exhibition order with its lines and WhatsApp log (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibition-orders/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibition-orders",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Change notes, status (asked/dropped) or, while asked, the lines (stall roles)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibition-orders/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibition-orders",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found; 422: Codes that match no design, all listed in `unknown_codes`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Order slip with design photos, pieces and purity (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibition-orders/{{id}}/slip.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibition-orders",
+                "{{id}}",
+                "slip.pdf"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: PDF; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Send the slip and order text to the customer on WhatsApp (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibition-orders/{{id}}/whatsapp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibition-orders",
+                "{{id}}",
+                "whatsapp"
+              ],
+              "query": []
+            },
+            "description": "Sent once: a second send needs `again: true`. Every attempt is logged on the order.\n\nResponses: 200: OK; 400: Invalid input; 409: Conflict (already sent, form closed, WhatsApp not set up, or the send failed; the attempt is logged)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"again\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Whether WhatsApp sending is set up (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "status"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Design lookup for stall staff (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall/designs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall",
+                "designs"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Code, name, default size and the gross weight per metal of the first variation, heaviest alloy first. No CAD files, costing, stones or net weight, so Reception can use it.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Portal settings (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings"
+              ],
+              "query": []
+            },
+            "description": "WhatsApp HTTP API 2 server address, whether a token is saved (its last 4 characters only, never the token), and the public portal address. Values saved here win over the server's environment settings.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Change portal settings (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings"
+              ],
+              "query": []
+            },
+            "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The customer saved for a number (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/lookup?mobile=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "lookup"
+              ],
+              "query": [
+                {
+                  "key": "country_code",
+                  "value": "91",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "mobile",
+                  "value": "",
+                  "disabled": false,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "For prefilling a returning customer. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Send a WhatsApp code to a customer at the stall (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "otp"
+              ],
+              "query": []
+            },
+            "description": "Three codes per number per 15 minutes; the code is valid for 10 minutes. 409 when WhatsApp is not set up or the send failed.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Check the code the customer read out (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/otp/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "otp",
+                "check"
+              ],
+              "query": []
+            },
+            "description": "Five tries per code. The proof goes in otp_proof when adding the customer; saving without one is allowed and noted on the customer.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"\",\n  \"mobile\": \"\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Search the customer list (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "exhibition_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "offset",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "`q` matches name, mobile, city or shop; `exhibition_id` keeps its visitors.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Add a customer, or find the one with this mobile number (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers"
+              ],
+              "query": []
+            },
+            "description": "201 for a new customer, 200 with `existing: true` (unchanged) for a known number. With `exhibition_id` the customer is recorded as its visitor.\n\nResponses: 201: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"otp_proof\": \"\",\n  \"exhibition_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A customer with visits, remarks, orders and messages (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Change a customer (stall roles); the mobile number never changes",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"gst_number\": \"\",\n  \"whatsapp_consent\": false,\n  \"otp_proof\": \"\",\n  \"exhibition_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preview or import customers from a CSV sheet (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "import"
+              ],
+              "query": []
+            },
+            "description": "Matched by country code and number: a number already in the list is updated (empty cells keep what is saved), never added twice. Imported numbers are not WhatsApp-checked.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"csv\": \"\",\n  \"mapping\": {},\n  \"commit\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Record that a customer wants no WhatsApp messages, or take it back (stall roles)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/opt-out",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "opt-out"
+              ],
+              "query": []
+            },
+            "description": "An opted-out customer gets no welcome, contact card or design list; queued ones are skipped. Codes they ask for still go.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opt_out\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Mark the customer's own number as checked against the visiting card (stall roles)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/staff-check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "staff-check"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"staff_checked\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload the shop's visiting card photo (stall roles)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/card-photo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "card-photo"
+              ],
+              "query": []
+            },
+            "description": "The raw picture (JPEG, PNG or WebP, at most 8 MB) as the body. The customer detail gives a short-lived card_photo_url.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Add a shop's other numbers (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/contacts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "contacts"
+              ],
+              "query": []
+            },
+            "description": "One welcome goes to all the new numbers in one WhatsApp call through the queue; the answer marks each as on WhatsApp or not. 409 with number_taken when a number belongs to another customer.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contacts\": [\n    {\n      \"name\": \"\",\n      \"role\": \"\",\n      \"country_code\": \"\",\n      \"mobile\": \"\"\n    }\n  ],\n  \"move\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Change a contact's name, role, staff check or opt-out (stall roles)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/contacts/{{cid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "contacts",
+                "{{cid}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"role\": \"\",\n  \"staff_checked\": false,\n  \"opted_out\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a contact number (stall roles)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/contacts/{{cid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "contacts",
+                "{{cid}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Designs the customer liked (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/liked",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "liked"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Mark a design as liked by the customer (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/liked",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "liked"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"design_code\": \"\",\n  \"exhibition_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Unmark a liked design (stall roles)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/liked/{{did}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "liked",
+                "{{did}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Queue the liked designs list to the customer on WhatsApp (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/liked/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "liked",
+                "send"
+              ],
+              "query": []
+            },
+            "description": "Goes out with the other queued messages, after the Settings pause. 409 when the customer opted out.\n\nResponses: 202: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Add a remark to a customer (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/remarks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "remarks"
+              ],
+              "query": []
+            },
+            "description": "Responses: 201: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"\",\n  \"exhibition_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Send a WhatsApp code to the visitor (no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/visit/{{token}}/otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "visit",
+                "{{token}}",
+                "otp"
+              ],
+              "query": []
+            },
+            "description": "The same answer whether the number is known. Limited per number and per address.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Check the visitor code (no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/visit/{{token}}/otp/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "visit",
+                "{{token}}",
+                "otp",
+                "check"
+              ],
+              "query": []
+            },
+            "description": "Once right, answers a proof and the details already saved for this number, so a returning visitor need not type them again.\n\nResponses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"\",\n  \"mobile\": \"\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The visitor form's exhibition (no login)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/visit/{{token}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "visit",
+                "{{token}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A visitor fills in the form (no login, rate limited)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/visit/{{token}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "visit",
+                "{{token}}"
+              ],
+              "query": []
+            },
+            "description": "Only adds: a known mobile number is never changed (a consent tick is kept), and the answer is the same either way. Answers the announcement group link.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found; 409: Conflict (already sent, form closed, WhatsApp not set up, or the send failed; the attempt is logged); 429: Too many forms from this address",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"country_code\": \"91\",\n  \"mobile\": \"\",\n  \"otp_proof\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"whatsapp_consent\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Item tags for a thermal label printer, one tag per page (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exports/item-tags-pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exports",
+                "item-tags-pdf"
+              ],
+              "query": []
+            },
+            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }

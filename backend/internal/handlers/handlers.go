@@ -59,6 +59,8 @@ const (
 func (h *H) Register(r *gin.Engine) {
 	a := &auth.Authenticator{Secret: h.JWTSecret, Validate: h.Validate, Session: h.Session}
 	anyRole := a.Require(auth.AllRoles...)
+	signedIn := a.Require(auth.SignedIn...) // anyRole plus stall staff (reception)
+	stall := a.Require(auth.Stall...)
 	editor := a.Require(auth.Editors...)
 	admin := a.Require(auth.Admin)
 
@@ -74,9 +76,9 @@ func (h *H) Register(r *gin.Engine) {
 
 	// Accounts
 	v1.POST("/auth/login", h.login)
-	v1.GET("/auth/me", anyRole, h.me)
-	v1.POST("/auth/change-password", anyRole, h.changePassword)
-	v1.POST("/auth/logout", anyRole, h.logout)
+	v1.GET("/auth/me", signedIn, h.me)
+	v1.POST("/auth/change-password", signedIn, h.changePassword)
+	v1.POST("/auth/logout", signedIn, h.logout)
 	v1.GET("/auth/config", h.authConfig)
 	v1.POST("/auth/forgot-password", h.forgotPassword)
 	v1.POST("/auth/reset-password", h.resetWithToken)
@@ -88,13 +90,13 @@ func (h *H) Register(r *gin.Engine) {
 
 	// Master data
 	m := v1.Group("/masters")
-	m.GET("/categories", anyRole, h.listCategories)
+	m.GET("/categories", signedIn, h.listCategories)
 	m.POST("/categories", admin, h.createCategory)
 	m.PUT("/categories/:id", admin, h.updateCategory)
-	m.GET("/tags", anyRole, h.listTags)
+	m.GET("/tags", signedIn, h.listTags)
 	m.POST("/tags", admin, h.createTag)
 	m.PUT("/tags/:id", admin, h.updateTag)
-	m.GET("/metals", anyRole, h.listMetals)
+	m.GET("/metals", signedIn, h.listMetals)
 	m.POST("/metals", admin, h.createMetal)
 	m.PUT("/metals/:id", admin, h.updateMetal)
 	m.GET("/stone-codes", anyRole, h.listStoneCodes)
@@ -192,9 +194,21 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/orders/:id/package", anyRole, h.orderDownload(true))
 	v1.GET("/orders/:id/package/link", anyRole, h.orderDownloadLink(true))
 	v1.GET("/downloads/order-zip/file", h.orderZipFile)
+
+	h.registerExhibitions(v1, stall, admin)
 }
 
 func fail(c *gin.Context, err error) {
+	var nte *service.NumberTakenError
+	if errors.As(err, &nte) {
+		c.JSON(http.StatusConflict, gin.H{"error": nte.Error(), "number_taken": nte})
+		return
+	}
+	var ude *service.UnknownDesignsError
+	if errors.As(err, &ude) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": ude.Error(), "unknown_codes": ude.Codes})
+		return
+	}
 	var mme *calc.MissingMatrixError
 	if errors.As(err, &mme) {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": mme.Error(), "missing": mme.Pairs})
@@ -320,7 +334,7 @@ func (h *H) createTag(c *gin.Context) {
 
 func (h *H) listMetals(c *gin.Context) {
 	out, err := h.S.ListMetals(c)
-	if err == nil && auth.RoleFrom(c) == auth.Production {
+	if r := auth.RoleFrom(c); err == nil && (r == auth.Production || r == auth.Reception) {
 		for i := range out { // wastage % is commercially sensitive
 			out[i].WastagePct = decimal.NullDecimal{}
 		}
@@ -415,10 +429,11 @@ type designBody struct {
 	Name       string  `json:"name"`
 	CategoryID int64   `json:"category_id"`
 	TagIDs     []int64 `json:"tag_ids"`
+	Size       string  `json:"size"`
 }
 
 func (b designBody) input() service.DesignInput {
-	return service.DesignInput{Code: strings.TrimSpace(b.Code), Name: b.Name, CategoryID: b.CategoryID, TagIDs: b.TagIDs}
+	return service.DesignInput{Code: strings.TrimSpace(b.Code), Name: b.Name, CategoryID: b.CategoryID, TagIDs: b.TagIDs, Size: b.Size}
 }
 
 func (h *H) createDesign(c *gin.Context) {
@@ -427,10 +442,8 @@ func (h *H) createDesign(c *gin.Context) {
 		badRequest(c, "invalid JSON body")
 		return
 	}
-	if strings.TrimSpace(in.Code) != "" {
-		badRequest(c, "design codes are assigned automatically; leave code out")
-		return
-	}
+	// code is optional: empty gets the category's next automatic code, a typed one (Lakshmiji-1-1)
+	// is checked against the one format and, ignoring capitals, against every existing code.
 	out, err := h.S.CreateDesign(c, in.input())
 	if err == nil {
 		auditNote(c, "design", idStr(out.ID), out.Code)

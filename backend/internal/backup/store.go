@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -91,6 +92,27 @@ func (s *S3) List(ctx context.Context, prefix string) ([]Object, error) {
 	return out, nil
 }
 
+// ErrForbidden means the token may not read the object (it may still be allowed to list).
+var ErrForbidden = errors.New("the token may not read this object")
+
+// ErrNoObject means the object is not in the bucket.
+var ErrNoObject = errors.New("no such object")
+
+// Head checks that key exists and that this token may read it, without downloading it.
+func (s *S3) Head(ctx context.Context, key string) error {
+	_, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &key})
+	var re *awshttp.ResponseError
+	if errors.As(err, &re) {
+		switch re.HTTPStatusCode() {
+		case 401, 403:
+			return ErrForbidden
+		case 404:
+			return ErrNoObject
+		}
+	}
+	return err
+}
+
 func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, Meta, error) {
 	o, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
 	if err != nil {
@@ -135,6 +157,8 @@ type Memory struct {
 	When    map[string]time.Time
 	// PutErr, when set for a key, makes Put of that key fail after reading the body.
 	PutErr map[string]error
+	// Unreadable makes Head answer ErrForbidden, like a token that may list but not read.
+	Unreadable bool
 }
 
 func NewMemory() *Memory {
@@ -152,6 +176,18 @@ func (m *Memory) List(_ context.Context, prefix string) ([]Object, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, nil
+}
+
+func (m *Memory) Head(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.Objects[key]; !ok {
+		return ErrNoObject
+	}
+	if m.Unreadable {
+		return ErrForbidden
+	}
+	return nil
 }
 
 func (m *Memory) Get(_ context.Context, key string) (io.ReadCloser, Meta, error) {

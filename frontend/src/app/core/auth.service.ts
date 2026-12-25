@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { Observable, catchError, map, of, tap } from 'rxjs';
 import { LoginResponse, User } from './models';
 
-export type Role = 'admin' | 'designer' | 'production';
+export type Role = 'admin' | 'designer' | 'production' | 'reception';
 
 interface Session {
   token: string;
@@ -34,6 +34,12 @@ export class AuthService {
   /** Can change designs, seats and CAD files, and see costing. */
   readonly canEdit = computed(() => this.role() === 'admin' || this.role() === 'designer');
   readonly isAdmin = computed(() => this.role() === 'admin');
+  /** Works at exhibitions: visitors, customers and exhibition orders (admin, designer, reception). */
+  readonly canStall = computed(
+    () => this.role() === 'admin' || this.role() === 'designer' || this.role() === 'reception',
+  );
+  /** Stall staff only: no catalog screens, CAD files, costing or production orders. */
+  readonly isReception = computed(() => this.role() === 'reception');
 
   login(email: string, password: string): Observable<User> {
     return this.http.post<LoginResponse>('/api/v1/auth/login', { email, password }).pipe(
@@ -103,7 +109,10 @@ export class AuthService {
     if (!serverEnded) this.endOnServer();
     this.clear();
     void this.router.navigate(['/login'], {
-      queryParams: { reason: 'idle', ...(returnUrl && returnUrl !== '/login' ? { returnUrl } : {}) },
+      queryParams: {
+        reason: 'idle',
+        ...(returnUrl && returnUrl !== '/login' ? { returnUrl } : {}),
+      },
     });
   }
 

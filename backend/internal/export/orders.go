@@ -178,7 +178,11 @@ func RenderOrderSummaryPDF(d service.OrderDetail, totals service.OrderTotals, qr
 		}
 		sn := l.Snapshot
 		lineGross := sn.GrossG.Mul(decimal.NewFromInt(int64(l.Quantity)))
-		vals := []string{sn.VariationCode, sn.MetalCode, sn.StoneCode, strconv.Itoa(l.Quantity),
+		varCell := sn.VariationCode
+		if sn.DesignSize != "" {
+			varCell += " (" + sn.DesignSize + ")"
+		}
+		vals := []string{varCell, sn.MetalCode, sn.StoneCode, strconv.Itoa(l.Quantity),
 			sn.NetG.StringFixed(3), sn.StoneG.StringFixed(3), sn.GrossG.StringFixed(3), sn.StonePct.StringFixed(2), lineGross.StringFixed(3)}
 		for i, c := range orderCols {
 			text := tr(vals[i])

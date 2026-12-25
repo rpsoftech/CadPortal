@@ -79,6 +79,7 @@ type LineSnapshot struct {
 	SnapshotAt      time.Time         `json:"snapshot_at"`
 	DesignCode      string            `json:"design_code"`
 	DesignName      string            `json:"design_name"`
+	DesignSize      string            `json:"design_size,omitempty"` // the design's default size when the line was added
 	CategoryName    string            `json:"category_name"`
 	Tags            []string          `json:"tags"`
 	VariationCode   string            `json:"variation_code"`
@@ -255,7 +256,7 @@ func (s *Service) snapshotLines(ctx context.Context, metalCode, stoneCode string
 			return nil, err
 		}
 		snap := LineSnapshot{
-			SnapshotAt: now, DesignCode: d.Code, DesignName: d.Name, CategoryName: catName, Tags: []string{},
+			SnapshotAt: now, DesignCode: d.Code, DesignName: d.Name, DesignSize: d.Size, CategoryName: catName, Tags: []string{},
 			VariationCode: v.Code, MetalCode: metalCode, StoneCode: stoneCode, SpecificGravity: metal.SpecificGravity,
 			NetG: net, StoneG: bom.StoneWeightG, StoneCt: bom.TotalCarats, GrossG: gross,
 			TotalPcs: bom.TotalPcs, BOM: bom.Lines,
@@ -956,6 +957,7 @@ func diffSnapshots(a, b LineSnapshot) []LineChange {
 		}
 	}
 	add("design_name", a.DesignName, b.DesignName)
+	add("design_size", a.DesignSize, b.DesignSize)
 	add("category", a.CategoryName, b.CategoryName)
 	add("tags", strings.Join(a.Tags, ", "), strings.Join(b.Tags, ", "))
 	add("base_input", baseText(a.BaseInput), baseText(b.BaseInput))

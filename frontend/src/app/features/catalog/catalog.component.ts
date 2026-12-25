@@ -42,6 +42,7 @@ import {
 } from '../../core/models';
 import { NewDesignData, NewDesignDialogComponent } from '../../shared/new-design-dialog.component';
 import { SelectionBarComponent } from '../../shared/selection-bar.component';
+import { PrintTagsData, PrintTagsDialogComponent } from '../../shared/print-tags-dialog.component';
 import { CostSelectedData, CostSelectedDialogComponent } from './cost-selected-dialog.component';
 import { DownloadCadData, DownloadCadDialogComponent } from './download-cad-dialog.component';
 import { PrintJobBagsData, PrintJobBagsDialogComponent } from './print-job-bags-dialog.component';
@@ -301,6 +302,15 @@ export class CatalogComponent {
     this.dialog.open<DownloadCadDialogComponent, DownloadCadData>(DownloadCadDialogComponent, {
       data,
       width: '520px',
+      maxWidth: '95vw',
+    });
+  }
+
+  /** Opens the dialog that prints thermal-printer tags (code and size, or code and weights) for the selection. */
+  protected printTags(): void {
+    const ids = this.selection.ids();
+    this.dialog.open<PrintTagsDialogComponent, PrintTagsData>(PrintTagsDialogComponent, {
+      data: { designIds: ids, label: `${ids.length} selected design${ids.length === 1 ? '' : 's'}` },
       maxWidth: '95vw',
     });
   }

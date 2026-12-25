@@ -189,11 +189,11 @@ test('importing designs checks first, then numbers them automatically', async ({
   // A bad file lists every problem and cannot be imported.
   await dialog
     .getByLabel('Design data')
-    .fill(',Bad,Spaceships,,abc,,\nLE0099,Wrong prefix,Rings,,5,,');
+    .fill(',Bad,Spaceships,,abc,,\nLE 0099,Space in code,Rings,,5,,');
   await dialog.getByRole('button', { name: 'Check' }).click();
   await expect(dialog.getByText('unknown category "Spaceships"')).toBeVisible();
   await expect(dialog.getByText('is not a number')).toBeVisible();
-  await expect(dialog.getByText('must be LR followed by digits')).toBeVisible();
+  await expect(dialog.getByText('may only use letters and digits')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Import' })).toBeDisabled();
 
   await dialog.getByLabel('Design data').fill(IMPORT);
@@ -206,11 +206,11 @@ test('importing designs checks first, then numbers them automatically', async ({
   await expect(page.getByText('LE0001').first()).toBeVisible();
 });
 
-test('a manually created design takes the next number and has no code field', async ({ page }) => {
+test('a manually created design with no typed code takes the next number', async ({ page }) => {
   await signIn(page, env('E2E_ADMIN_EMAIL'), env('E2E_ADMIN_PASSWORD'));
   await page.getByRole('button', { name: 'New design' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Design code')).toHaveCount(0);
+  await expect(dialog.getByLabel('Design code (optional)')).toHaveValue('');
   await dialog.getByLabel('Name').fill('By hand');
   await dialog.getByLabel('Category').click();
   await page.getByRole('option', { name: 'Rings', exact: true }).click();

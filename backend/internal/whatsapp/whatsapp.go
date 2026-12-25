@@ -1,0 +1,184 @@
+// Package whatsapp sends messages through the owner's WhatsApp HTTP API 2 server
+// (github.com/rpsoftech/whatsapp-http-api-2): POST <base>/v1/send_message and /v1/send_media_64,
+// authorised by the X-Api-Token header, with numbers as digits including the country code.
+//
+// That server drives a WhatsApp Web session (whatsmeow). It answers 200 with a map from number to
+// a result; a number that is not on WhatsApp, or a send that failed, maps to false.
+package whatsapp
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Client talks to one WhatsApp HTTP API 2 server with one token (one connected number).
+type Client struct {
+	BaseURL string // https://wa.example.com (without /v1)
+	Token   string
+	HTTP    *http.Client
+}
+
+// New returns a client, or nil when the base URL or token is empty (sending switched off).
+func New(baseURL, token string) *Client {
+	baseURL, token = strings.TrimRight(strings.TrimSpace(baseURL), "/"), strings.TrimSpace(token)
+	if baseURL == "" || token == "" {
+		return nil
+	}
+	return &Client{BaseURL: baseURL, Token: token, HTTP: &http.Client{Timeout: 60 * time.Second}}
+}
+
+// ErrNotOnWhatsApp is returned when the server reports the number as not sent (not on WhatsApp,
+// or the send failed on the WhatsApp side).
+var ErrNotOnWhatsApp = errors.New("the WhatsApp server did not send the message: the number may not be on WhatsApp")
+
+type textBody struct {
+	To  []string `json:"to"`
+	Msg string   `json:"msg"`
+}
+
+type mediaBody struct {
+	To       []string `json:"to"`
+	Msg      string   `json:"msg"`
+	FileName string   `json:"fileName"`
+	Base64   string   `json:"base64"`
+}
+
+// Results says, for each number a message went to, whether it was sent: nil means sent.
+type Results map[string]error
+
+// Digits makes one recipient the way the server wants it: the country code and number as digits
+// only, with no +, spaces, dashes or leading zeros ("+91 98765-43210" becomes "919876543210").
+func Digits(n string) string {
+	var b strings.Builder
+	for _, r := range n {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimLeft(b.String(), "0")
+}
+
+// recipients cleans the numbers and drops empty and repeated ones, keeping their order.
+func recipients(to []string) ([]string, error) {
+	out := make([]string, 0, len(to))
+	seen := map[string]bool{}
+	for _, n := range to {
+		d := Digits(n)
+		if len(d) < 8 || len(d) > 15 {
+			return nil, fmt.Errorf("%q is not a phone number with its country code", n)
+		}
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no number to send to")
+	}
+	return out, nil
+}
+
+// SendText sends one text message to every number in to, in one call to the server.
+func (c *Client) SendText(ctx context.Context, to []string, msg string) (Results, error) {
+	nums, err := recipients(to)
+	if err != nil {
+		return nil, err
+	}
+	return c.post(ctx, "/v1/send_message", nums, textBody{To: nums, Msg: msg})
+}
+
+// SendDocument sends a file (the order slip PDF) with a caption to every number in to, in one call.
+func (c *Client) SendDocument(ctx context.Context, to []string, fileName string, data []byte, caption string) (Results, error) {
+	nums, err := recipients(to)
+	if err != nil {
+		return nil, err
+	}
+	return c.post(ctx, "/v1/send_media_64", nums, mediaBody{
+		To: nums, Msg: caption, FileName: fileName, Base64: base64.StdEncoding.EncodeToString(data),
+	})
+}
+
+// post sends the body and reads the server's answer: a map from number to false (not sent) or a
+// receipt. An error return means nothing is known to have been sent.
+func (c *Client) post(ctx context.Context, path string, nums []string, body any) (Results, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Api-Token", c.Token)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("WhatsApp server unreachable: %w", scrub(err, c.Token))
+	}
+	defer resp.Body.Close()
+	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("WhatsApp server answered %d: %s", resp.StatusCode, serverMessage(payload))
+	}
+	var results map[string]any
+	if err := json.Unmarshal(payload, &results); err != nil {
+		return nil, fmt.Errorf("WhatsApp server answered something unreadable")
+	}
+	out := make(Results, len(nums))
+	if ok, found := results["success"].(bool); found && len(results) == 1 { // a headless (fire and forget) answer
+		for _, n := range nums {
+			if !ok {
+				out[n] = ErrNotOnWhatsApp
+			} else {
+				out[n] = nil
+			}
+		}
+		return out, nil
+	}
+	for _, n := range nums {
+		switch v := results[n].(type) {
+		case nil:
+			out[n] = fmt.Errorf("WhatsApp server gave no result for %s", n)
+		case bool:
+			if v {
+				out[n] = nil
+			} else {
+				out[n] = ErrNotOnWhatsApp
+			}
+		default:
+			out[n] = nil // a send receipt object
+		}
+	}
+	return out, nil
+}
+
+// serverMessage picks the server's own error message out of its JSON, or a short piece of the body.
+func serverMessage(b []byte) string {
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(b, &e) == nil && e.Message != "" {
+		return e.Message
+	}
+	s := strings.TrimSpace(string(b))
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
+// scrub keeps the token out of an error, should a library ever echo a header.
+func scrub(err error, token string) error {
+	if token == "" || !strings.Contains(err.Error(), token) {
+		return err
+	}
+	return errors.New(strings.ReplaceAll(err.Error(), token, "***"))
+}

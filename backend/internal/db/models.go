@@ -9,6 +9,13 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type AppSetting struct {
+	Key       string             `json:"key"`
+	Value     string             `json:"value"`
+	UpdatedBy pgtype.Int8        `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AuditLog struct {
 	ID         int64              `json:"id"`
 	At         pgtype.Timestamptz `json:"at"`
@@ -98,6 +105,65 @@ type CostingSheet struct {
 	OrderID          pgtype.Int8        `json:"order_id"`
 }
 
+type Customer struct {
+	ID                 int64              `json:"id"`
+	Name               string             `json:"name"`
+	Mobile             string             `json:"mobile"`
+	City               string             `json:"city"`
+	ShopName           string             `json:"shop_name"`
+	CustomerType       string             `json:"customer_type"`
+	GstNumber          string             `json:"gst_number"`
+	WhatsappConsent    bool               `json:"whatsapp_consent"`
+	ConsentAt          pgtype.Timestamptz `json:"consent_at"`
+	FirstExhibitionID  pgtype.Int8        `json:"first_exhibition_id"`
+	Source             string             `json:"source"`
+	CreatedBy          pgtype.Int8        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	CountryCode        string             `json:"country_code"`
+	WhatsappVerifiedAt pgtype.Timestamptz `json:"whatsapp_verified_at"`
+	WhatsappOptOut     bool               `json:"whatsapp_opt_out"`
+	WhatsappStatus     string             `json:"whatsapp_status"`
+	WhatsappCheckedAt  pgtype.Timestamptz `json:"whatsapp_checked_at"`
+	StaffCheckedBy     pgtype.Int8        `json:"staff_checked_by"`
+	StaffCheckedAt     pgtype.Timestamptz `json:"staff_checked_at"`
+	CardPhotoKey       string             `json:"card_photo_key"`
+	CardPhotoType      string             `json:"card_photo_type"`
+}
+
+type CustomerContact struct {
+	ID                int64              `json:"id"`
+	CustomerID        int64              `json:"customer_id"`
+	Name              string             `json:"name"`
+	Role              string             `json:"role"`
+	CountryCode       string             `json:"country_code"`
+	Mobile            string             `json:"mobile"`
+	WhatsappStatus    string             `json:"whatsapp_status"`
+	WhatsappCheckedAt pgtype.Timestamptz `json:"whatsapp_checked_at"`
+	StaffCheckedBy    pgtype.Int8        `json:"staff_checked_by"`
+	StaffCheckedAt    pgtype.Timestamptz `json:"staff_checked_at"`
+	OptedOut          bool               `json:"opted_out"`
+	CreatedBy         pgtype.Int8        `json:"created_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type CustomerLikedDesign struct {
+	CustomerID   int64              `json:"customer_id"`
+	DesignID     int64              `json:"design_id"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type CustomerRemark struct {
+	ID           int64              `json:"id"`
+	CustomerID   int64              `json:"customer_id"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	Body         string             `json:"body"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type DesignMedium struct {
 	ID          int64              `json:"id"`
 	DesignID    int64              `json:"design_id"`
@@ -121,6 +187,65 @@ type DesignTag struct {
 	TagID    int64 `json:"tag_id"`
 }
 
+type Exhibition struct {
+	ID               int64              `json:"id"`
+	Name             string             `json:"name"`
+	Place            string             `json:"place"`
+	StartsOn         pgtype.Date        `json:"starts_on"`
+	EndsOn           pgtype.Date        `json:"ends_on"`
+	AnnouncementLink string             `json:"announcement_link"`
+	VisitorToken     string             `json:"visitor_token"`
+	FormOpen         bool               `json:"form_open"`
+	CreatedBy        pgtype.Int8        `json:"created_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	OtpTemplate      string             `json:"otp_template"`
+	WelcomeTemplate  string             `json:"welcome_template"`
+	ContactName      string             `json:"contact_name"`
+	ContactNumbers   string             `json:"contact_numbers"`
+}
+
+type ExhibitionOrder struct {
+	ID             int64              `json:"id"`
+	Seq            int32              `json:"seq"`
+	Number         string             `json:"number"`
+	ExhibitionID   int64              `json:"exhibition_id"`
+	CustomerID     int64              `json:"customer_id"`
+	Status         string             `json:"status"`
+	Notes          string             `json:"notes"`
+	WhatsappSentAt pgtype.Timestamptz `json:"whatsapp_sent_at"`
+	CreatedBy      pgtype.Int8        `json:"created_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ExhibitionOrderLine struct {
+	ID         int64       `json:"id"`
+	OrderID    int64       `json:"order_id"`
+	Position   int32       `json:"position"`
+	DesignID   pgtype.Int8 `json:"design_id"`
+	DesignCode string      `json:"design_code"`
+	DesignName string      `json:"design_name"`
+	Pieces     int32       `json:"pieces"`
+	Purity     string      `json:"purity"`
+	Size       string      `json:"size"`
+}
+
+type ExhibitionOrderNumbering struct {
+	ID      bool  `json:"id"`
+	NextSeq int32 `json:"next_seq"`
+}
+
+type ExhibitionVisit struct {
+	ID           int64              `json:"id"`
+	ExhibitionID int64              `json:"exhibition_id"`
+	CustomerID   int64              `json:"customer_id"`
+	Interest     string             `json:"interest"`
+	Source       string             `json:"source"`
+	FirstSeenAt  pgtype.Timestamptz `json:"first_seen_at"`
+	LastSeenAt   pgtype.Timestamptz `json:"last_seen_at"`
+}
+
 type MaintenanceClaim struct {
 	Name      string             `json:"name"`
 	ClaimedAt pgtype.Timestamptz `json:"claimed_at"`
@@ -134,6 +259,7 @@ type MasterDesign struct {
 	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	Size       string             `json:"size"`
 }
 
 type Metal struct {
@@ -189,6 +315,24 @@ type OrderStatusHistory struct {
 	ChangedBy  pgtype.Int8        `json:"changed_by"`
 	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
 	Note       string             `json:"note"`
+}
+
+type OtpChallenge struct {
+	ID           int64              `json:"id"`
+	CountryCode  string             `json:"country_code"`
+	Mobile       string             `json:"mobile"`
+	Purpose      string             `json:"purpose"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	CodeHash     string             `json:"code_hash"`
+	Attempts     int32              `json:"attempts"`
+	Sent         bool               `json:"sent"`
+	ClientIp     string             `json:"client_ip"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	VerifiedAt   pgtype.Timestamptz `json:"verified_at"`
+	ProofHash    pgtype.Text        `json:"proof_hash"`
+	ProofUsedAt  pgtype.Timestamptz `json:"proof_used_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type PasswordReset struct {
@@ -302,4 +446,34 @@ type WeightRecalcJob struct {
 	EnqueuedAt pgtype.Timestamptz `json:"enqueued_at"`
 	StartedAt  pgtype.Timestamptz `json:"started_at"`
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+type WhatsappMessage struct {
+	ID                int64              `json:"id"`
+	CustomerID        pgtype.Int8        `json:"customer_id"`
+	ExhibitionOrderID pgtype.Int8        `json:"exhibition_order_id"`
+	Kind              string             `json:"kind"`
+	ToNumber          string             `json:"to_number"`
+	Body              string             `json:"body"`
+	Status            string             `json:"status"`
+	Error             string             `json:"error"`
+	SentBy            pgtype.Int8        `json:"sent_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type WhatsappOutbox struct {
+	ID           int64              `json:"id"`
+	CustomerID   pgtype.Int8        `json:"customer_id"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	Kind         string             `json:"kind"`
+	ToNumbers    []string           `json:"to_numbers"`
+	Body         string             `json:"body"`
+	FileName     string             `json:"file_name"`
+	FileData     []byte             `json:"file_data"`
+	Status       string             `json:"status"`
+	Results      []byte             `json:"results"`
+	Error        string             `json:"error"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	SentAt       pgtype.Timestamptz `json:"sent_at"`
 }

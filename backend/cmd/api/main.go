@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // exhibition days and slips are counted in India time; the image may have no zone data
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,6 +30,7 @@ import (
 	"github.com/rpsoftech/cad-portal/backend/internal/migrate"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 	"github.com/rpsoftech/cad-portal/backend/internal/storage"
+	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 )
 
 // shutdownGrace is how long in-flight requests (uploads included) may finish after SIGTERM.
@@ -157,6 +159,20 @@ func run() error {
 		svc.Mail, svc.AppBaseURL = sender, baseURL
 		log.Printf("password reset by email is on (SMTP host %s)", os.Getenv("SMTP_HOST"))
 	}
+	svc.SettingsKey = []byte(jwtSecret) // encrypts secrets kept on the Settings screen
+	// Exhibition order messages go through the owner's WhatsApp HTTP API 2 server; unset means off
+	// unless an admin sets it on the Settings screen.
+	if wa := whatsapp.New(os.Getenv("WHATSAPP_API_URL"), os.Getenv("WHATSAPP_API_TOKEN")); wa != nil {
+		svc.WhatsApp = wa
+		log.Printf("WhatsApp sending is on (%s)", wa.BaseURL)
+	}
+	if tz := strings.TrimSpace(os.Getenv("EXHIBITION_TZ")); tz != "" {
+		loc, err := time.LoadLocation(tz)
+		if err != nil {
+			return fmt.Errorf("EXHIBITION_TZ: %w", err)
+		}
+		svc.ExhibitionTZ = loc
+	}
 	bucket, err := backupBucket(os.Getenv)
 	if err != nil {
 		return err
@@ -193,6 +209,13 @@ func run() error {
 	go func() {
 		defer close(pruneDone)
 		runAuditRetention(ctx, svc, retentionDays)
+	}()
+	// Welcome messages, contact cards and design lists go out one at a time, with the pause set on
+	// the Settings screen between them. Unsent messages wait in the database across restarts.
+	queueDone := make(chan struct{})
+	go func() {
+		defer close(queueDone)
+		svc.RunSendQueue(ctx, func(f string, a ...any) { slog.Warn(fmt.Sprintf(f, a...)) })
 	}()
 
 	// Release mode comes from GIN_MODE=release. No proxy is trusted unless configured,
@@ -233,6 +256,7 @@ func run() error {
 	<-heartbeatDone
 	<-alertDone
 	<-pruneDone
+	<-queueDone
 	<-purgeDone
 	return err
 }
@@ -240,6 +264,18 @@ func run() error {
 // configureStorage selects the object store: an explicit STORAGE wins; otherwise R2
 // when a bucket is configured; otherwise uploads are disabled.
 func configureStorage(svc *service.Service, jwtSecret string) (*storage.Local, error) {
+	// S3_KEY_PREFIX keeps this installation's files in one folder of a bucket another installation also
+	// uses (a test copy beside staging). Empty, the default, stores at the top of the bucket as before.
+	prefix, err := storage.CleanPrefix(os.Getenv("S3_KEY_PREFIX"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if prefix != "" && svc.Store != nil {
+			svc.Store = storage.WithPrefix(svc.Store, prefix)
+			log.Printf("Files are stored under %s in the bucket (S3_KEY_PREFIX)", prefix)
+		}
+	}()
 	switch mode, err := storageMode(os.Getenv("STORAGE"), os.Getenv("S3_BUCKET")); {
 	case err != nil:
 		return nil, err

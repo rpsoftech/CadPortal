@@ -12,9 +12,10 @@
     <div class="row head">
       <div>
         <h1 class="mono">{{ d.code }}</h1>
-        <div class="muted">{{ d.name || 'Unnamed' }} · {{ categoryName() }}</div>
+        <div class="muted">{{ d.name || 'Unnamed' }} · {{ categoryName() }}{{ d.size ? ' · size ' + d.size : '' }}</div>
       </div>
       <span class="spacer"></span>
+      <button matButton (click)="printTags()">Print tag</button>
       @if (auth.canEdit()) {
         <button matButton (click)="editDesign()">Edit design</button>
         <button matButton (click)="duplicateDesign()">Duplicate</button>

@@ -27,6 +27,7 @@ import {
   DuplicateDesignDialogComponent,
 } from '../../shared/duplicate-design-dialog.component';
 import { NewDesignData, NewDesignDialogComponent } from '../../shared/new-design-dialog.component';
+import { PrintTagsData, PrintTagsDialogComponent } from '../../shared/print-tags-dialog.component';
 import {
   NewVariationData,
   NewVariationDialogComponent,
@@ -319,6 +320,15 @@ export class DesignDetailComponent {
     });
   }
 
+  protected printTags(): void {
+    const d = this.design.value();
+    if (!d) return;
+    this.dialog.open<PrintTagsDialogComponent, PrintTagsData>(PrintTagsDialogComponent, {
+      data: { designIds: [d.id], label: d.code },
+      maxWidth: '95vw',
+    });
+  }
+
   protected editDesign(): void {
     const d = this.design.value();
     if (!d) return;
@@ -331,6 +341,7 @@ export class DesignDetailComponent {
         name: d.name,
         categoryId: d.category_id,
         tagIds: d.tags.map((t) => t.id),
+        size: d.size,
       },
     };
     this.dialog

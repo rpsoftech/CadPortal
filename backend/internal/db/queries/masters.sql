@@ -147,7 +147,8 @@ UPDATE categories SET next_seq = GREATEST(next_seq, $2) WHERE id = $1;
 SELECT * FROM categories WHERE id = $1;
 
 -- name: DesignCodeTaken :one
-SELECT EXISTS (SELECT 1 FROM master_designs WHERE code = $1);
+-- Capitals do not count: Lakshmiji-1-1 and LAKSHMIJI-1-1 are the same code.
+SELECT EXISTS (SELECT 1 FROM master_designs WHERE lower(code) = lower($1));
 
 -- name: ClaimMaintenanceSlot :execrows
 -- Takes the slot when nobody claimed it within the last min_gap_seconds. Exactly one concurrent caller gets 1.
