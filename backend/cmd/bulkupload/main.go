@@ -509,8 +509,33 @@ func (c *client) login(email, password string) error {
 	return nil
 }
 
-// design fetches a design by code, or nil when there is none.
+// design fetches a design by code, capitals not counting, or nil when there is none.
 func (c *client) design(code string) (*design, error) {
+	d, err := c.designExact(code)
+	if d != nil || err != nil {
+		return d, err
+	}
+	// The portal's address for a design needs the code as stored; find it with capitals not counting.
+	resp, data, err := c.do("GET", "/api/v1/designs?limit=20&q="+url.QueryEscape(code), "", nil)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("search %s: %w", code, apiError(resp, data))
+	}
+	var list []struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(data, &list)
+	for _, x := range list {
+		if strings.EqualFold(x.Code, code) && x.Code != code {
+			return c.designExact(x.Code)
+		}
+	}
+	return nil, nil
+}
+
+func (c *client) designExact(code string) (*design, error) {
 	resp, data, err := c.do("GET", "/api/v1/designs/"+url.PathEscape(code), "", nil)
 	if err != nil {
 		return nil, err
