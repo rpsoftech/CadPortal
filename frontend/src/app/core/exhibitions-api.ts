@@ -79,9 +79,12 @@ export interface ExOrderLineInput {
   design_code: string;
   pieces: number;
   purity: string;
+  /** Empty takes the design's default size. */
+  size?: string;
 }
 
 export interface ExOrderLine extends ExOrderLineInput {
+  size: string;
   position: number;
   design_id: number | null;
   design_name: string;
@@ -153,6 +156,19 @@ export interface CustomerDetail extends Customer {
     created_at: string;
   }[];
   messages: WhatsAppMessage[];
+}
+
+export type TagFormat = 'item' | 'weights';
+
+export interface TagsRequest {
+  design_ids: number[];
+  codes: string[];
+  category_id: number;
+  copies: number;
+  format: TagFormat;
+  metal_codes: string[];
+  width_mm?: number;
+  height_mm?: number;
 }
 
 export interface PublicExhibition {
@@ -245,14 +261,12 @@ export class ExhibitionsApi {
     let params = new HttpParams().set('limit', limit).set('offset', offset);
     if (q) params = params.set('q', q);
     if (exhibitionId) params = params.set('exhibition_id', exhibitionId);
-    return this.http
-      .get<Customer[]>(`${BASE}/customers`, { params, observe: 'response' })
-      .pipe(
-        map((r: HttpResponse<Customer[]>) => ({
-          items: r.body ?? [],
-          total: Number(r.headers.get('X-Total-Count') ?? 0),
-        })),
-      );
+    return this.http.get<Customer[]>(`${BASE}/customers`, { params, observe: 'response' }).pipe(
+      map((r: HttpResponse<Customer[]>) => ({
+        items: r.body ?? [],
+        total: Number(r.headers.get('X-Total-Count') ?? 0),
+      })),
+    );
   }
   addCustomer(body: CustomerInput & { exhibition_id?: number }): Observable<Customer> {
     return this.http.post<Customer>(`${BASE}/customers`, body);
@@ -272,6 +286,11 @@ export class ExhibitionsApi {
     return this.http.get<{ code: string; name: string; cover_url: string }[]>(`${BASE}/designs`, {
       params,
     });
+  }
+
+  /** Item tags for the thermal label printer (81 x 12 mm by default), one per page. */
+  tagsPdf(body: TagsRequest): Observable<Blob> {
+    return this.http.post(`${BASE}/exports/item-tags-pdf`, body, { responseType: 'blob' });
   }
 
   // The public visitor form (no sign-in).

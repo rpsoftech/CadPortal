@@ -23,6 +23,7 @@ import {
   formatMobile,
 } from '../../core/exhibitions-api';
 import { saveBlob } from '../../shared/download';
+import { PrintTagsData, PrintTagsDialogComponent } from '../../shared/print-tags-dialog.component';
 import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
 import { ExhibitionDialogComponent } from './exhibition-dialog.component';
 
@@ -58,6 +59,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
           </div>
           <span class="spacer"></span>
           <button matButton (click)="poster(e)">Print QR poster</button>
+          <button matButton (click)="tags()">Print item tags</button>
           <button matButton (click)="copyLink(e)">Copy form link</button>
           @if (auth.isAdmin()) {
             <button matButton (click)="edit(e)">Edit</button>
@@ -279,6 +281,13 @@ export class ExhibitionDetailComponent {
         (digits.length >= 3 && v.mobile.includes(digits)),
     );
   });
+
+  tags(): void {
+    this.dialog.open<PrintTagsDialogComponent, PrintTagsData>(PrintTagsDialogComponent, {
+      data: {},
+      maxWidth: '95vw',
+    });
+  }
 
   poster(e: Exhibition): void {
     this.api.visitorPoster(e.id).subscribe({

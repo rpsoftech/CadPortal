@@ -37,7 +37,14 @@ export interface NewDesignData {
   categories: Category[];
   tags: Tag[];
   /** When set, the dialog edits this design instead of creating one. The code is fixed. */
-  design?: { id: number; code: string; name: string; categoryId: number; tagIds: number[] };
+  design?: {
+    id: number;
+    code: string;
+    name: string;
+    categoryId: number;
+    tagIds: number[];
+    size?: string;
+  };
 }
 
 @Component({
@@ -104,6 +111,17 @@ export interface NewDesignData {
           </p>
         }
         <mat-form-field appearance="outline">
+          <mat-label>Default size (optional)</mat-label>
+          <input
+            matInput
+            formControlName="size"
+            maxlength="40"
+            autocomplete="off"
+            placeholder="6 inch"
+          />
+          <mat-hint>For reference: printed on order slips and tags</mat-hint>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
           <mat-label>Tags</mat-label>
           <mat-select formControlName="tagIds" multiple>
             @for (g of groups; track g.name) {
@@ -164,6 +182,10 @@ export class NewDesignDialogComponent {
       Validators.required,
     ),
     tagIds: new FormControl<number[]>(this.data.design?.tagIds ?? [], { nonNullable: true }),
+    size: new FormControl(this.data.design?.size ?? '', {
+      nonNullable: true,
+      validators: [Validators.maxLength(40)],
+    }),
   });
 
   private readonly codeValue = toSignal(this.form.controls.code.valueChanges, { initialValue: '' });
@@ -188,7 +210,12 @@ export class NewDesignDialogComponent {
     this.busy.set(true);
     this.error.set('');
     const design = this.data.design;
-    const body = { name: v.name.trim(), category_id: v.categoryId!, tag_ids: v.tagIds };
+    const body = {
+      name: v.name.trim(),
+      category_id: v.categoryId!,
+      tag_ids: v.tagIds,
+      size: v.size.trim(),
+    };
     const code = v.code.trim();
     const req = design
       ? this.api.updateDesign(design.id, body)

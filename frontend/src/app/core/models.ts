@@ -226,6 +226,8 @@ export interface DesignDetail {
   code: string;
   name: string;
   category_id: number;
+  /** Default size, free text for reference (printed on slips, tags and orders). */
+  size: string;
   tags: Tag[];
   variations: Variation[];
   media: MediaItem[];

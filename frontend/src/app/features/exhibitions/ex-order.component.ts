@@ -28,6 +28,7 @@ export const PURITIES = ['999', '995', '925', '92.5'];
 
 type LineForm = FormGroup<{
   code: FormControl<string>;
+  size: FormControl<string>;
   pieces: FormControl<number>;
   purity: FormControl<string>;
 }>;
@@ -140,6 +141,16 @@ type LineForm = FormGroup<{
                     <mat-option [value]="d.code">{{ d.code }} · {{ d.name }}</mat-option>
                   }
                 </mat-autocomplete>
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="size">
+                <mat-label>Size</mat-label>
+                <input
+                  matInput
+                  formControlName="size"
+                  maxlength="40"
+                  autocomplete="off"
+                  placeholder="design's"
+                />
               </mat-form-field>
               <mat-form-field appearance="outline" class="pcs">
                 <mat-label>Pieces</mat-label>
@@ -279,6 +290,10 @@ type LineForm = FormGroup<{
     .code {
       flex: 3 1 200px;
     }
+    .size {
+      flex: 1 1 90px;
+      max-width: 130px;
+    }
     .pcs {
       flex: 1 1 80px;
       max-width: 110px;
@@ -397,6 +412,10 @@ export class ExOrderComponent {
         nonNullable: true,
         validators: [Validators.required],
       }),
+      size: new FormControl(l?.size ?? '', {
+        nonNullable: true,
+        validators: [Validators.maxLength(40)],
+      }),
       pieces: new FormControl(l?.pieces ?? 1, {
         nonNullable: true,
         validators: [Validators.required, Validators.min(1)],
@@ -458,7 +477,9 @@ export class ExOrderComponent {
 
   addLine(focus = true): void {
     const last = this.lines.at(this.lines.length - 1)?.value;
-    this.lines.push(this.newLine({ design_code: '', pieces: 1, purity: last?.purity || '999' }));
+    this.lines.push(
+      this.newLine({ design_code: '', pieces: 1, purity: last?.purity || '999', size: '' }),
+    );
     if (focus)
       setTimeout(() => document.getElementById('code-' + (this.lines.length - 1))?.focus());
   }
@@ -486,6 +507,7 @@ export class ExOrderComponent {
         design_code: l.code.trim(),
         pieces: Number(l.pieces),
         purity: l.purity.trim(),
+        size: l.size.trim(),
       }));
     if (!lines.length) {
       this.error.set('Add at least one design code.');
