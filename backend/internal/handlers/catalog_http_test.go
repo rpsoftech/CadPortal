@@ -101,12 +101,23 @@ func TestDesignEditDeleteOverHTTP(t *testing.T) {
 		t.Errorf("production delete: %d", w.Code)
 	}
 
-	// Codes are assigned automatically: a supplied code is refused outright, and a category
+	// A typed code is kept as typed and needs no prefix; one differing only in capitals is a
+	// duplicate, and codes outside the one format are refused. Without a code, a category
 	// without a prefix cannot take designs yet.
-	manual := jsonBody(map[string]any{"code": "LR101", "category_id": cats[0].ID})
+	manual := jsonBody(map[string]any{"code": " Lakshmiji-1-1 ", "category_id": cats[0].ID})
 	w := do(r, "POST", "/api/v1/designs", des, "application/json", manual)
-	if w.Code != 400 || !strings.Contains(w.Body.String(), "assigned automatically") {
+	if w.Code != 201 || !strings.Contains(w.Body.String(), `"code":"Lakshmiji-1-1"`) {
 		t.Errorf("manual code: %d %s", w.Code, w.Body)
+	}
+	w = do(r, "POST", "/api/v1/designs", des, "application/json", jsonBody(map[string]any{"code": "LAKSHMIJI-1-1", "category_id": cats[0].ID}))
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "already exists") {
+		t.Errorf("manual code differing in capitals: %d %s", w.Code, w.Body)
+	}
+	for _, bad := range []string{"Lakshmi ji-1-1", "Ganesh--1", "Ganesh-1-V1", "x", "Ganesh/1"} {
+		w = do(r, "POST", "/api/v1/designs", des, "application/json", jsonBody(map[string]any{"code": bad, "category_id": cats[0].ID}))
+		if w.Code != 400 {
+			t.Errorf("bad manual code %q: %d %s", bad, w.Code, w.Body)
+		}
 	}
 	noPrefix := jsonBody(map[string]any{"category_id": cats[0].ID})
 	w = do(r, "POST", "/api/v1/designs", des, "application/json", noPrefix)

@@ -1,5 +1,5 @@
 -- name: CreateDesign :one
-INSERT INTO master_designs (code, name, category_id) VALUES ($1, $2, $3) RETURNING *;
+INSERT INTO master_designs (code, name, category_id, size) VALUES ($1, $2, $3, $4) RETURNING *;
 
 -- name: GetDesignByID :one
 SELECT * FROM master_designs WHERE id = $1 AND deleted_at IS NULL;
@@ -8,7 +8,7 @@ SELECT * FROM master_designs WHERE id = $1 AND deleted_at IS NULL;
 SELECT * FROM master_designs WHERE code = $1 AND deleted_at IS NULL;
 
 -- name: UpdateDesign :one
-UPDATE master_designs SET name = $2, category_id = $3
+UPDATE master_designs SET name = $2, category_id = $3, size = $4
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING *;
 
@@ -262,8 +262,8 @@ SET file_stl_sha256 = NULL, file_stl_key = NULL, file_stl_name = NULL, file_stl_
 WHERE id = $1;
 
 -- name: ListExistingDesignCodes :many
--- Codes already taken, deleted designs included (their codes stay reserved).
-SELECT code FROM master_designs WHERE code = ANY($1::text[]);
+-- Codes already taken, deleted designs included (their codes stay reserved). Capitals do not count.
+SELECT code FROM master_designs WHERE lower(code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c);
 
 -- name: ListDesignExportRows :many
 -- One row per variation, plus one row for a design that has none, in the same shape the

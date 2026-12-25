@@ -59,7 +59,7 @@ func normEmail(s string) (string, error) {
 
 func validRole(r string) error {
 	if !auth.Role(r).Valid() {
-		return invalid("role must be admin, designer or production")
+		return invalid("role must be admin, designer, production or reception")
 	}
 	return nil
 }

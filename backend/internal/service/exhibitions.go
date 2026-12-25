@@ -1,0 +1,1122 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/rpsoftech/cad-portal/backend/internal/db"
+)
+
+// Exhibitions: each exhibition (GGJS and later ones) is a record with its own visitor form. Visitors
+// go into one customer list shared by every exhibition, and an exhibition order is what a visitor
+// asked for at the stall: design numbers, pieces and purity. It is internal, carries no prices, and
+// is kept apart from production orders.
+
+const (
+	MaxExhibitionOrderLines = 200
+	maxPieces               = 100000
+	maxPurityLen            = 20
+	visitorTokenBytes       = 16
+)
+
+const (
+	ExOrderAsked   = "asked"
+	ExOrderDropped = "dropped"
+)
+
+// FormatExhibitionOrderNumber builds EXO-0001; it grows past four digits rather than being cut.
+func FormatExhibitionOrderNumber(seq int32) string { return fmt.Sprintf("EXO-%04d", seq) }
+
+// ---------- Exhibitions ----------
+
+type ExhibitionInput struct {
+	Name             string `json:"name"`
+	Place            string `json:"place"`
+	StartsOn         string `json:"starts_on"`
+	EndsOn           string `json:"ends_on"`
+	AnnouncementLink string `json:"announcement_link"`
+	FormOpen         *bool  `json:"form_open"` // nil keeps it as it is (open for a new exhibition)
+}
+
+type ExhibitionView struct {
+	ID               int64     `json:"id"`
+	Name             string    `json:"name"`
+	Place            string    `json:"place"`
+	StartsOn         string    `json:"starts_on"`
+	EndsOn           string    `json:"ends_on"`
+	AnnouncementLink string    `json:"announcement_link"`
+	VisitorToken     string    `json:"visitor_token"`
+	VisitorPath      string    `json:"visitor_path"` // /visit/<token>, the page the stall QR opens
+	VisitorURL       string    `json:"visitor_url"`  // the same with APP_BASE_URL, when it is set
+	FormOpen         bool      `json:"form_open"`
+	Visitors         int32     `json:"visitors"`
+	Orders           int32     `json:"orders"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+func (s *Service) exhibitionView(e db.Exhibition, visitors, orders int32, base string) ExhibitionView {
+	v := ExhibitionView{
+		ID: e.ID, Name: e.Name, Place: e.Place, AnnouncementLink: e.AnnouncementLink,
+		VisitorToken: e.VisitorToken, VisitorPath: "/visit/" + e.VisitorToken, FormOpen: e.FormOpen,
+		Visitors: visitors, Orders: orders, CreatedAt: e.CreatedAt.Time,
+	}
+	if d := dateStr(e.StartsOn); d != nil {
+		v.StartsOn = *d
+	}
+	if d := dateStr(e.EndsOn); d != nil {
+		v.EndsOn = *d
+	}
+	if base != "" {
+		v.VisitorURL = base + v.VisitorPath
+	}
+	return v
+}
+
+type checkedExhibition struct {
+	name, place, link string
+	starts, ends      pgtype.Date
+}
+
+func checkExhibition(in ExhibitionInput) (checkedExhibition, error) {
+	var c checkedExhibition
+	c.name, c.place, c.link = strings.TrimSpace(in.Name), strings.TrimSpace(in.Place), strings.TrimSpace(in.AnnouncementLink)
+	if c.name == "" || utf8.RuneCountInString(c.name) > 120 {
+		return c, invalid("name is required (at most 120 characters)")
+	}
+	if utf8.RuneCountInString(c.place) > 200 {
+		return c, invalid("place is at most 200 characters")
+	}
+	var err error
+	if c.starts, err = parseDueDate(in.StartsOn); err != nil || !c.starts.Valid {
+		return c, invalid("starts_on must be a date like 2026-12-26")
+	}
+	if c.ends, err = parseDueDate(in.EndsOn); err != nil || !c.ends.Valid {
+		return c, invalid("ends_on must be a date like 2026-12-28")
+	}
+	if c.ends.Time.Before(c.starts.Time) {
+		return c, invalid("ends_on is before starts_on")
+	}
+	if c.link != "" {
+		u, err := url.Parse(c.link)
+		if err != nil || u.Scheme != "https" || u.Host == "" || len(c.link) > 500 {
+			return c, invalid("announcement_link must be an https:// link (for example a WhatsApp group invite)")
+		}
+	}
+	return c, nil
+}
+
+func newVisitorToken() (string, error) {
+	b := make([]byte, visitorTokenBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func (s *Service) CreateExhibition(ctx context.Context, in ExhibitionInput, uid int64) (ExhibitionView, error) {
+	c, err := checkExhibition(in)
+	if err != nil {
+		return ExhibitionView{}, err
+	}
+	tok, err := newVisitorToken()
+	if err != nil {
+		return ExhibitionView{}, err
+	}
+	open := in.FormOpen == nil || *in.FormOpen
+	e, err := s.Q.CreateExhibition(ctx, db.CreateExhibitionParams{
+		Name: c.name, Place: c.place, StartsOn: c.starts, EndsOn: c.ends, AnnouncementLink: c.link,
+		VisitorToken: tok, FormOpen: open, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+	})
+	if err != nil {
+		return ExhibitionView{}, mapErr(err)
+	}
+	return s.exhibitionView(e, 0, 0, s.publicBaseURL(ctx)), nil
+}
+
+func (s *Service) UpdateExhibition(ctx context.Context, id int64, in ExhibitionInput) (ExhibitionView, error) {
+	c, err := checkExhibition(in)
+	if err != nil {
+		return ExhibitionView{}, err
+	}
+	cur, err := s.Q.GetExhibition(ctx, id)
+	if err != nil {
+		return ExhibitionView{}, mapErr(err)
+	}
+	open := cur.FormOpen
+	if in.FormOpen != nil {
+		open = *in.FormOpen
+	}
+	e, err := s.Q.UpdateExhibition(ctx, db.UpdateExhibitionParams{
+		ID: id, Name: c.name, Place: c.place, StartsOn: c.starts, EndsOn: c.ends, AnnouncementLink: c.link, FormOpen: open,
+	})
+	if err != nil {
+		return ExhibitionView{}, mapErr(err)
+	}
+	return s.GetExhibition(ctx, e.ID)
+}
+
+// NewVisitorToken replaces the exhibition's visitor form address: QR codes printed before stop working.
+func (s *Service) NewVisitorToken(ctx context.Context, id int64) (ExhibitionView, error) {
+	tok, err := newVisitorToken()
+	if err != nil {
+		return ExhibitionView{}, err
+	}
+	if _, err := s.Q.SetExhibitionToken(ctx, db.SetExhibitionTokenParams{ID: id, VisitorToken: tok}); err != nil {
+		return ExhibitionView{}, mapErr(err)
+	}
+	return s.GetExhibition(ctx, id)
+}
+
+func (s *Service) ListExhibitions(ctx context.Context) ([]ExhibitionView, error) {
+	rows, err := s.Q.ListExhibitions(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	base := s.publicBaseURL(ctx)
+	out := make([]ExhibitionView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, s.exhibitionView(db.Exhibition{
+			ID: r.ID, Name: r.Name, Place: r.Place, StartsOn: r.StartsOn, EndsOn: r.EndsOn,
+			AnnouncementLink: r.AnnouncementLink, VisitorToken: r.VisitorToken, FormOpen: r.FormOpen, CreatedAt: r.CreatedAt,
+		}, r.Visitors, r.Orders, base))
+	}
+	return out, nil
+}
+
+func (s *Service) GetExhibition(ctx context.Context, id int64) (ExhibitionView, error) {
+	all, err := s.ListExhibitions(ctx)
+	if err != nil {
+		return ExhibitionView{}, err
+	}
+	for _, e := range all {
+		if e.ID == id {
+			return e, nil
+		}
+	}
+	return ExhibitionView{}, ErrNotFound
+}
+
+// ---------- Customers ----------
+
+// DefaultCountryCode is the country code a phone number gets when none is picked: India.
+const DefaultCountryCode = "91"
+
+// knownCountryCodes lets a number typed with "+" or "00" in front be split into code and number.
+// No code here is the start of another, so at most one matches.
+var knownCountryCodes = []string{"91", "1", "44", "61", "65", "60", "66", "94", "27", "971", "977", "974",
+	"973", "966", "968", "965", "880", "852", "254"}
+
+// NormalizePhone cleans a typed phone number into its two stored parts: the country code (digits,
+// no +) and the number without it. Spaces, dashes, dots, brackets, a typed + and leading zeros are
+// stripped. countryCode is what the person picked ("" means India); a number typed with + or 00 in
+// front carries its own code, which must be one the portal knows. An Indian number must be a
+// 10-digit mobile starting 6 to 9; "91" typed in front of one is dropped.
+func NormalizePhone(countryCode, number string) (cc, mobile string, err error) {
+	cc = strings.TrimLeft(strings.TrimPrefix(strings.TrimSpace(countryCode), "+"), "0")
+	if cc == "" {
+		cc = DefaultCountryCode
+	}
+	if !regexp.MustCompile(`^[1-9][0-9]{0,3}$`).MatchString(cc) {
+		return "", "", invalid("country code %q must be 1 to 4 digits", countryCode)
+	}
+	var b strings.Builder
+	international := false
+	for _, r := range strings.TrimSpace(number) {
+		switch {
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '+' && b.Len() == 0:
+			international = true
+		case r == ' ' || r == '-' || r == '(' || r == ')' || r == '.':
+		default:
+			return "", "", invalid("mobile number %q may only hold digits, spaces and a leading +", number)
+		}
+	}
+	d := b.String()
+	if !international && strings.HasPrefix(d, "00") {
+		international, d = true, d[2:]
+	}
+	d = strings.TrimLeft(d, "0") // the trunk 0 of 098765 43210
+	if international {
+		found := ""
+		for _, k := range knownCountryCodes {
+			if strings.HasPrefix(d, k) {
+				found = k
+			}
+		}
+		if found == "" {
+			return "", "", invalid("mobile number %q: pick the country code and type the number without it", number)
+		}
+		cc, d = found, strings.TrimLeft(d[len(found):], "0")
+	} else if cc == "91" && len(d) == 12 && strings.HasPrefix(d, "91") {
+		d = d[2:] // 91 typed in front of a 10-digit number
+	}
+	switch {
+	case d == "":
+		return "", "", invalid("a mobile number is required")
+	case cc == "91" && !regexp.MustCompile(`^[6-9][0-9]{9}$`).MatchString(d):
+		return "", "", invalid("mobile number %q must be a 10-digit Indian mobile starting with 6, 7, 8 or 9", number)
+	case len(d) < 4 || len(cc)+len(d) < 8 || len(cc)+len(d) > 15:
+		return "", "", invalid("mobile number %q is too short or too long for country code +%s", number, cc)
+	}
+	return cc, d, nil
+}
+
+// WhatsAppNumber joins a country code and number into the digits the WhatsApp API wants: no +.
+func WhatsAppNumber(countryCode, mobile string) string { return countryCode + mobile }
+
+type CustomerInput struct {
+	Name            string `json:"name"`
+	CountryCode     string `json:"country_code"` // digits, no +; empty means India (91)
+	Mobile          string `json:"mobile"`
+	City            string `json:"city"`
+	ShopName        string `json:"shop_name"`
+	CustomerType    string `json:"customer_type"` // "", retail or wholesale
+	GSTNumber       string `json:"gst_number"`
+	WhatsappConsent bool   `json:"whatsapp_consent"`
+	// OTPProof is the proof from a checked WhatsApp code for this number. Staff may save without
+	// one (the skip button); the visitor form needs one whenever WhatsApp sending is set up.
+	OTPProof string `json:"otp_proof"`
+}
+
+func checkCustomer(in CustomerInput) (CustomerInput, error) {
+	in.Name, in.City, in.ShopName = strings.TrimSpace(in.Name), strings.TrimSpace(in.City), strings.TrimSpace(in.ShopName)
+	in.CustomerType, in.GSTNumber = strings.ToLower(strings.TrimSpace(in.CustomerType)), strings.ToUpper(strings.TrimSpace(in.GSTNumber))
+	switch {
+	case in.Name == "" || utf8.RuneCountInString(in.Name) > 120:
+		return in, invalid("name is required (at most 120 characters)")
+	case utf8.RuneCountInString(in.City) > 80:
+		return in, invalid("city is at most 80 characters")
+	case utf8.RuneCountInString(in.ShopName) > 120:
+		return in, invalid("shop name is at most 120 characters")
+	case in.CustomerType != "" && in.CustomerType != "retail" && in.CustomerType != "wholesale":
+		return in, invalid("customer_type is retail, wholesale or empty")
+	case len(in.GSTNumber) > 20:
+		return in, invalid("GST number is at most 20 characters")
+	}
+	return in, nil
+}
+
+// SavedCustomer is the result of adding a customer: Existing is true when the mobile number was
+// already in the list, and the existing record (unchanged) is returned.
+type SavedCustomer struct {
+	db.Customer
+	Existing bool `json:"existing"`
+}
+
+// AddCustomer adds a customer typed in by staff, or finds the one with the same mobile number. With
+// an exhibition, the customer is recorded as a visitor of it. An existing record is never
+// overwritten here: staff change it with UpdateCustomer.
+func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in CustomerInput, uid int64) (SavedCustomer, error) {
+	in, err := checkCustomer(in)
+	if err != nil {
+		return SavedCustomer{}, err
+	}
+	in.CountryCode, in.Mobile, err = NormalizePhone(in.CountryCode, in.Mobile)
+	if err != nil {
+		return SavedCustomer{}, err
+	}
+	var out SavedCustomer
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		if exhibitionID > 0 {
+			if _, err := q.GetExhibition(ctx, exhibitionID); err != nil {
+				return err
+			}
+		}
+		c, existing, err := upsertCustomer(ctx, q, in, exhibitionID, "staff", uid)
+		if err != nil {
+			return err
+		}
+		if in.OTPProof != "" {
+			if err := useOTPProof(ctx, q, OTPPurposeStaff, in.CountryCode, in.Mobile, in.OTPProof); err != nil {
+				return err
+			}
+			if err := q.MarkCustomerVerified(ctx, c.ID); err != nil {
+				return err
+			}
+			if c, err = q.GetCustomer(ctx, c.ID); err != nil {
+				return err
+			}
+		} else if !existing || !c.WhatsappVerifiedAt.Valid {
+			if _, err := q.AddCustomerRemark(ctx, db.AddCustomerRemarkParams{
+				CustomerID: c.ID, ExhibitionID: pgtype.Int8{Int64: exhibitionID, Valid: exhibitionID > 0},
+				Body: otpSkippedNotice, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+			}); err != nil {
+				return err
+			}
+		}
+		out = SavedCustomer{Customer: c, Existing: existing}
+		if exhibitionID > 0 {
+			if _, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: exhibitionID, CustomerID: c.ID, Source: "staff"}); err != nil {
+				return err
+			}
+			e, err := q.GetExhibition(ctx, exhibitionID)
+			if err != nil {
+				return err
+			}
+			return s.queueWelcome(ctx, q, c, e, uid)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// upsertCustomer returns the customer with this mobile number, creating it when there is none.
+// The insert races safely: a concurrent insert of the same number loses on the unique key and the
+// winner's row is read.
+// in.CountryCode and in.Mobile must already be normalized.
+func upsertCustomer(ctx context.Context, q *db.Queries, in CustomerInput, exhibitionID int64, source string, uid int64) (db.Customer, bool, error) {
+	c, err := q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: in.CountryCode, Mobile: in.Mobile})
+	if err == nil {
+		return c, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return db.Customer{}, false, err
+	}
+	c, err = q.CreateCustomer(ctx, db.CreateCustomerParams{
+		Name: in.Name, CountryCode: in.CountryCode, Mobile: in.Mobile, City: in.City, ShopName: in.ShopName, CustomerType: in.CustomerType,
+		GstNumber: in.GSTNumber, WhatsappConsent: in.WhatsappConsent,
+		FirstExhibitionID: pgtype.Int8{Int64: exhibitionID, Valid: exhibitionID > 0},
+		Source:            source, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+	})
+	return c, false, err
+}
+
+func (s *Service) UpdateCustomer(ctx context.Context, id int64, in CustomerInput) (db.Customer, error) {
+	in, err := checkCustomer(in)
+	if err != nil {
+		return db.Customer{}, err
+	}
+	c, err := s.Q.UpdateCustomer(ctx, db.UpdateCustomerParams{
+		ID: id, Name: in.Name, City: in.City, ShopName: in.ShopName, CustomerType: in.CustomerType,
+		GstNumber: in.GSTNumber, WhatsappConsent: in.WhatsappConsent,
+	})
+	return c, mapErr(err)
+}
+
+type CustomerFilter struct {
+	Query        string
+	ExhibitionID int64
+	Limit        int32
+	Offset       int32
+}
+
+func (s *Service) ListCustomers(ctx context.Context, f CustomerFilter) ([]db.Customer, int32, error) {
+	if f.Limit <= 0 || f.Limit > 200 {
+		f.Limit = 50
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	q := strings.TrimSpace(f.Query)
+	// A typed phone number matches however it was written.
+	if digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		if r == ' ' || r == '-' || r == '+' {
+			return -1
+		}
+		return r
+	}, q); digits != "" && strings.Trim(digits, "0123456789") == "" {
+		q = strings.TrimPrefix(digits, "0")
+	}
+	rows, err := s.Q.ListCustomers(ctx, db.ListCustomersParams{Q: q, ExhibitionID: f.ExhibitionID, Lim: f.Limit, Off: f.Offset})
+	if err != nil {
+		return nil, 0, mapErr(err)
+	}
+	out := make([]db.Customer, len(rows))
+	var total int32
+	for i, r := range rows {
+		total = r.Total
+		out[i] = db.Customer{
+			ID: r.ID, Name: r.Name, CountryCode: r.CountryCode, Mobile: r.Mobile, City: r.City, ShopName: r.ShopName, CustomerType: r.CustomerType,
+			GstNumber: r.GstNumber, WhatsappConsent: r.WhatsappConsent, ConsentAt: r.ConsentAt,
+			FirstExhibitionID: r.FirstExhibitionID, Source: r.Source, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			WhatsappVerifiedAt: r.WhatsappVerifiedAt,
+		}
+	}
+	return out, total, nil
+}
+
+type CustomerDetail struct {
+	db.Customer
+	Visits   []db.ListCustomerVisitsRow           `json:"visits"`
+	Remarks  []db.ListCustomerRemarksRow          `json:"remarks"`
+	Orders   []db.ListCustomerExhibitionOrdersRow `json:"orders"`
+	Messages []db.ListCustomerWhatsappMessagesRow `json:"messages"`
+	// Queue holds the customer's welcome, contact card and design list messages, sent or waiting.
+	Queue    []db.ListCustomerOutboxRow   `json:"queue"`
+	Contacts []db.ListCustomerContactsRow `json:"contacts"`
+	// CardPhotoURL shows the visiting card photo for a while; empty when there is none.
+	CardPhotoURL string `json:"card_photo_url"`
+}
+
+func (s *Service) GetCustomer(ctx context.Context, id int64) (CustomerDetail, error) {
+	c, err := s.Q.GetCustomer(ctx, id)
+	if err != nil {
+		return CustomerDetail{}, mapErr(err)
+	}
+	d := CustomerDetail{Customer: c}
+	if d.Visits, err = nonNil(s.Q.ListCustomerVisits(ctx, id)); err != nil {
+		return d, err
+	}
+	if d.Remarks, err = nonNil(s.Q.ListCustomerRemarks(ctx, id)); err != nil {
+		return d, err
+	}
+	if d.Orders, err = nonNil(s.Q.ListCustomerExhibitionOrders(ctx, id)); err != nil {
+		return d, err
+	}
+	if d.Queue, err = nonNil(s.Q.ListCustomerOutbox(ctx, pgtype.Int8{Int64: id, Valid: true})); err != nil {
+		return d, err
+	}
+	if d.Contacts, err = nonNil(s.Q.ListCustomerContacts(ctx, id)); err != nil {
+		return d, err
+	}
+	d.CardPhotoURL = s.CardPhotoURL(ctx, c)
+	d.Messages, err = nonNil(s.Q.ListCustomerWhatsappMessages(ctx, pgtype.Int8{Int64: id, Valid: true}))
+	return d, err
+}
+
+func (s *Service) AddCustomerRemark(ctx context.Context, customerID, exhibitionID int64, body string, uid int64) (db.CustomerRemark, error) {
+	body = strings.TrimSpace(body)
+	if body == "" || utf8.RuneCountInString(body) > 2000 {
+		return db.CustomerRemark{}, invalid("remark is required (at most 2000 characters)")
+	}
+	r, err := s.Q.AddCustomerRemark(ctx, db.AddCustomerRemarkParams{
+		CustomerID: customerID, ExhibitionID: pgtype.Int8{Int64: exhibitionID, Valid: exhibitionID > 0},
+		Body: body, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+	})
+	return r, mapErr(err)
+}
+
+// SetVisitInterest marks a visitor of an exhibition as interested, not interested, or neither ("").
+func (s *Service) SetVisitInterest(ctx context.Context, exhibitionID, customerID int64, interest string) (db.ExhibitionVisit, error) {
+	if interest != "" && interest != "interested" && interest != "not_interested" {
+		return db.ExhibitionVisit{}, invalid("interest is interested, not_interested or empty")
+	}
+	v, err := s.Q.SetVisitInterest(ctx, db.SetVisitInterestParams{ExhibitionID: exhibitionID, CustomerID: customerID, Interest: interest})
+	return v, mapErr(err)
+}
+
+func (s *Service) ListExhibitionVisitors(ctx context.Context, exhibitionID int64) ([]db.ListExhibitionVisitorsRow, error) {
+	if _, err := s.Q.GetExhibition(ctx, exhibitionID); err != nil {
+		return nil, mapErr(err)
+	}
+	return nonNil(s.Q.ListExhibitionVisitors(ctx, exhibitionID))
+}
+
+// ---------- The public visitor form ----------
+
+// PublicExhibition is all the visitor form may show: no customer data, no counts.
+type PublicExhibition struct {
+	Name     string `json:"name"`
+	Place    string `json:"place"`
+	StartsOn string `json:"starts_on"`
+	EndsOn   string `json:"ends_on"`
+	Open     bool   `json:"open"`
+	// OTPRequired is true when the visitor must check their number with a WhatsApp code first.
+	OTPRequired bool `json:"otp_required"`
+}
+
+func (s *Service) publicExhibition(ctx context.Context, token string) (db.Exhibition, error) {
+	if len(token) != 2*visitorTokenBytes || strings.Trim(token, "0123456789abcdef") != "" {
+		return db.Exhibition{}, ErrNotFound
+	}
+	e, err := s.Q.GetExhibitionByToken(ctx, token)
+	return e, mapErr(err)
+}
+
+func (s *Service) GetPublicExhibition(ctx context.Context, token string) (PublicExhibition, error) {
+	e, err := s.publicExhibition(ctx, token)
+	if err != nil {
+		return PublicExhibition{}, err
+	}
+	v := s.exhibitionView(e, 0, 0, "")
+	return PublicExhibition{Name: v.Name, Place: v.Place, StartsOn: v.StartsOn, EndsOn: v.EndsOn, Open: e.FormOpen,
+		OTPRequired: s.WhatsAppEnabled(ctx)}, nil
+}
+
+// SendVisitorOTP sends a code to the number a visitor typed on an open exhibition form.
+func (s *Service) SendVisitorOTP(ctx context.Context, token string, in OTPInput, ip string) (OTPSent, error) {
+	e, err := s.publicExhibition(ctx, token)
+	if err != nil {
+		return OTPSent{}, err
+	}
+	if !e.FormOpen {
+		return OTPSent{}, conflictf("this form is closed")
+	}
+	return s.SendOTP(ctx, OTPPurposeVisitor, e.ID, e.Name, in, ip, 0)
+}
+
+// CheckVisitorOTP checks the code a visitor typed; once right it answers their saved details.
+func (s *Service) CheckVisitorOTP(ctx context.Context, token string, in OTPInput) (OTPChecked, error) {
+	e, err := s.publicExhibition(ctx, token)
+	if err != nil {
+		return OTPChecked{}, err
+	}
+	return s.CheckOTP(ctx, OTPPurposeVisitor, e.ID, in)
+}
+
+// FindCustomerByPhone is the staff lookup behind prefilling a returning customer.
+func (s *Service) FindCustomerByPhone(ctx context.Context, countryCode, mobile string) (db.Customer, error) {
+	cc, m, err := NormalizePhone(countryCode, mobile)
+	if err != nil {
+		return db.Customer{}, err
+	}
+	c, err := s.Q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: cc, Mobile: m})
+	return c, mapErr(err)
+}
+
+// VisitorFormResult is the same whether the visitor was new or already in the list, so the form
+// never tells anyone whether a phone number is known.
+type VisitorFormResult struct {
+	AnnouncementLink string `json:"announcement_link"`
+}
+
+// SubmitVisitorForm records a visitor who filled in the form at the stall. When WhatsApp sending is
+// set up the visitor must first prove the number with a WhatsApp code (CheckOTP); a proven visitor
+// may correct their own saved details. Without WhatsApp the form only adds: a known number is not
+// changed, except that a consent tick is kept.
+func (s *Service) SubmitVisitorForm(ctx context.Context, token string, in CustomerInput) (VisitorFormResult, error) {
+	e, err := s.publicExhibition(ctx, token)
+	if err != nil {
+		return VisitorFormResult{}, err
+	}
+	if !e.FormOpen {
+		return VisitorFormResult{}, conflictf("this form is closed")
+	}
+	in.GSTNumber = "" // not asked on the public form
+	in, err = checkCustomer(in)
+	if err != nil {
+		return VisitorFormResult{}, err
+	}
+	in.CountryCode, in.Mobile, err = NormalizePhone(in.CountryCode, in.Mobile)
+	if err != nil {
+		return VisitorFormResult{}, err
+	}
+	needOTP := s.WhatsAppEnabled(ctx)
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		proven := false
+		if needOTP || in.OTPProof != "" {
+			if err := useOTPProof(ctx, q, OTPPurposeVisitor, in.CountryCode, in.Mobile, in.OTPProof); err != nil {
+				return err
+			}
+			proven = true
+		}
+		c, existing, err := upsertCustomer(ctx, q, in, e.ID, "visitor_form", 0)
+		if err != nil {
+			return err
+		}
+		if proven {
+			// The visitor proved the number is theirs: their corrections to their own details stand.
+			if existing {
+				if c, err = q.UpdateCustomerFromVisitor(ctx, db.UpdateCustomerFromVisitorParams{
+					ID: c.ID, Name: in.Name, City: in.City, ShopName: in.ShopName, CustomerType: in.CustomerType,
+				}); err != nil {
+					return err
+				}
+			} else if err := q.MarkCustomerVerified(ctx, c.ID); err != nil {
+				return err
+			}
+		}
+		if existing && in.WhatsappConsent {
+			if err := q.GiveCustomerConsent(ctx, c.ID); err != nil {
+				return err
+			}
+		}
+		if _, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: e.ID, CustomerID: c.ID, Source: "visitor_form"}); err != nil {
+			return err
+		}
+		return s.queueWelcome(ctx, q, c, e, 0)
+	})
+	if err != nil {
+		return VisitorFormResult{}, err
+	}
+	return VisitorFormResult{AnnouncementLink: e.AnnouncementLink}, nil
+}
+
+// ---------- Exhibition orders ----------
+
+type ExOrderLineInput struct {
+	DesignCode string `json:"design_code"`
+	Pieces     int32  `json:"pieces"`
+	Purity     string `json:"purity"`
+	// Size is the size asked for; empty takes the design's default size. Free text, for reference.
+	Size string `json:"size"`
+}
+
+type ExOrderInput struct {
+	CustomerID int64              `json:"customer_id"`
+	Notes      string             `json:"notes"`
+	Status     string             `json:"status"` // on update: asked or dropped; empty keeps it
+	Lines      []ExOrderLineInput `json:"lines"`
+}
+
+type ExOrderLine struct {
+	Position   int32   `json:"position"`
+	DesignID   *int64  `json:"design_id"`
+	DesignCode string  `json:"design_code"`
+	DesignName string  `json:"design_name"`
+	Pieces     int32   `json:"pieces"`
+	Purity     string  `json:"purity"`
+	Size       string  `json:"size"`
+	CoverURL   *string `json:"cover_url,omitempty"`
+}
+
+type ExOrderDetail struct {
+	ID             int64                             `json:"id"`
+	Number         string                            `json:"number"`
+	Status         string                            `json:"status"`
+	Notes          string                            `json:"notes"`
+	ExhibitionID   int64                             `json:"exhibition_id"`
+	ExhibitionName string                            `json:"exhibition_name"`
+	Customer       db.Customer                       `json:"customer"`
+	Lines          []ExOrderLine                     `json:"lines"`
+	Pieces         int32                             `json:"pieces"`
+	WhatsappSentAt *time.Time                        `json:"whatsapp_sent_at"`
+	CreatedAt      time.Time                         `json:"created_at"`
+	CreatedByName  string                            `json:"created_by_name"`
+	Messages       []db.ListOrderWhatsappMessagesRow `json:"messages"`
+}
+
+// UnknownDesignsError lists the codes of an order that match no design, so staff can fix them all at once.
+type UnknownDesignsError struct{ Codes []string }
+
+func (e *UnknownDesignsError) Error() string {
+	return "no design has the code " + strings.Join(e.Codes, ", ")
+}
+
+type resolvedLine struct {
+	designID               int64
+	code, name, pure, size string
+	pieces                 int32
+}
+
+func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLineInput) ([]resolvedLine, error) {
+	if len(lines) == 0 {
+		return nil, invalid("an order needs at least one design")
+	}
+	if len(lines) > MaxExhibitionOrderLines {
+		return nil, invalid("an order holds at most %d lines", MaxExhibitionOrderLines)
+	}
+	out := make([]resolvedLine, 0, len(lines))
+	var unknown []string
+	for i, l := range lines {
+		code := strings.TrimSpace(l.DesignCode)
+		pure := strings.TrimSpace(l.Purity)
+		size, err := checkSize(l.Size)
+		if err != nil {
+			return nil, invalid("line %d (%s): size is at most %d characters", i+1, code, maxSizeLen)
+		}
+		switch {
+		case code == "":
+			return nil, invalid("line %d: design code is required", i+1)
+		case l.Pieces < 1 || l.Pieces > maxPieces:
+			return nil, invalid("line %d (%s): pieces must be 1 to %d", i+1, code, maxPieces)
+		case pure == "" || utf8.RuneCountInString(pure) > maxPurityLen:
+			return nil, invalid("line %d (%s): purity is required (at most %d characters)", i+1, code, maxPurityLen)
+		}
+		d, err := q.FindDesignForOrder(ctx, code)
+		if errors.Is(err, pgx.ErrNoRows) {
+			unknown = append(unknown, code)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if size == "" {
+			size = d.Size // the design's default size
+		}
+		out = append(out, resolvedLine{designID: d.ID, code: d.Code, name: d.Name, pure: pure, size: size, pieces: l.Pieces})
+	}
+	if len(unknown) > 0 {
+		return nil, &UnknownDesignsError{Codes: unknown}
+	}
+	return out, nil
+}
+
+func writeExOrderLines(ctx context.Context, q *db.Queries, orderID int64, lines []resolvedLine) error {
+	if err := q.DeleteExhibitionOrderLines(ctx, orderID); err != nil {
+		return err
+	}
+	for i, l := range lines {
+		if err := q.AddExhibitionOrderLine(ctx, db.AddExhibitionOrderLineParams{
+			OrderID: orderID, Position: int32(i + 1), DesignID: pgtype.Int8{Int64: l.designID, Valid: true},
+			DesignCode: l.code, DesignName: l.name, Pieces: l.pieces, Purity: l.pure, Size: l.size,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkNotes(notes string) (string, error) {
+	notes = strings.TrimSpace(notes)
+	if utf8.RuneCountInString(notes) > 2000 {
+		return "", invalid("notes are at most 2000 characters")
+	}
+	return notes, nil
+}
+
+// CreateExhibitionOrder numbers and stores an order for a customer at an exhibition, and records the
+// customer as a visitor of it.
+func (s *Service) CreateExhibitionOrder(ctx context.Context, exhibitionID int64, in ExOrderInput, uid int64) (ExOrderDetail, error) {
+	notes, err := checkNotes(in.Notes)
+	if err != nil {
+		return ExOrderDetail{}, err
+	}
+	var id int64
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		if _, err := q.GetExhibition(ctx, exhibitionID); err != nil {
+			return err
+		}
+		if _, err := q.GetCustomer(ctx, in.CustomerID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return invalid("unknown customer")
+			}
+			return err
+		}
+		lines, err := resolveExOrderLines(ctx, q, in.Lines)
+		if err != nil {
+			return err
+		}
+		seq, err := q.NextExhibitionOrderSeq(ctx) // locks the counter row until commit: no gaps
+		if err != nil {
+			return err
+		}
+		o, err := q.CreateExhibitionOrder(ctx, db.CreateExhibitionOrderParams{
+			Seq: seq, Number: FormatExhibitionOrderNumber(seq), ExhibitionID: exhibitionID, CustomerID: in.CustomerID,
+			Notes: notes, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+		})
+		if err != nil {
+			return err
+		}
+		id = o.ID
+		if err := writeExOrderLines(ctx, q, o.ID, lines); err != nil {
+			return err
+		}
+		_, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: exhibitionID, CustomerID: in.CustomerID, Source: "staff"})
+		return err
+	})
+	if err != nil {
+		return ExOrderDetail{}, err
+	}
+	return s.GetExhibitionOrder(ctx, id)
+}
+
+// UpdateExhibitionOrder changes the notes, the status (asked or dropped) and, while the order is
+// asked, its lines. The customer and exhibition never change.
+func (s *Service) UpdateExhibitionOrder(ctx context.Context, id int64, in ExOrderInput) (ExOrderDetail, error) {
+	notes, err := checkNotes(in.Notes)
+	if err != nil {
+		return ExOrderDetail{}, err
+	}
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		o, err := q.GetExhibitionOrder(ctx, id)
+		if err != nil {
+			return err
+		}
+		status := o.Status
+		if in.Status != "" {
+			if in.Status != ExOrderAsked && in.Status != ExOrderDropped {
+				return invalid("status is asked or dropped")
+			}
+			status = in.Status
+		}
+		if in.Lines != nil {
+			if status != ExOrderAsked {
+				return invalid("a dropped order's lines cannot be changed; set it back to asked first")
+			}
+			lines, err := resolveExOrderLines(ctx, q, in.Lines)
+			if err != nil {
+				return err
+			}
+			if err := writeExOrderLines(ctx, q, id, lines); err != nil {
+				return err
+			}
+		}
+		_, err = q.UpdateExhibitionOrder(ctx, db.UpdateExhibitionOrderParams{ID: id, Notes: notes, Status: status})
+		return err
+	})
+	if err != nil {
+		return ExOrderDetail{}, err
+	}
+	return s.GetExhibitionOrder(ctx, id)
+}
+
+func (s *Service) GetExhibitionOrder(ctx context.Context, id int64) (ExOrderDetail, error) {
+	o, err := s.Q.GetExhibitionOrder(ctx, id)
+	if err != nil {
+		return ExOrderDetail{}, mapErr(err)
+	}
+	e, err := s.Q.GetExhibition(ctx, o.ExhibitionID)
+	if err != nil {
+		return ExOrderDetail{}, mapErr(err)
+	}
+	c, err := s.Q.GetCustomer(ctx, o.CustomerID)
+	if err != nil {
+		return ExOrderDetail{}, mapErr(err)
+	}
+	rows, err := s.Q.ListExhibitionOrderLines(ctx, id)
+	if err != nil {
+		return ExOrderDetail{}, mapErr(err)
+	}
+	d := ExOrderDetail{
+		ID: o.ID, Number: o.Number, Status: o.Status, Notes: o.Notes, ExhibitionID: e.ID, ExhibitionName: e.Name,
+		Customer: c, Lines: make([]ExOrderLine, 0, len(rows)), CreatedAt: o.CreatedAt.Time,
+	}
+	if o.WhatsappSentAt.Valid {
+		t := o.WhatsappSentAt.Time
+		d.WhatsappSentAt = &t
+	}
+	if o.CreatedBy.Valid {
+		if u, err := s.Q.GetUserByID(ctx, o.CreatedBy.Int64); err == nil {
+			d.CreatedByName = u.Name
+			if d.CreatedByName == "" {
+				d.CreatedByName = u.Email
+			}
+		}
+	}
+	for _, r := range rows {
+		l := ExOrderLine{Position: r.Position, DesignCode: r.DesignCode, DesignName: r.DesignName, Pieces: r.Pieces, Purity: r.Purity, Size: r.Size}
+		if r.DesignID.Valid {
+			id := r.DesignID.Int64
+			l.DesignID = &id
+		}
+		d.Lines = append(d.Lines, l)
+		d.Pieces += r.Pieces
+	}
+	d.Messages, err = nonNil(s.Q.ListOrderWhatsappMessages(ctx, pgtype.Int8{Int64: id, Valid: true}))
+	return d, err
+}
+
+type ExOrderFilter struct {
+	Day        string // 2026-12-26, a day in Location; empty is every day
+	CustomerID int64
+}
+
+func (s *Service) ListExhibitionOrders(ctx context.Context, exhibitionID int64, f ExOrderFilter) ([]db.ListExhibitionOrdersRow, error) {
+	if _, err := s.Q.GetExhibition(ctx, exhibitionID); err != nil {
+		return nil, mapErr(err)
+	}
+	day, err := parseDueDate(f.Day)
+	if err != nil {
+		return nil, invalid("day must be a date like 2026-12-26")
+	}
+	return nonNil(s.Q.ListExhibitionOrders(ctx, db.ListExhibitionOrdersParams{
+		ExhibitionID: exhibitionID, Day: day, Tz: s.exhibitionTZ().String(),
+		CustomerID: pgtype.Int8{Int64: f.CustomerID, Valid: f.CustomerID > 0},
+	}))
+}
+
+// exhibitionTZ is the time zone a "day" of an exhibition is counted in (EXHIBITION_TZ, default India).
+func (s *Service) exhibitionTZ() *time.Location {
+	if s.ExhibitionTZ != nil {
+		return s.ExhibitionTZ
+	}
+	if loc, err := time.LoadLocation("Asia/Kolkata"); err == nil {
+		return loc
+	}
+	return time.FixedZone("IST", 5*3600+1800)
+}
+
+// ExhibitionDay is today's date at the exhibition, for the day-end print.
+func (s *Service) ExhibitionDay(now time.Time) string {
+	return now.In(s.exhibitionTZ()).Format(dateLayout)
+}
+
+// DesignPhoto is the design's cover thumbnail (JPEG) for slips, or nil when it has none.
+func (s *Service) DesignPhoto(ctx context.Context, designID int64) []byte {
+	return s.jobBagPhoto(ctx, designID, 0)
+}
+
+// ---------- Item tags ----------
+
+const MaxTags = 2000
+
+// TagItem is one design to print a tag for.
+type TagItem struct {
+	Code string
+	Name string
+	Size string
+	// Weights is filled for weight tags: the gross weight in each metal, heaviest alloy first.
+	Weights []TagWeight
+}
+
+type TagWeight struct {
+	Metal  string `json:"metal"`
+	GrossG string `json:"gross_g"` // grams, 3 decimals; empty when stone data is missing
+}
+
+func tagWeight(w db.ListTagWeightsRow) TagWeight {
+	t := TagWeight{Metal: w.MetalCode}
+	if w.GrossWeightG.Valid {
+		t.GrossG = w.GrossWeightG.Decimal.StringFixed(3)
+	}
+	return t
+}
+
+// MaxTagMetals is how many weights fit on one tag line.
+const MaxTagMetals = 3
+
+const (
+	TagFormatItem    = "item"    // QR, code and size (exhibition idols)
+	TagFormatWeights = "weights" // QR, code and the weight in each metal (samples shown as gold)
+)
+
+type TagsRequest struct {
+	DesignIDs  []int64  `json:"design_ids"`
+	Codes      []string `json:"codes"`
+	CategoryID int64    `json:"category_id"`
+	Copies     int      `json:"copies"` // tags per design, 1 to 50 (default 1)
+	Format     string   `json:"format"` // item (default) or weights
+	// MetalCodes are the metals a weight tag shows (e.g. 22KY, 18KY), 1 to MaxTagMetals, chosen at print
+	// time; a 12 mm tag has room for no more.
+	MetalCodes []string `json:"metal_codes"`
+}
+
+// TagItems resolves a tag request into designs in code order, repeated per copy. Typed codes that
+// match no design are reported together.
+func (s *Service) TagItems(ctx context.Context, r TagsRequest) ([]TagItem, error) {
+	if r.Copies == 0 {
+		r.Copies = 1
+	}
+	if r.Copies < 1 || r.Copies > 50 {
+		return nil, invalid("copies must be 1 to 50")
+	}
+	if r.Format == "" {
+		r.Format = TagFormatItem
+	}
+	if r.Format != TagFormatItem && r.Format != TagFormatWeights {
+		return nil, invalid("format is item or weights")
+	}
+	if r.Format == TagFormatWeights && (len(r.MetalCodes) == 0 || len(r.MetalCodes) > MaxTagMetals) {
+		return nil, invalid("choose 1 to %d metals for a weight tag", MaxTagMetals)
+	}
+	codes := make([]string, 0, len(r.Codes))
+	for _, c := range r.Codes {
+		if c = strings.TrimSpace(c); c != "" {
+			codes = append(codes, c)
+		}
+	}
+	if len(r.DesignIDs) == 0 && len(codes) == 0 && r.CategoryID == 0 {
+		return nil, invalid("choose designs, type codes or pick a category")
+	}
+	rows, err := s.Q.ListDesignsForTags(ctx, db.ListDesignsForTagsParams{
+		Ids: nonNilIDs(r.DesignIDs), Codes: codes, CategoryID: r.CategoryID,
+	})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	found := map[string]bool{}
+	for _, d := range rows {
+		found[strings.ToLower(d.Code)] = true
+	}
+	var unknown []string
+	for _, c := range codes {
+		if !found[strings.ToLower(c)] {
+			unknown = append(unknown, c)
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, &UnknownDesignsError{Codes: unknown}
+	}
+	if len(rows) == 0 {
+		return nil, invalid("no designs to print")
+	}
+	if len(rows)*r.Copies > MaxTags {
+		return nil, invalid("at most %d tags at once (asked for %d)", MaxTags, len(rows)*r.Copies)
+	}
+	weights := map[int64][]TagWeight{}
+	if r.Format == TagFormatWeights {
+		ids := make([]int64, len(rows))
+		for i, d := range rows {
+			ids[i] = d.ID
+		}
+		want := map[string]bool{}
+		for _, m := range r.MetalCodes {
+			if m = strings.ToUpper(strings.TrimSpace(m)); m != "" {
+				want[m] = true
+			}
+		}
+		ws, err := s.Q.ListTagWeights(ctx, ids)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, w := range ws {
+			if len(want) > 0 && !want[strings.ToUpper(w.MetalCode)] {
+				continue
+			}
+			weights[w.DesignID] = append(weights[w.DesignID], tagWeight(w))
+		}
+	}
+	out := make([]TagItem, 0, len(rows)*r.Copies)
+	for _, d := range rows {
+		for range r.Copies {
+			out = append(out, TagItem{Code: d.Code, Name: d.Name, Size: d.Size, Weights: weights[d.ID]})
+		}
+	}
+	return out, nil
+}
+
+func nonNilIDs(ids []int64) []int64 {
+	if ids == nil {
+		return []int64{}
+	}
+	return ids
+}
+
+// ---------- What stall staff see of the catalog ----------
+
+// StallDesign is a design as stall staff see it: code, name, size and the gross weight in each metal.
+// No CAD files, costing, stone data, net weight or the difference between gross and net.
+type StallDesign struct {
+	ID      int64       `json:"id"`
+	Code    string      `json:"code"`
+	Name    string      `json:"name"`
+	Size    string      `json:"size"`
+	Weights []TagWeight `json:"weights"`
+}
+
+// StallDesigns finds designs by code or name for order entry; an exact code comes first.
+func (s *Service) StallDesigns(ctx context.Context, q string, limit int32) ([]StallDesign, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	rows, err := s.Q.ListStallDesigns(ctx, db.ListStallDesignsParams{Q: strings.TrimSpace(q), Lim: limit})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]StallDesign, len(rows))
+	ids := make([]int64, len(rows))
+	at := map[int64]int{}
+	for i, r := range rows {
+		out[i] = StallDesign{ID: r.ID, Code: r.Code, Name: r.Name, Size: r.Size, Weights: []TagWeight{}}
+		ids[i] = r.ID
+		at[r.ID] = i
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	ws, err := s.Q.ListTagWeights(ctx, ids)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	for _, w := range ws {
+		i := at[w.DesignID]
+		out[i].Weights = append(out[i].Weights, tagWeight(w))
+	}
+	return out, nil
+}

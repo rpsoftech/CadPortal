@@ -19,6 +19,11 @@ export const ROLES: { value: UserRole; label: string; hint: string }[] = [
     label: 'Production',
     hint: 'Read-only, job bags and CAD downloads; no rates',
   },
+  {
+    value: 'reception',
+    label: 'Reception',
+    hint: 'Exhibition stall: visitors, customers and exhibition orders; no CAD files or rates',
+  },
 ];
 
 /** Creates a user, or edits name, role and active state of an existing one. */

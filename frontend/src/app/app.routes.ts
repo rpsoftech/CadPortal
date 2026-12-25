@@ -1,5 +1,8 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard, roleGuard } from './core/guards';
+import { authGuard, guestGuard, homeGuard, roleGuard } from './core/guards';
+
+const portalRoles = roleGuard('admin', 'designer', 'production');
+const stallRoles = roleGuard('admin', 'designer', 'reception');
 
 export const routes: Routes = [
   {
@@ -27,6 +30,13 @@ export const routes: Routes = [
       ),
   },
   {
+    // The exhibition visitor form: open to everyone, a stall QR code opens it.
+    path: 'visit/:token',
+    title: 'Visitor form',
+    loadComponent: () =>
+      import('./features/exhibitions/visit.component').then((m) => m.VisitComponent),
+  },
+  {
     path: '',
     canActivate: [authGuard],
     children: [
@@ -34,12 +44,14 @@ export const routes: Routes = [
         path: '',
         pathMatch: 'full',
         title: 'Catalog',
+        canActivate: [homeGuard],
         loadComponent: () =>
           import('./features/catalog/catalog.component').then((m) => m.CatalogComponent),
       },
       {
         path: 'designs/:code',
         title: 'Design',
+        canActivate: [portalRoles],
         loadComponent: () =>
           import('./features/design-detail/design-detail.component').then(
             (m) => m.DesignDetailComponent,
@@ -57,6 +69,7 @@ export const routes: Routes = [
       {
         path: 'orders',
         title: 'Orders',
+        canActivate: [portalRoles],
         loadComponent: () =>
           import('./features/orders/orders.component').then((m) => m.OrdersComponent),
       },
@@ -70,8 +83,57 @@ export const routes: Routes = [
       {
         path: 'orders/:id',
         title: 'Order',
+        canActivate: [portalRoles],
         loadComponent: () =>
           import('./features/orders/order-detail.component').then((m) => m.OrderDetailComponent),
+      },
+      {
+        path: 'exhibitions',
+        title: 'Exhibitions',
+        canActivate: [stallRoles],
+        loadComponent: () =>
+          import('./features/exhibitions/exhibitions.component').then(
+            (m) => m.ExhibitionsComponent,
+          ),
+      },
+      {
+        path: 'exhibitions/:id',
+        title: 'Exhibition',
+        canActivate: [stallRoles],
+        loadComponent: () =>
+          import('./features/exhibitions/exhibition-detail.component').then(
+            (m) => m.ExhibitionDetailComponent,
+          ),
+      },
+      {
+        path: 'exhibitions/:id/orders/new',
+        title: 'New exhibition order',
+        canActivate: [stallRoles],
+        loadComponent: () =>
+          import('./features/exhibitions/ex-order.component').then((m) => m.ExOrderComponent),
+      },
+      {
+        path: 'exhibition-orders/:orderId',
+        title: 'Exhibition order',
+        canActivate: [stallRoles],
+        loadComponent: () =>
+          import('./features/exhibitions/ex-order.component').then((m) => m.ExOrderComponent),
+      },
+      {
+        path: 'customers',
+        title: 'Customers',
+        canActivate: [stallRoles],
+        loadComponent: () =>
+          import('./features/customers/customers.component').then((m) => m.CustomersComponent),
+      },
+      {
+        path: 'customers/:id',
+        title: 'Customer',
+        canActivate: [stallRoles],
+        loadComponent: () =>
+          import('./features/customers/customer-detail.component').then(
+            (m) => m.CustomerDetailComponent,
+          ),
       },
       {
         path: 'master-data',
@@ -104,6 +166,13 @@ export const routes: Routes = [
           import('./features/costing-sheets/costing-sheet-detail.component').then(
             (m) => m.CostingSheetDetailComponent,
           ),
+      },
+      {
+        path: 'settings',
+        title: 'Settings',
+        canActivate: [roleGuard('admin')],
+        loadComponent: () =>
+          import('./features/settings/settings.component').then((m) => m.SettingsComponent),
       },
       {
         path: 'audit',

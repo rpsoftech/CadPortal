@@ -1,0 +1,603 @@
+import { DatePipe } from '@angular/common';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router, RouterLink } from '@angular/router';
+import { catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
+import { toApiError } from '../../core/errors';
+import {
+  Customer,
+  ExhibitionsApi,
+  ExOrder,
+  ExOrderLineInput,
+  StallDesign,
+  chatLink,
+  formatMobile,
+} from '../../core/exhibitions-api';
+import { saveBlob } from '../../shared/download';
+import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
+
+/** The purities offered first; anything else can be typed. */
+export const PURITIES = ['999', '995', '925', '92.5'];
+
+type LineForm = FormGroup<{
+  code: FormControl<string>;
+  size: FormControl<string>;
+  pieces: FormControl<number>;
+  purity: FormControl<string>;
+}>;
+
+/**
+ * Taking an order at the stall, and the order afterwards. A new order picks the customer (search by
+ * mobile or name, or add one), then a line per design: code (typed, or a barcode scanner that types
+ * and presses Enter), pieces and purity. A saved order prints its slip, is sent on WhatsApp once, can
+ * be changed while asked, or dropped.
+ */
+@Component({
+  selector: 'app-ex-order',
+  imports: [
+    DatePipe,
+    ReactiveFormsModule,
+    RouterLink,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+  ],
+  template: `
+    <div class="page narrow">
+      @if (exhibitionIdNum(); as eid) {
+        <p>
+          <a [routerLink]="['/exhibitions', eid]"
+            >← {{ order()?.exhibition_name || 'Exhibition' }}</a
+          >
+        </p>
+      }
+      <h1>
+        @if (order(); as o) {
+          Order <span class="mono">{{ o.number }}</span>
+          @if (o.status === 'dropped') {
+            <span class="muted"> (dropped)</span>
+          }
+        } @else {
+          New order
+        }
+      </h1>
+
+      @if (loading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading" />
+      }
+
+      <!-- Customer -->
+      <section aria-label="Customer">
+        @if (customer(); as c) {
+          <div class="card row">
+            <div>
+              <strong>{{ c.name }}</strong>
+              <span class="mono">{{ fmt(c.mobile, c.country_code) }}</span>
+              <div class="muted">{{ c.city }}{{ c.shop_name ? ' · ' + c.shop_name : '' }}</div>
+            </div>
+            <span class="spacer"></span>
+            @if (!order()) {
+              <button matButton type="button" (click)="customer.set(null)">Change</button>
+            } @else {
+              <a matButton [routerLink]="['/customers', c.id]">Customer page</a>
+            }
+          </div>
+        } @else {
+          <div class="row">
+            <mat-form-field appearance="outline" class="grow">
+              <mat-label>Customer: mobile or name</mat-label>
+              <input
+                matInput
+                [formControl]="search"
+                [matAutocomplete]="cust"
+                autocomplete="off"
+                inputmode="search"
+              />
+              <mat-autocomplete
+                #cust="matAutocomplete"
+                (optionSelected)="pickCustomer($event.option.value)"
+              >
+                @for (c of matches(); track c.id) {
+                  <mat-option [value]="c"
+                    >{{ c.name }} · {{ fmt(c.mobile, c.country_code) }} {{ c.city }}</mat-option
+                  >
+                }
+              </mat-autocomplete>
+            </mat-form-field>
+            <button matButton="outlined" type="button" (click)="newCustomer()">New customer</button>
+          </div>
+        }
+      </section>
+
+      <!-- Lines -->
+      <form [formGroup]="form" (ngSubmit)="save()">
+        <div formArrayName="lines" class="lines">
+          @for (g of lines.controls; track g; let i = $index) {
+            <div class="line" [formGroupName]="i">
+              <mat-form-field appearance="outline" class="code">
+                <mat-label>Design code</mat-label>
+                <input
+                  matInput
+                  formControlName="code"
+                  class="mono"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  [matAutocomplete]="des"
+                  (focus)="activeLine.set(i)"
+                  (keydown.enter)="enterOnCode($event, i)"
+                  [attr.id]="'code-' + i"
+                />
+                <mat-autocomplete #des="matAutocomplete">
+                  @for (d of designMatches(); track d.code) {
+                    <mat-option [value]="d.code"
+                      >{{ d.code }} · {{ d.name }}{{ d.size ? ' · ' + d.size : '' }}
+                      @if (d.weights.length) {
+                        <span class="muted">· {{ grossLine(d) }}</span>
+                      }
+                    </mat-option>
+                  }
+                </mat-autocomplete>
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="size">
+                <mat-label>Size</mat-label>
+                <input
+                  matInput
+                  formControlName="size"
+                  maxlength="40"
+                  autocomplete="off"
+                  placeholder="design's"
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="pcs">
+                <mat-label>Pieces</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="1"
+                  inputmode="numeric"
+                  formControlName="pieces"
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="pur">
+                <mat-label>Purity</mat-label>
+                <input
+                  matInput
+                  formControlName="purity"
+                  [attr.list]="'purities'"
+                  autocomplete="off"
+                />
+              </mat-form-field>
+              <button
+                matIconButton
+                type="button"
+                class="rm"
+                (click)="removeLine(i)"
+                [disabled]="lines.length === 1 || locked()"
+                [attr.aria-label]="'Remove line ' + (i + 1)"
+              >
+                ✕
+              </button>
+            </div>
+          }
+          <datalist id="purities">
+            @for (p of purities; track p) {
+              <option [value]="p"></option>
+            }
+          </datalist>
+        </div>
+        @if (!locked()) {
+          <button matButton type="button" (click)="addLine()">+ Add design</button>
+        }
+        <p class="muted">
+          {{ totalPieces() }} pieces in {{ lines.length }} line{{ lines.length === 1 ? '' : 's' }}
+        </p>
+
+        <mat-form-field appearance="outline" class="full">
+          <mat-label>Notes</mat-label>
+          <textarea matInput formControlName="notes" rows="2"></textarea>
+        </mat-form-field>
+
+        @if (error()) {
+          <div class="error-box" role="alert">{{ error() }}</div>
+        }
+        <div class="row actions">
+          @if (!locked()) {
+            <button matButton="filled" type="submit" [disabled]="busy() || !customer()">
+              {{ order() ? 'Save changes' : 'Save order' }}
+            </button>
+          }
+          @if (order(); as o) {
+            <button matButton="outlined" type="button" (click)="slip(o)">Print slip</button>
+            @if (whatsapp.value()?.enabled && o.status === 'asked') {
+              <button matButton="outlined" type="button" (click)="send(o)" [disabled]="busy()">
+                {{ o.whatsapp_sent_at ? 'Send again on WhatsApp' : 'Send on WhatsApp' }}
+              </button>
+            }
+            <a
+              matButton
+              [href]="chat(o.customer.mobile, o.customer.country_code)"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Open WhatsApp chat</a
+            >
+            @if (o.status === 'asked') {
+              <button matButton type="button" (click)="setStatus(o, 'dropped')" [disabled]="busy()">
+                Drop order
+              </button>
+            } @else {
+              <button matButton type="button" (click)="setStatus(o, 'asked')" [disabled]="busy()">
+                Bring back
+              </button>
+            }
+            @if (exhibitionIdNum(); as eid) {
+              <a
+                matButton
+                [routerLink]="['/exhibitions', eid, 'orders', 'new']"
+                [queryParams]="{ customer: o.customer.id }"
+                >Another order for {{ o.customer.name }}</a
+              >
+            }
+          }
+        </div>
+      </form>
+
+      @if (order(); as o) {
+        <p class="muted">
+          Taken {{ o.created_at | date: 'd MMM y, HH:mm'
+          }}{{ o.created_by_name ? ' by ' + o.created_by_name : '' }}. WhatsApp:
+          {{
+            o.whatsapp_sent_at ? 'sent ' + (o.whatsapp_sent_at | date: 'd MMM HH:mm') : 'not sent'
+          }}.
+        </p>
+        @if (o.messages.length) {
+          <h2>WhatsApp messages</h2>
+          <ul>
+            @for (m of o.messages; track m.id) {
+              <li>
+                {{ m.created_at | date: 'd MMM HH:mm' }} · {{ m.status
+                }}{{ m.error ? ': ' + m.error : '' }}
+                {{ m.sent_by_name ? '· ' + m.sent_by_name : '' }}
+              </li>
+            }
+          </ul>
+        }
+      }
+    </div>
+  `,
+  styles: `
+    .narrow {
+      max-width: 760px;
+    }
+    .card {
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+    }
+    .spacer {
+      flex: 1;
+    }
+    .grow {
+      flex: 1;
+      min-width: 240px;
+    }
+    .line {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+    .code {
+      flex: 3 1 200px;
+    }
+    .size {
+      flex: 1 1 90px;
+      max-width: 130px;
+    }
+    .pcs {
+      flex: 1 1 80px;
+      max-width: 110px;
+    }
+    .pur {
+      flex: 1 1 90px;
+      max-width: 130px;
+    }
+    .rm {
+      margin-top: 8px;
+    }
+    .full {
+      width: 100%;
+    }
+    .actions {
+      margin: 8px 0 16px;
+    }
+  `,
+})
+export class ExOrderComponent {
+  private readonly api = inject(ExhibitionsApi);
+  private readonly dialog = inject(MatDialog);
+  private readonly snack = inject(MatSnackBar);
+  private readonly router = inject(Router);
+
+  /** /exhibitions/:id/orders/new */
+  readonly id = input<string>();
+  /** /exhibition-orders/:orderId */
+  readonly orderId = input<string>();
+  /** ?customer= to start an order for a known customer */
+  readonly customerParam = input<string>(undefined, { alias: 'customer' });
+
+  protected readonly fmt = formatMobile;
+  protected readonly chat = chatLink;
+  protected readonly purities = PURITIES;
+  protected readonly order = signal<ExOrder | null>(null);
+  protected readonly customer = signal<Customer | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly loading = signal(false);
+  protected readonly error = signal('');
+  protected readonly activeLine = signal(0);
+  protected readonly locked = computed(() => this.order()?.status === 'dropped');
+  protected readonly exhibitionIdNum = computed(
+    () => this.order()?.exhibition_id ?? (this.id() ? +this.id()! : 0),
+  );
+
+  protected readonly whatsapp = rxResource({ stream: () => this.api.whatsappStatus() });
+
+  protected readonly search = new FormControl<string | Customer>('', { nonNullable: true });
+  protected readonly form = new FormGroup({
+    lines: new FormArray<LineForm>([this.newLine()]),
+    notes: new FormControl('', { nonNullable: true }),
+  });
+  protected get lines(): FormArray<LineForm> {
+    return this.form.controls.lines;
+  }
+
+  private readonly searchText = toSignal(this.search.valueChanges, { initialValue: '' });
+  protected readonly matches = toSignal(
+    toObservable(
+      computed(() =>
+        typeof this.searchText() === 'string' ? (this.searchText() as string).trim() : '',
+      ),
+    ).pipe(
+      debounceTime(200),
+      distinctUntilChanged(),
+      switchMap((q) =>
+        q.length < 2
+          ? of([] as Customer[])
+          : this.api.customers(q, 8).pipe(catchError(() => of({ items: [], total: 0 }))),
+      ),
+      switchMap((r) => of(Array.isArray(r) ? r : r.items)),
+    ),
+    { initialValue: [] as Customer[] },
+  );
+
+  private readonly linesValue = toSignal(this.form.controls.lines.valueChanges, {
+    initialValue: this.form.controls.lines.value,
+  });
+  protected readonly totalPieces = computed(() =>
+    (this.linesValue() ?? []).reduce(
+      (n, l) => n + (Number(l.pieces) > 0 ? Number(l.pieces) : 0),
+      0,
+    ),
+  );
+  private readonly activeCode = computed(() =>
+    ((this.linesValue() ?? [])[this.activeLine()]?.code ?? '').trim(),
+  );
+  protected readonly designMatches = toSignal(
+    toObservable(this.activeCode).pipe(
+      debounceTime(200),
+      distinctUntilChanged(),
+      switchMap((q) =>
+        q.length < 2
+          ? of([] as StallDesign[])
+          : this.api.suggestDesigns(q).pipe(catchError(() => of([] as StallDesign[]))),
+      ),
+    ),
+    { initialValue: [] as StallDesign[] },
+  );
+
+  constructor() {
+    effect(() => {
+      const oid = this.orderId();
+      if (oid) this.load(+oid);
+    });
+    effect(() => {
+      const cid = this.customerParam();
+      if (cid && !this.orderId()) {
+        this.api.customer(+cid).subscribe({ next: (c) => this.customer.set(c) });
+      }
+    });
+  }
+
+  /** "22KY 13.550g, 18KY 11.116g": the gross weights stall staff may see. */
+  protected grossLine(d: StallDesign): string {
+    return d.weights.map((w) => `${w.metal} ${w.gross_g ? w.gross_g + 'g' : '-'}`).join(', ');
+  }
+
+  private newLine(l?: ExOrderLineInput): LineForm {
+    return new FormGroup({
+      code: new FormControl(l?.design_code ?? '', {
+        nonNullable: true,
+        validators: [Validators.required],
+      }),
+      size: new FormControl(l?.size ?? '', {
+        nonNullable: true,
+        validators: [Validators.maxLength(40)],
+      }),
+      pieces: new FormControl(l?.pieces ?? 1, {
+        nonNullable: true,
+        validators: [Validators.required, Validators.min(1)],
+      }),
+      purity: new FormControl(l?.purity ?? '999', {
+        nonNullable: true,
+        validators: [Validators.required],
+      }),
+    });
+  }
+
+  private load(id: number): void {
+    this.loading.set(true);
+    this.api.order(id).subscribe({
+      next: (o) => {
+        this.apply(o);
+        this.loading.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.loading.set(false);
+      },
+    });
+  }
+
+  private apply(o: ExOrder): void {
+    this.order.set(o);
+    this.customer.set(o.customer);
+    this.lines.clear();
+    for (const l of o.lines) this.lines.push(this.newLine(l));
+    if (this.lines.length === 0) this.lines.push(this.newLine());
+    this.form.controls.notes.setValue(o.notes);
+    if (o.status === 'dropped') this.form.disable();
+    else this.form.enable();
+  }
+
+  pickCustomer(c: Customer): void {
+    this.customer.set(c);
+    this.search.setValue('');
+    setTimeout(() => document.getElementById('code-0')?.focus());
+  }
+
+  newCustomer(): void {
+    const typed = typeof this.search.value === 'string' ? this.search.value.trim() : '';
+    const data: CustomerDialogData = { exhibitionId: this.exhibitionIdNum() || undefined };
+    if (/\d{6,}/.test(typed.replace(/\D/g, ''))) data.mobile = typed;
+    this.dialog
+      .open<CustomerDialogComponent, CustomerDialogData, Customer>(CustomerDialogComponent, {
+        data,
+      })
+      .afterClosed()
+      .subscribe((c) => {
+        if (!c) return;
+        if (c.existing)
+          this.snack.open(`${c.name} was already in the customer list`, 'OK', { duration: 3000 });
+        this.pickCustomer(c);
+      });
+  }
+
+  addLine(focus = true): void {
+    const last = this.lines.at(this.lines.length - 1)?.value;
+    this.lines.push(
+      this.newLine({ design_code: '', pieces: 1, purity: last?.purity || '999', size: '' }),
+    );
+    if (focus)
+      setTimeout(() => document.getElementById('code-' + (this.lines.length - 1))?.focus());
+  }
+
+  removeLine(i: number): void {
+    this.lines.removeAt(i);
+  }
+
+  /** A scanner types the code and presses Enter: move on to a fresh line instead of submitting. */
+  enterOnCode(ev: Event, i: number): void {
+    ev.preventDefault();
+    if (!this.lines.at(i).value.code?.trim()) return;
+    if (i === this.lines.length - 1) this.addLine();
+    else document.getElementById('code-' + (i + 1))?.focus();
+  }
+
+  save(): void {
+    const c = this.customer();
+    if (!c) return;
+    // Empty trailing lines (left by a scanner) are ignored.
+    const lines = this.lines
+      .getRawValue()
+      .filter((l) => l.code.trim())
+      .map((l) => ({
+        design_code: l.code.trim(),
+        pieces: Number(l.pieces),
+        purity: l.purity.trim(),
+        size: l.size.trim(),
+      }));
+    if (!lines.length) {
+      this.error.set('Add at least one design code.');
+      return;
+    }
+    const notes = this.form.controls.notes.value.trim();
+    this.busy.set(true);
+    this.error.set('');
+    const o = this.order();
+    const req = o
+      ? this.api.updateOrder(o.id, { notes, lines })
+      : this.api.createOrder(this.exhibitionIdNum(), { customer_id: c.id, notes, lines });
+    req.subscribe({
+      next: (saved) => {
+        this.busy.set(false);
+        this.snack.open(o ? 'Saved' : `Order ${saved.number} saved`, 'OK', { duration: 3000 });
+        if (o) this.apply(saved);
+        else this.router.navigate(['/exhibition-orders', saved.id]);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
+  slip(o: ExOrder): void {
+    this.api.slip(o.id).subscribe({
+      next: (b) => saveBlob(b, `${o.number}.pdf`),
+      error: async (e) => this.snack.open((await toApiError(e)).message, 'OK'),
+    });
+  }
+
+  send(o: ExOrder): void {
+    const again = !!o.whatsapp_sent_at;
+    if (
+      again &&
+      !confirm(
+        `${o.number} was already sent. Send it to ${formatMobile(o.customer.mobile, o.customer.country_code)} again?`,
+      )
+    )
+      return;
+    this.busy.set(true);
+    this.api.sendWhatsApp(o.id, again).subscribe({
+      next: (r) => {
+        this.apply(r);
+        this.busy.set(false);
+        this.snack.open(
+          `Sent to ${formatMobile(r.customer.mobile, r.customer.country_code)}`,
+          'OK',
+          { duration: 3000 },
+        );
+      },
+      error: async (e) => {
+        this.busy.set(false);
+        this.snack.open((await toApiError(e)).message, 'OK');
+        this.load(o.id);
+      },
+    });
+  }
+
+  setStatus(o: ExOrder, status: 'asked' | 'dropped'): void {
+    this.busy.set(true);
+    this.api.updateOrder(o.id, { notes: o.notes, status }).subscribe({
+      next: (r) => {
+        this.apply(r);
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+}

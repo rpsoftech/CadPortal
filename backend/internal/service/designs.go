@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -16,26 +17,62 @@ import (
 )
 
 type DesignInput struct {
-	Code       string // leave empty: the code is assigned from the category. Ignored on update
+	// Code is empty for the automatic code from the category (prefix + number), or a code typed
+	// by hand (Lakshmiji-1-1) that passes NormalizeManualCode. A code never changes after the
+	// design is created: QR labels and orders point at it. Ignored on update.
+	Code       string
 	Name       string
 	CategoryID int64
 	TagIDs     []int64
+	// Size is free text for reference ("6 inch"), printed on slips and orders; at most 40 characters.
+	Size string
+}
+
+const maxSizeLen = 40
+
+// checkSize trims a size and checks its length. A size never takes part in codes or uniqueness.
+func checkSize(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > maxSizeLen {
+		return "", invalid("size is at most %d characters", maxSizeLen)
+	}
+	return s, nil
 }
 
 func (s *Service) CreateDesign(ctx context.Context, in DesignInput) (db.MasterDesign, error) {
 	if in.CategoryID == 0 {
 		return db.MasterDesign{}, invalid("category_id is required")
 	}
+	size, err := checkSize(in.Size)
+	if err != nil {
+		return db.MasterDesign{}, err
+	}
 	var d db.MasterDesign
-	err := s.inTx(ctx, func(q *db.Queries) error {
-		var err error
-		code := in.Code
-		if code == "" { // the normal case: the number is assigned
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		code, err := NormalizeManualCode(in.Code)
+		if err != nil {
+			return err
+		}
+		if code == "" { // no code given: the number is assigned
 			if code, err = allocateCode(ctx, q, in.CategoryID); err != nil {
 				return err
 			}
+		} else {
+			if _, err := q.GetCategory(ctx, in.CategoryID); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return invalid("unknown category")
+				}
+				return err
+			}
+			taken, err := q.DesignCodeTaken(ctx, code)
+			if err != nil {
+				return err
+			}
+			if taken {
+				return conflictf("design code %s already exists (capitals do not count, and codes of deleted designs stay reserved)", code)
+			}
 		}
-		if d, err = q.CreateDesign(ctx, db.CreateDesignParams{Code: code, Name: in.Name, CategoryID: in.CategoryID}); err != nil {
+		if d, err = q.CreateDesign(ctx, db.CreateDesignParams{Code: code, Name: in.Name, CategoryID: in.CategoryID, Size: size}); err != nil {
 			return friendly(err, "a design with that code already exists (codes of deleted designs stay reserved)")
 		}
 		return setTags(ctx, q, d.ID, in.TagIDs)
@@ -59,10 +96,14 @@ func (s *Service) UpdateDesign(ctx context.Context, id int64, in DesignInput) (d
 	if in.CategoryID == 0 {
 		return db.MasterDesign{}, invalid("category_id is required")
 	}
+	size, err := checkSize(in.Size)
+	if err != nil {
+		return db.MasterDesign{}, err
+	}
 	var d db.MasterDesign
-	err := s.inTx(ctx, func(q *db.Queries) error {
+	err = s.inTx(ctx, func(q *db.Queries) error {
 		var err error
-		if d, err = q.UpdateDesign(ctx, db.UpdateDesignParams{ID: id, Name: in.Name, CategoryID: in.CategoryID}); err != nil {
+		if d, err = q.UpdateDesign(ctx, db.UpdateDesignParams{ID: id, Name: in.Name, CategoryID: in.CategoryID, Size: size}); err != nil {
 			return err
 		}
 		return setTags(ctx, q, id, in.TagIDs)
@@ -229,7 +270,7 @@ func (s *Service) DuplicateDesign(ctx context.Context, sourceID int64, in Duplic
 		if err != nil {
 			return err
 		}
-		d, err := q.CreateDesign(ctx, db.CreateDesignParams{Code: code, Name: name, CategoryID: src.CategoryID})
+		d, err := q.CreateDesign(ctx, db.CreateDesignParams{Code: code, Name: name, CategoryID: src.CategoryID, Size: src.Size})
 		if err != nil {
 			return err
 		}

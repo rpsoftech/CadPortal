@@ -280,6 +280,7 @@
     <button matButton type="button" (click)="downloadCad('stl')">Download STL</button>
     <button matButton type="button" (click)="downloadCad('3dm')">Download 3dm</button>
     <button matButton type="button" (click)="printJobBags()">Print job bags</button>
+    <button matButton type="button" (click)="printTags()">Print tags</button>
     @if (auth.canEdit()) {
       <button matButton type="button" (click)="costSelected()">Cost selected</button>
       <button matButton="filled" type="button" (click)="createOrder()">Create order</button>

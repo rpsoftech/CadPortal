@@ -35,3 +35,9 @@ export function safeReturnUrl(url: string | null | undefined): string {
   if (url.startsWith('/login')) return '/';
   return url;
 }
+
+/** Stall staff have no catalog: their home is the exhibitions list. */
+export const homeGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  return auth.role() === 'reception' ? inject(Router).createUrlTree(['/exhibitions']) : true;
+};

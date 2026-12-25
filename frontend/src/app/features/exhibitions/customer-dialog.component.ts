@@ -1,0 +1,295 @@
+import { Component, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { catchError, map, of, switchMap } from 'rxjs';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE } from '../../core/country-codes';
+import { toApiError } from '../../core/errors';
+import { Customer, CustomerType, ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
+import { MOBILE_PATTERN } from './visit.component';
+
+export interface CustomerDialogData {
+  /** Edit this customer; without it a new one is added (or the one with the same number found). */
+  customer?: Customer;
+  /** Record a new customer as a visitor of this exhibition. */
+  exhibitionId?: number;
+  /** Prefill the mobile number (from a search that found nobody). */
+  mobile?: string;
+}
+
+/** Adds a customer typed in by staff, or edits one. The mobile number cannot be changed later. */
+@Component({
+  selector: 'app-customer-dialog',
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
+  template: `
+    <h2 mat-dialog-title>{{ data.customer ? 'Edit ' + data.customer.name : 'New customer' }}</h2>
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <mat-dialog-content class="col">
+        <mat-form-field appearance="outline">
+          <mat-label>Name</mat-label>
+          <input matInput formControlName="name" required />
+          <mat-error>A name is required</mat-error>
+        </mat-form-field>
+        @if (data.customer) {
+          <p class="muted">
+            Mobile:
+            <span class="mono">{{ fmt(data.customer.mobile, data.customer.country_code) }}</span>
+            (cannot be changed)
+          </p>
+        } @else {
+          <div class="phone">
+            <mat-form-field appearance="outline" class="cc">
+              <mat-label>Code</mat-label>
+              <mat-select formControlName="cc" aria-label="Country code">
+                @for (k of codes; track k.code) {
+                  <mat-option [value]="k.code">+{{ k.code }} {{ k.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="num">
+              <mat-label>Mobile number</mat-label>
+              <input
+                matInput
+                formControlName="mobile"
+                type="tel"
+                inputmode="tel"
+                required
+                (blur)="lookup()"
+              />
+              <mat-hint>Without the country code</mat-hint>
+              <mat-error>A mobile number is required</mat-error>
+            </mat-form-field>
+          </div>
+          @if (found(); as f) {
+            <p class="note" role="status">
+              Already in the list as {{ f.name }}. Their details are filled in; your changes are
+              saved to the same customer.
+            </p>
+          }
+          @if (waOn()) {
+            @if (proof()) {
+              <p class="note" role="status">Number checked with a WhatsApp code.</p>
+            } @else if (!codeSent()) {
+              <div class="row">
+                <button matButton type="button" (click)="sendCode()" [disabled]="busy()">
+                  Send a code on WhatsApp
+                </button>
+                <span class="muted"
+                  >Or save without it: the customer is marked as not checked.</span
+                >
+              </div>
+            } @else {
+              <div class="row">
+                <mat-form-field appearance="outline">
+                  <mat-label>Code from their WhatsApp</mat-label>
+                  <input matInput [formControl]="code" inputmode="numeric" maxlength="6" />
+                </mat-form-field>
+                <button matButton="tonal" type="button" (click)="checkCode()" [disabled]="busy()">
+                  Check
+                </button>
+                <button matButton type="button" (click)="sendCode()" [disabled]="busy()">
+                  Send again
+                </button>
+              </div>
+            }
+          }
+        }
+        <mat-form-field appearance="outline">
+          <mat-label>City</mat-label>
+          <input matInput formControlName="city" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Shop or firm</mat-label>
+          <input matInput formControlName="shop" />
+        </mat-form-field>
+        <div class="row">
+          <mat-form-field appearance="outline">
+            <mat-label>Type</mat-label>
+            <mat-select formControlName="type">
+              <mat-option value="">Not known</mat-option>
+              <mat-option value="retail">Retail</mat-option>
+              <mat-option value="wholesale">Wholesale</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>GST number</mat-label>
+            <input matInput formControlName="gst" />
+          </mat-form-field>
+        </div>
+        <mat-checkbox formControlName="consent">Agreed to get new designs on WhatsApp</mat-checkbox>
+        @if (error()) {
+          <div class="error-box" role="alert">{{ error() }}</div>
+        }
+      </mat-dialog-content>
+      <mat-dialog-actions align="end">
+        <button matButton type="button" mat-dialog-close>Cancel</button>
+        <button matButton="filled" type="submit" [disabled]="form.invalid || busy()">Save</button>
+      </mat-dialog-actions>
+    </form>
+  `,
+  styles: `
+    .phone {
+      display: flex;
+      gap: 8px;
+    }
+    .phone .cc {
+      flex: 0 0 120px;
+    }
+    .phone .num {
+      flex: 1;
+    }
+    .note {
+      margin: 0 0 8px;
+    }
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: min(420px, 80vw);
+    }
+  `,
+})
+export class CustomerDialogComponent {
+  protected readonly data = inject<CustomerDialogData>(MAT_DIALOG_DATA);
+  private readonly ref = inject(MatDialogRef<CustomerDialogComponent, Customer>);
+  private readonly api = inject(ExhibitionsApi);
+  protected readonly busy = signal(false);
+  protected readonly error = signal('');
+  protected readonly fmt = formatMobile;
+  protected readonly codes = COUNTRY_CODES;
+  protected readonly waOn = toSignal(
+    this.api.whatsappStatus().pipe(
+      map((r) => r.enabled),
+      catchError(() => of(false)),
+    ),
+    { initialValue: false },
+  );
+  protected readonly found = signal<Customer | null>(null);
+  protected readonly codeSent = signal(false);
+  protected readonly proof = signal('');
+  protected readonly code = new FormControl('', { nonNullable: true });
+  private lookedUp = '';
+  private readonly c = this.data.customer;
+  protected readonly form = new FormGroup({
+    name: new FormControl(this.c?.name ?? '', {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
+    cc: new FormControl(DEFAULT_COUNTRY_CODE, { nonNullable: true }),
+    mobile: new FormControl(this.data.mobile ?? '', {
+      nonNullable: true,
+      validators: this.c ? [] : [Validators.required, Validators.pattern(MOBILE_PATTERN)],
+    }),
+    city: new FormControl(this.c?.city ?? '', { nonNullable: true }),
+    shop: new FormControl(this.c?.shop_name ?? '', { nonNullable: true }),
+    type: new FormControl<CustomerType>(this.c?.customer_type ?? '', { nonNullable: true }),
+    gst: new FormControl(this.c?.gst_number ?? '', { nonNullable: true }),
+    consent: new FormControl(this.c?.whatsapp_consent ?? false, { nonNullable: true }),
+  });
+
+  /** A returning customer: fill in what is saved for the number, so staff need not type it again. */
+  lookup(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    const key = `${cc} ${mobile.trim()}`;
+    if (this.c || this.form.controls.mobile.invalid || key === this.lookedUp) return;
+    this.lookedUp = key;
+    this.api.lookupCustomer(cc, mobile).subscribe({
+      next: (c) => {
+        this.found.set(c);
+        this.form.patchValue({
+          name: c.name,
+          city: c.city,
+          shop: c.shop_name,
+          type: c.customer_type,
+          gst: c.gst_number,
+          consent: c.whatsapp_consent,
+        });
+        if (c.whatsapp_verified_at) this.proof.set('');
+      },
+      error: () => this.found.set(null),
+    });
+  }
+
+  sendCode(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    this.busy.set(true);
+    this.error.set('');
+    this.api.staffSendOtp(cc, mobile).subscribe({
+      next: () => {
+        this.codeSent.set(true);
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
+  checkCode(): void {
+    const { cc, mobile } = this.form.getRawValue();
+    this.busy.set(true);
+    this.error.set('');
+    this.api.staffCheckOtp(cc, mobile, this.code.value.trim()).subscribe({
+      next: (r) => {
+        this.proof.set(r.otp_proof);
+        this.form.controls.cc.disable();
+        this.form.controls.mobile.disable();
+        this.busy.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
+  save(): void {
+    const v = this.form.getRawValue();
+    const body = {
+      name: v.name.trim(),
+      country_code: v.cc,
+      mobile: v.mobile,
+      city: v.city.trim(),
+      shop_name: v.shop.trim(),
+      customer_type: v.type,
+      gst_number: v.gst.trim(),
+      whatsapp_consent: v.consent,
+    };
+    this.busy.set(true);
+    this.error.set('');
+    const found = this.found();
+    const req = this.c
+      ? this.api.updateCustomer(this.c.id, body)
+      : this.api
+          .addCustomer({
+            ...body,
+            otp_proof: this.proof() || undefined,
+            exhibition_id: this.data.exhibitionId,
+          })
+          .pipe(
+            // A returning customer: adding records the visit; the edits go to the same record.
+            switchMap((c) => (found && c.existing ? this.api.updateCustomer(c.id, body) : of(c))),
+          );
+    req.subscribe({
+      next: (c) => this.ref.close(c),
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+}

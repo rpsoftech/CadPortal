@@ -85,6 +85,14 @@ func TestBackupsScreenListsRunsAndDumpsAndOffersOnlyDumps(t *testing.T) {
 		}
 	}
 
+	// A token that may list but not read: the portal says so instead of handing out a link that fails.
+	bk.Unreadable = true
+	w = do(r, "GET", "/api/v1/backups/download?key=db/cad_portal-20261021-020000.dump.age", admin, "", nil)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "BACKUP_VIEW_ACCESS_KEY_ID") {
+		t.Errorf("unreadable dump: %d %s", w.Code, w.Body)
+	}
+	bk.Unreadable = false
+
 	// The download is a sensitive read: it is in the audit log, with the dump's name.
 	rows, _ := fetchAudit(t, r, admin, "?action=backup")
 	if a := findWhere(rows, func(r auditRow) bool { return r.Action == "backup.download_link" && r.Status == 200 }); a == nil || !strings.Contains(a.Detail, "20261021") {

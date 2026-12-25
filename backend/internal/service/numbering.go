@@ -62,3 +62,32 @@ func allocateCode(ctx context.Context, q *db.Queries, categoryID int64) (string,
 	}
 	return "", errors.New("no free design code found for this category")
 }
+
+// manualCodeRE is the one format for a design code typed by hand, uploaded or sent through the
+// API: letters and digits, in groups joined by single hyphens or underscores, e.g. Lakshmiji-1-1.
+// No spaces, so "Lakshmi ji-1-1" cannot slip in beside "Lakshmiji-1-1".
+var manualCodeRE = regexp.MustCompile(`^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$`)
+
+// variationSuffixRE matches the end of a variation code (-V1, -v12). A design code may not end
+// this way, or Lakshmiji-1 + V1 and a design called Lakshmiji-1-V1 would claim the same code.
+var variationSuffixRE = regexp.MustCompile(`(?i)-V[0-9]+$`)
+
+const maxManualCodeLen = 40
+
+// NormalizeManualCode trims a typed design code and checks it against the one format. The code
+// is kept as typed (capitals are not changed); uniqueness ignores capitals and is checked by
+// the caller against the database.
+func NormalizeManualCode(code string) (string, error) {
+	code = strings.TrimSpace(code)
+	switch {
+	case code == "":
+		return "", nil
+	case len(code) < 2 || len(code) > maxManualCodeLen:
+		return "", invalid("design code %q must be 2 to %d characters", code, maxManualCodeLen)
+	case !manualCodeRE.MatchString(code):
+		return "", invalid("design code %q may only use letters and digits, joined by single hyphens or underscores (for example Lakshmiji-1-1); no spaces", code)
+	case variationSuffixRE.MatchString(code):
+		return "", invalid("design code %q may not end like a variation code (-V1)", code)
+	}
+	return code, nil
+}

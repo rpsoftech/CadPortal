@@ -1,0 +1,102 @@
+package whatsapp
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestNewNeedsURLAndToken(t *testing.T) {
+	if New("", "t") != nil || New("https://x", " ") != nil {
+		t.Error("a client without URL or token must be nil (sending off)")
+	}
+	if c := New("https://wa.example.com/ ", "tok"); c == nil || c.BaseURL != "https://wa.example.com" {
+		t.Errorf("client = %+v", c)
+	}
+}
+
+func TestDigits(t *testing.T) {
+	for in, want := range map[string]string{
+		"+91 98765-43210": "919876543210", "0091 98765 43210": "919876543210", "919876543210": "919876543210",
+		"(44) 7700 900123": "447700900123",
+	} {
+		if got := Digits(in); got != want {
+			t.Errorf("Digits(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSendTextAndDocument(t *testing.T) {
+	var got []map[string]any
+	var raw []string
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Token") != "secret" {
+			w.WriteHeader(401)
+			w.Write([]byte(`{"message":"Invalid Token"}`))
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		raw = append(raw, string(body))
+		var b map[string]any
+		json.Unmarshal(body, &b)
+		got = append(got, b)
+		paths = append(paths, r.URL.Path)
+		out := map[string]any{}
+		for _, n := range b["to"].([]any) {
+			if n == "910000000000" {
+				out[n.(string)] = false
+			} else {
+				out[n.(string)] = map[string]any{"ID": "abc"}
+			}
+		}
+		json.NewEncoder(w).Encode(out)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "secret")
+	ctx := context.Background()
+
+	if res, err := c.SendText(ctx, []string{"+91 98765 43210"}, "hello"); err != nil || res["919876543210"] != nil {
+		t.Fatal(res, err)
+	}
+	// The numbers go as a JSON array of strings, digits only, no +.
+	if !strings.Contains(raw[0], `"to":["919876543210"]`) {
+		t.Errorf("body = %s", raw[0])
+	}
+	if _, err := c.SendDocument(ctx, []string{"919876543210"}, "EXO-0001.pdf", []byte("%PDF"), "your order"); err != nil {
+		t.Fatal(err)
+	}
+	if paths[0] != "/v1/send_message" || paths[1] != "/v1/send_media_64" {
+		t.Errorf("paths = %v", paths)
+	}
+	if got[0]["msg"] != "hello" || got[1]["fileName"] != "EXO-0001.pdf" || got[1]["msg"] != "your order" {
+		t.Errorf("bodies = %v", got)
+	}
+	if b, _ := base64.StdEncoding.DecodeString(got[1]["base64"].(string)); string(b) != "%PDF" {
+		t.Errorf("base64 = %v", got[1]["base64"])
+	}
+	// Several people get one message in one call; repeats are sent once; each gets its own result.
+	res, err := c.SendText(ctx, []string{"+91 98765 43210", "910000000000", "919876543210", "44 7700 900123"}, "day end")
+	if err != nil || len(paths) != 3 {
+		t.Fatal(err, paths)
+	}
+	if !strings.Contains(raw[2], `"to":["919876543210","910000000000","447700900123"]`) {
+		t.Errorf("batched body = %s", raw[2])
+	}
+	if res["919876543210"] != nil || !errors.Is(res["910000000000"], ErrNotOnWhatsApp) || res["447700900123"] != nil {
+		t.Errorf("results = %v", res)
+	}
+	if _, err := c.SendText(ctx, []string{"12"}, "x"); err == nil || len(paths) != 3 {
+		t.Errorf("a short number must be refused before any call: %v", err)
+	}
+	bad := New(srv.URL, "wrong")
+	if _, err := bad.SendText(ctx, []string{"919876543210"}, "x"); err == nil || !strings.Contains(err.Error(), "Invalid Token") || strings.Contains(err.Error(), "wrong") {
+		t.Errorf("bad token: %v", err)
+	}
+}

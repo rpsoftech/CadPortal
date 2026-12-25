@@ -19,6 +19,8 @@ import (
 // download link). It never writes or deletes there; only the backup service holds a token that can.
 type BackupBucket interface {
 	List(ctx context.Context, prefix string) ([]backup.Object, error)
+	// Head checks that a dump exists and that the portal's token may read it.
+	Head(ctx context.Context, key string) error
 	PresignGet(ctx context.Context, key, filename string, ttl time.Duration) (string, error)
 }
 
@@ -142,16 +144,16 @@ func (s *Service) BackupDownload(ctx context.Context, key string) (DownloadLink,
 	if _, ok := backup.ParseDump(key); !ok {
 		return DownloadLink{}, invalid("key is not a database dump")
 	}
-	objs, err := s.BackupBucket.List(ctx, key)
-	if err != nil {
-		return DownloadLink{}, err
-	}
-	found := false
-	for _, o := range objs {
-		found = found || o.Key == key
-	}
-	if !found {
+	// A link is made without asking the bucket, so a token that may list but not read would hand out a
+	// link that only fails in the browser. Check first, and say what to fix.
+	switch err := s.BackupBucket.Head(ctx, key); {
+	case errors.Is(err, backup.ErrNoObject):
 		return DownloadLink{}, ErrNotFound
+	case errors.Is(err, backup.ErrForbidden):
+		return DownloadLink{}, conflictf("the portal's backup token (BACKUP_VIEW_ACCESS_KEY_ID) may list the dumps but not read them: " +
+			"give that token read access to objects in the backup bucket")
+	case err != nil:
+		return DownloadLink{}, fmt.Errorf("the backup bucket could not be checked: %w", err)
 	}
 	ttl := s.PresignTTL
 	if ttl <= 0 {

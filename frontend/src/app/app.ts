@@ -24,7 +24,13 @@ import { ChangePasswordDialogComponent } from './shared/change-password-dialog.c
       </a>
       @if (auth.user(); as u) {
         <nav class="links" aria-label="Main">
-          <a matButton routerLink="/orders">Orders</a>
+          @if (!auth.isReception()) {
+            <a matButton routerLink="/orders">Orders</a>
+          }
+          @if (auth.canStall()) {
+            <a matButton routerLink="/exhibitions">Exhibitions</a>
+            <a matButton routerLink="/customers">Customers</a>
+          }
           @if (auth.canEdit()) {
             <a matButton routerLink="/costing-sheets">Costing sheets</a>
             <a matButton routerLink="/removed">Removed</a>
@@ -32,6 +38,7 @@ import { ChangePasswordDialogComponent } from './shared/change-password-dialog.c
           @if (auth.isAdmin()) {
             <a matButton routerLink="/master-data">Master data</a>
             <a matButton routerLink="/users">Users</a>
+            <a matButton routerLink="/settings">Settings</a>
             <a matButton routerLink="/audit">Audit</a>
             <a matButton routerLink="/backups">Backups</a>
           }
@@ -39,7 +46,13 @@ import { ChangePasswordDialogComponent } from './shared/change-password-dialog.c
         <!-- On a phone the links do not fit beside the account button, so they live in a menu. -->
         <button matButton class="nav-menu" [matMenuTriggerFor]="nav">Menu</button>
         <mat-menu #nav="matMenu">
-          <a mat-menu-item routerLink="/orders">Orders</a>
+          @if (!auth.isReception()) {
+            <a mat-menu-item routerLink="/orders">Orders</a>
+          }
+          @if (auth.canStall()) {
+            <a mat-menu-item routerLink="/exhibitions">Exhibitions</a>
+            <a mat-menu-item routerLink="/customers">Customers</a>
+          }
           @if (auth.canEdit()) {
             <a mat-menu-item routerLink="/costing-sheets">Costing sheets</a>
             <a mat-menu-item routerLink="/removed">Removed</a>
@@ -47,6 +60,7 @@ import { ChangePasswordDialogComponent } from './shared/change-password-dialog.c
           @if (auth.isAdmin()) {
             <a mat-menu-item routerLink="/master-data">Master data</a>
             <a mat-menu-item routerLink="/users">Users</a>
+            <a mat-menu-item routerLink="/settings">Settings</a>
             <a mat-menu-item routerLink="/audit">Audit</a>
             <a mat-menu-item routerLink="/backups">Backups</a>
           }

@@ -25,6 +25,10 @@ var (
 	ErrInvalid  = errors.New("invalid input")
 )
 
+func conflictf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrConflict, fmt.Sprintf(format, a...))
+}
+
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
@@ -95,6 +99,14 @@ type Service struct {
 	// CADZipMaxFiles and CADZipMaxBytes cap one CAD ZIP download (0 = the defaults in cadzip.go).
 	CADZipMaxFiles int
 	CADZipMaxBytes int64
+
+	// ExhibitionTZ is the time zone an exhibition day is counted in (nil = Asia/Kolkata).
+	ExhibitionTZ *time.Location
+	// WhatsApp sends exhibition order messages from the environment; the Settings screen's server and
+	// token win when set. Both unset turns sending off (the buttons say why).
+	WhatsApp WhatsAppSender
+	// SettingsKey encrypts secrets kept on the Settings screen (main sets it from JWT_SECRET).
+	SettingsKey []byte
 
 	mailWG sync.WaitGroup
 }
