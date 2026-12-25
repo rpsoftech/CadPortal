@@ -2831,11 +2831,19 @@ paths:
                 width_mm: {type: number, example: 81}
                 height_mm: {type: number, example: 12}
                 layout: {type: string, enum: [folded, single], default: folded}
+                output: {type: string, enum: [pdf, image, png], default: pdf, description: "pdf draws the text as outlines; image makes each page a 1-bit picture at 203 dpi; png returns those pictures in a zip"}
+                shift_x_mm: {type: number, description: "Moves the print right (negative: left), within 20 mm"}
+                shift_y_mm: {type: number, description: "Moves the print down (negative: up), within 20 mm"}
+                flip: {type: boolean, description: "Turns the tag round 180 degrees"}
+                half_mm: {type: number, description: "Each folding half's length, 10 to 60 mm (default 27.7)"}
+                test: {type: boolean, description: "Prints one test label (border, a tick every 10 mm, fold marks) instead of tags; no designs needed"}
       responses:
         "200":
-          description: PDF
+          description: PDF, or a zip of PNG files for output png
           content:
             application/pdf:
+              schema: {type: string, format: binary}
+            application/zip:
               schema: {type: string, format: binary}
         "400": {$ref: "#/components/responses/BadRequest"}
         "422":

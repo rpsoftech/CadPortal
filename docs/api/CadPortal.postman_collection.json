@@ -5008,10 +5008,10 @@
               ],
               "query": []
             },
-            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 or 2 chosen metals (metal_codes) of the design's first variation (only the locked alloy for a design locked to one). layout folded (default) prints two 27.7 mm halves, each with the QR code and the code, the size or weights on the back half, and a blank tail; single prints one strip. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
+            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the gross weight in 1 or 2 chosen metals (metal_codes) of the design's first variation (only the locked alloy for a design locked to one). layout folded (default) prints two 27.7 mm halves, each with the QR code and the code, the size or weights on the back half, and a blank tail; single prints one strip. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF, or a zip of PNG files for output png; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12,\n  \"layout\": \"folded\"\n}",
+              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12,\n  \"layout\": \"folded\",\n  \"output\": \"pdf\",\n  \"shift_x_mm\": 0,\n  \"shift_y_mm\": 0,\n  \"flip\": false,\n  \"half_mm\": 0,\n  \"test\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"

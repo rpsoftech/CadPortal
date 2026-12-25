@@ -738,14 +738,22 @@ func (l *rateLimiter) middleware() gin.HandlerFunc {
 }
 
 // itemTagsPDF prints item tags for a thermal label printer, one per page: QR code (the design code),
-// the code in large type and the size. Default 81 x 12 mm.
+// the code in large type and the size. Default 81 x 12 mm. Output pdf draws outlines; image makes
+// each page a 1-bit picture at 203 dpi (for drivers that drop or shrink PDF text, like the owner's
+// Honeywell PC42t); png returns those pictures in a zip. Test prints one test label instead.
 func (h *H) itemTagsPDF(c *gin.Context) {
 	var in struct {
 		service.TagsRequest
 		WidthMM  float64 `json:"width_mm"`
 		HeightMM float64 `json:"height_mm"`
 		// Layout is folded (the default: two halves, a QR code on each) or single (one strip).
-		Layout string `json:"layout"`
+		Layout string  `json:"layout"`
+		Output string  `json:"output"`
+		ShiftX float64 `json:"shift_x_mm"`
+		ShiftY float64 `json:"shift_y_mm"`
+		Flip   bool    `json:"flip"`
+		HalfMM float64 `json:"half_mm"`
+		Test   bool    `json:"test"`
 	}
 	if c.ShouldBindJSON(&in) != nil {
 		badRequest(c, "invalid JSON body")
@@ -755,22 +763,44 @@ func (h *H) itemTagsPDF(c *gin.Context) {
 		badRequest(c, "layout is folded or single")
 		return
 	}
-	items, err := h.S.TagItems(c, in.TagsRequest)
-	if err != nil {
-		fail(c, err)
-		return
+	opts := export.TagOptions{
+		Size:    export.TagSize{WidthMM: in.WidthMM, HeightMM: in.HeightMM},
+		Weights: in.Format == service.TagFormatWeights,
+		Folded:  in.Layout != "single",
+		Output:  export.TagOutput(in.Output),
+		ShiftX:  in.ShiftX, ShiftY: in.ShiftY, Flip: in.Flip, HalfMM: in.HalfMM,
 	}
-	pdf, err := export.RenderItemTags(items, export.TagSize{WidthMM: in.WidthMM, HeightMM: in.HeightMM}, in.Format == service.TagFormatWeights, in.Layout != "single")
+	var (
+		out   []byte
+		ctype string
+		err   error
+		name  = "item-tags"
+	)
+	if in.Test {
+		name = "test-tag"
+		out, ctype, err = export.RenderTestTag(opts)
+	} else {
+		items, ierr := h.S.TagItems(c, in.TagsRequest)
+		if ierr != nil {
+			fail(c, ierr)
+			return
+		}
+		if opts.Weights {
+			name = "weight-tags"
+		}
+		out, ctype, err = export.RenderTags(items, opts)
+	}
 	if err != nil {
 		badRequest(c, err.Error())
 		return
 	}
-	name := "item-tags.pdf"
-	if in.Format == service.TagFormatWeights {
-		name = "weight-tags.pdf"
+	if ctype == "application/zip" {
+		name += ".zip"
+	} else {
+		name += ".pdf"
 	}
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	c.Data(http.StatusOK, "application/pdf", pdf)
+	c.Data(http.StatusOK, ctype, out)
 }
 
 func (h *H) stallDesigns(c *gin.Context) {

@@ -205,6 +205,19 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"Nope"}})); w.Code != 422 {
 		t.Errorf("tags for an unknown code: %d", w.Code)
 	}
+	// Picture tags for label printers, PNG files in a zip, and a test label that needs no designs.
+	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"Lakshmiji-1-1"}, "output": "image", "shift_x_mm": 1.5, "flip": true})); w.Code != 200 || !bytes.HasPrefix(w.Body.Bytes(), []byte("%PDF")) {
+		t.Fatalf("picture tags: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"Lakshmiji-1-1"}, "output": "png"})); w.Code != 200 || w.Header().Get("Content-Type") != "application/zip" || !strings.Contains(w.Header().Get("Content-Disposition"), "item-tags.zip") {
+		t.Fatalf("png tags: %d %s", w.Code, w.Header())
+	}
+	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"test": true, "output": "image"})); w.Code != 200 || !strings.Contains(w.Header().Get("Content-Disposition"), "test-tag.pdf") {
+		t.Fatalf("test label: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"test": true, "shift_x_mm": 30})); w.Code != 400 {
+		t.Fatalf("a 30 mm shift should be refused: %d", w.Code)
+	}
 	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"Lakshmiji-1-1"}, "width_mm": 5})); w.Code != 400 {
 		t.Errorf("a 5 mm tag: %d", w.Code)
 	}

@@ -317,7 +317,19 @@ export interface TagsRequest {
   layout?: 'folded' | 'single';
   width_mm?: number;
   height_mm?: number;
+  /** pdf: text as outlines; image: each tag a 1-bit picture at 203 dpi; png: those pictures zipped. */
+  output?: TagOutput;
+  shift_x_mm?: number;
+  shift_y_mm?: number;
+  /** Turns the tag round 180 degrees. */
+  flip?: boolean;
+  /** Each folding half's length in mm (default 27.7). */
+  half_mm?: number;
+  /** One test label instead of tags. */
+  test?: boolean;
 }
+
+export type TagOutput = 'pdf' | 'image' | 'png';
 
 export interface PublicExhibition {
   name: string;
