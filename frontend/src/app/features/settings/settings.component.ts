@@ -211,6 +211,11 @@ export interface PortalSettings {
           }
         }
 
+        <p>
+          To write one message to many visitors, use
+          <a routerLink="/whatsapp/bulk">Message to many visitors</a>.
+        </p>
+
         <h2>WhatsApp log</h2>
         <div class="row">
           <mat-checkbox [formControl]="failedOnly">Failures only</mat-checkbox>

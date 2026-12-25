@@ -479,4 +479,5 @@ type WhatsappOutbox struct {
 	CreatedBy    pgtype.Int8        `json:"created_by"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	SentAt       pgtype.Timestamptz `json:"sent_at"`
+	Batch        string             `json:"batch"`
 }

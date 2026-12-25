@@ -204,6 +204,11 @@ func fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": nte.Error(), "number_taken": nte})
 		return
 	}
+	var was *service.WelcomeAlreadySentError
+	if errors.As(err, &was) {
+		c.JSON(http.StatusConflict, gin.H{"error": was.Error(), "already_sent": true, "status": was.Status, "at": was.At})
+		return
+	}
 	var ude *service.UnknownDesignsError
 	if errors.As(err, &ude) {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": ude.Error(), "unknown_codes": ude.Codes})

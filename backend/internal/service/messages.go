@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -359,6 +360,11 @@ func (s *Service) queueWelcome(ctx context.Context, q *db.Queries, c db.Customer
 	if done, err := q.WelcomeQueued(ctx, db.WelcomeQueuedParams{CustomerID: pgtype.Int8{Int64: c.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true}}); err != nil || done {
 		return err
 	}
+	return s.queueWelcomeNow(ctx, q, c, e, uid)
+}
+
+// queueWelcomeNow queues the welcome and the contact card without asking whether one went before.
+func (s *Service) queueWelcomeNow(ctx context.Context, q *db.Queries, c db.Customer, e db.Exhibition, uid int64) error {
 	t, name, nums := s.effectiveTemplates(ctx, e)
 	to := []string{WhatsAppNumber(c.CountryCode, c.Mobile)}
 	body := s.render(t.Welcome, messageVars{CustomerName: c.Name, ShopName: c.ShopName, Exhibition: e, VisitTime: time.Now(),
@@ -533,4 +539,131 @@ func (s *Service) RunSendQueue(ctx context.Context, logf func(string, ...any)) {
 func (s *Service) SetCustomerOptOut(ctx context.Context, id int64, optOut bool) (db.Customer, error) {
 	c, err := s.Q.SetCustomerOptOut(ctx, db.SetCustomerOptOutParams{ID: id, OptOut: optOut})
 	return c, mapErr(err)
+}
+
+// ---------- Sending a welcome by hand, and messages to many visitors ----------
+
+// WelcomeAlreadySentError says a welcome already went to this customer for this exhibition; the
+// screen asks before sending another.
+type WelcomeAlreadySentError struct{ Status, At string }
+
+func (e *WelcomeAlreadySentError) Error() string {
+	return fmt.Sprintf("a welcome for this exhibition is already %s (%s); send again to repeat it", e.Status, e.At)
+}
+
+// SendWelcome queues the exhibition's welcome (and contact card) for a customer now: when none
+// went yet or the last one failed, or when again is set.
+func (s *Service) SendWelcome(ctx context.Context, customerID, exhibitionID int64, again bool, uid int64) error {
+	if s.whatsApp(ctx) == nil {
+		return ErrWhatsAppOff
+	}
+	c, err := s.Q.GetCustomer(ctx, customerID)
+	if err != nil {
+		return mapErr(err)
+	}
+	if c.WhatsappOptOut {
+		return conflictf("this customer asked for no WhatsApp messages")
+	}
+	e, err := s.Q.GetExhibition(ctx, exhibitionID)
+	if err != nil {
+		return mapErr(err)
+	}
+	last, err := s.Q.LastWelcome(ctx, db.LastWelcomeParams{CustomerID: pgtype.Int8{Int64: c.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true}})
+	if err == nil && !again && last.Status != "failed" && last.Status != "skipped" {
+		at := last.CreatedAt.Time
+		if last.SentAt.Valid {
+			at = last.SentAt.Time
+		}
+		return &WelcomeAlreadySentError{Status: last.Status, At: at.In(s.exhibitionLocation()).Format("2 Jan 2006, 3:04 PM")}
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return mapErr(err)
+	}
+	return s.inTx(ctx, func(q *db.Queries) error { return s.queueWelcomeNow(ctx, q, c, e, uid) })
+}
+
+// BulkInput is a message to many visitors. The wording takes the same tags as the welcome.
+type BulkInput struct {
+	ExhibitionID int64   `json:"exhibition_id"` // 0: every customer
+	CustomerIDs  []int64 `json:"customer_ids"`  // empty: everyone who qualifies
+	Message      string  `json:"message"`
+	DryRun       bool    `json:"dry_run"`
+}
+
+// BulkResult says how many get it and shows the message as the first of them will read it.
+type BulkResult struct {
+	Recipients int    `json:"recipients"`
+	Preview    string `json:"preview"`
+	Batch      string `json:"batch,omitempty"`
+	Queued     bool   `json:"queued"`
+}
+
+// SendBulk queues one message per visitor who agreed to WhatsApp updates, did not opt out and whose
+// number is known to be on WhatsApp. It goes through the queue, one message at a time with the
+// pause from Settings. A dry run only counts and previews.
+func (s *Service) SendBulk(ctx context.Context, in BulkInput, uid int64) (BulkResult, error) {
+	msg := strings.TrimSpace(in.Message)
+	if msg == "" {
+		return BulkResult{}, invalid("write the message")
+	}
+	if _, err := checkTemplate("message", msg, 4000, false); err != nil {
+		return BulkResult{}, err
+	}
+	var e db.Exhibition
+	if in.ExhibitionID > 0 {
+		var err error
+		if e, err = s.Q.GetExhibition(ctx, in.ExhibitionID); err != nil {
+			return BulkResult{}, mapErr(err)
+		}
+	}
+	ids := in.CustomerIDs
+	if ids == nil {
+		ids = []int64{}
+	}
+	rows, err := s.Q.BulkRecipients(ctx, db.BulkRecipientsParams{ExhibitionID: in.ExhibitionID, CustomerIds: ids})
+	if err != nil {
+		return BulkResult{}, mapErr(err)
+	}
+	if len(rows) == 0 {
+		return BulkResult{}, invalid("nobody can get this message: only visitors who agreed to WhatsApp updates and whose number is checked or known to be on WhatsApp")
+	}
+	_, name, nums := s.effectiveTemplates(ctx, e)
+	vars := func(r db.BulkRecipientsRow) messageVars {
+		return messageVars{CustomerName: r.Name, ShopName: r.ShopName, Exhibition: e, ContactName: name, ContactNumbers: nums}
+	}
+	out := BulkResult{Recipients: len(rows), Preview: s.render(msg, vars(rows[0]))}
+	if in.DryRun {
+		return out, nil
+	}
+	if s.whatsApp(ctx) == nil {
+		return BulkResult{}, ErrWhatsAppOff
+	}
+	out.Batch = time.Now().UTC().Format("20060102-150405") + "-" + randomHex(3)
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		for _, r := range rows {
+			if err := q.QueueBulk(ctx, db.QueueBulkParams{
+				CustomerID: pgtype.Int8{Int64: r.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: e.ID > 0},
+				ToNumbers: []string{WhatsAppNumber(r.CountryCode, r.Mobile)}, Body: s.render(msg, vars(r)),
+				Batch: out.Batch, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return BulkResult{}, mapErr(err)
+	}
+	out.Queued = true
+	return out, nil
+}
+
+// BulkBatches lists recent messages to many people with how far each has got.
+func (s *Service) BulkBatches(ctx context.Context) ([]db.ListBulkBatchesRow, error) {
+	return nonNil(s.Q.ListBulkBatches(ctx))
+}
+
+// CancelBulk stops what is still waiting of one message to many people; what went stays sent.
+func (s *Service) CancelBulk(ctx context.Context, batch string) (int64, error) {
+	n, err := s.Q.CancelBulkBatch(ctx, strings.TrimSpace(batch))
+	return n, mapErr(err)
 }

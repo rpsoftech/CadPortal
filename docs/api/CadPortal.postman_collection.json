@@ -3923,6 +3923,125 @@
           "response": []
         },
         {
+          "name": "Queue an exhibition's welcome (and contact card) for a customer now (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/welcome",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "welcome"
+              ],
+              "query": []
+            },
+            "description": "When a welcome already went or is waiting, answers 409 with already_sent, status and at; send again with again=true.\n\nResponses: 200: Queued; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this; 409: Already sent, or WhatsApp not set up, or the customer opted out",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"again\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Recent messages to many people, with how far each got (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "bulk"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
+          "name": "Send one message to many visitors through the queue (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "bulk"
+              ],
+              "query": []
+            },
+            "description": "Goes only to customers who agreed to WhatsApp updates, did not opt out and whose number is checked with a code or known to be on WhatsApp. The message takes the welcome's tags. dry_run counts and previews only.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"customer_ids\": [\n    1\n  ],\n  \"message\": \"\",\n  \"dry_run\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stop what is still waiting of one message to many people (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/whatsapp/bulk/{{batch}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "whatsapp",
+                "bulk",
+                "{{batch}}",
+                "cancel"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
           "name": "Send one test WhatsApp message with the saved settings (admin)",
           "request": {
             "method": "POST",

@@ -2241,7 +2241,7 @@ paths:
       description: "Codes (masked), welcomes, contact cards, order slips and design lists, each with its status and, when it failed, the WhatsApp server's own reason."
       parameters:
         - {name: failed, in: query, schema: {type: string, enum: ["1", "true"]}, description: "Failures only"}
-        - {name: kind, in: query, schema: {type: string, enum: [otp, greeting, contact_card, order, liked_designs, top_designs]}}
+        - {name: kind, in: query, schema: {type: string, enum: [otp, greeting, contact_card, order, liked_designs, top_designs, bulk]}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
       responses:
         "200":
@@ -2263,6 +2263,71 @@ paths:
                     customer_id: {type: integer, nullable: true}
                     customer_name: {type: string}
                     sent_by_name: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/customers/{id}/welcome:
+    post:
+      tags: [Exhibitions]
+      summary: "Queue an exhibition's welcome (and contact card) for a customer now (stall roles)"
+      description: "When a welcome already went or is waiting, answers 409 with already_sent, status and at; send again with again=true."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [exhibition_id], properties: {exhibition_id: {type: integer, format: int64}, again: {type: boolean}}}
+      responses:
+        "200": {description: "Queued", content: {application/json: {schema: {type: object, properties: {queued: {type: boolean}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {description: "Already sent, or WhatsApp not set up, or the customer opted out"}
+  /api/v1/whatsapp/bulk:
+    get:
+      tags: [Exhibitions]
+      summary: "Recent messages to many people, with how far each got (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: object, properties: {batch: {type: string}, created_at: {type: string, format: date-time}, sample: {type: string}, total: {type: integer}, queued: {type: integer}, sent: {type: integer}, failed: {type: integer}, skipped: {type: integer}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Exhibitions]
+      summary: "Send one message to many visitors through the queue (admin)"
+      description: "Goes only to customers who agreed to WhatsApp updates, did not opt out and whose number is checked with a code or known to be on WhatsApp. The message takes the welcome's tags. dry_run counts and previews only."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                exhibition_id: {type: integer, format: int64, description: "0 or left out: every customer"}
+                customer_ids: {type: array, items: {type: integer, format: int64}}
+                message: {type: string}
+                dry_run: {type: boolean}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {recipients: {type: integer}, preview: {type: string}, batch: {type: string}, queued: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/whatsapp/bulk/{batch}/cancel:
+    post:
+      tags: [Exhibitions]
+      summary: "Stop what is still waiting of one message to many people (admin)"
+      parameters: [{name: batch, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {cancelled: {type: integer}}}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
   /api/v1/settings/whatsapp-test:

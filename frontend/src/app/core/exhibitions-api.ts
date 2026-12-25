@@ -18,6 +18,24 @@ export interface WhatsAppLogRow {
   sent_by_name: string;
 }
 
+export interface BulkResult {
+  recipients: number;
+  preview: string;
+  batch?: string;
+  queued: boolean;
+}
+
+export interface BulkBatch {
+  batch: string;
+  created_at: string;
+  sample: string;
+  total: number;
+  queued: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+}
+
 export interface WhatsAppTestResult {
   to: string;
   sent: boolean;
@@ -398,6 +416,33 @@ export class ExhibitionsApi {
   whatsappStatus(): Observable<{ enabled: boolean; staff_otp_required?: boolean }> {
     return this.http.get<{ enabled: boolean; staff_otp_required?: boolean }>(
       `${BASE}/whatsapp/status`,
+    );
+  }
+  /** Queues an exhibition's welcome for a customer; again repeats one that already went. */
+  sendWelcome(
+    customerId: number,
+    exhibitionId: number,
+    again = false,
+  ): Observable<{ queued: boolean }> {
+    return this.http.post<{ queued: boolean }>(`${BASE}/customers/${customerId}/welcome`, {
+      exhibition_id: exhibitionId,
+      again,
+    });
+  }
+  sendBulk(body: {
+    exhibition_id: number;
+    message: string;
+    dry_run: boolean;
+  }): Observable<BulkResult> {
+    return this.http.post<BulkResult>(`${BASE}/whatsapp/bulk`, body);
+  }
+  bulkBatches(): Observable<BulkBatch[]> {
+    return this.http.get<BulkBatch[]>(`${BASE}/whatsapp/bulk`);
+  }
+  cancelBulk(batch: string): Observable<{ cancelled: number }> {
+    return this.http.post<{ cancelled: number }>(
+      `${BASE}/whatsapp/bulk/${encodeURIComponent(batch)}/cancel`,
+      {},
     );
   }
   /** Recent WhatsApp sends for the admin, newest first. */

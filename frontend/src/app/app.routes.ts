@@ -168,6 +168,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'whatsapp/bulk',
+        title: 'Message to many visitors',
+        canActivate: [roleGuard('admin')],
+        loadComponent: () =>
+          import('./features/whatsapp/bulk-message.component').then((m) => m.BulkMessageComponent),
+      },
+      {
         path: 'settings',
         title: 'Settings',
         canActivate: [roleGuard('admin')],

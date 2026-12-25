@@ -358,3 +358,38 @@ LIMIT sqlc.arg(row_limit)::int;
 -- name: SetExhibitionContactVcf :one
 -- An exhibition's own contact card file; an empty name and nil data take it off.
 UPDATE exhibitions SET contact_vcf = @contact_vcf, contact_vcf_name = @contact_vcf_name WHERE id = @id RETURNING *;
+
+-- name: BulkRecipients :many
+-- Who a message to many people may go to: agreed to WhatsApp updates, did not opt out, and the number
+-- is known to be on WhatsApp (checked with a code, or an earlier message went through). With an
+-- exhibition, only its visitors; with customer ids, only those.
+SELECT c.id, c.name, c.shop_name, c.country_code, c.mobile
+FROM customers c
+WHERE c.whatsapp_consent AND NOT c.whatsapp_opt_out
+  AND (c.whatsapp_verified_at IS NOT NULL OR c.whatsapp_status = 'on_whatsapp')
+  AND (sqlc.arg(exhibition_id)::bigint = 0 OR EXISTS (
+        SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = sqlc.arg(exhibition_id)::bigint))
+  AND (cardinality(sqlc.arg(customer_ids)::bigint[]) = 0 OR c.id = ANY(sqlc.arg(customer_ids)::bigint[]))
+ORDER BY c.id;
+
+-- name: QueueBulk :exec
+INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, batch, created_by)
+VALUES (@customer_id, @exhibition_id, 'bulk', @to_numbers, @body, @batch, @created_by);
+
+-- name: ListBulkBatches :many
+SELECT batch, min(created_at)::timestamptz AS created_at, min(body)::text AS sample,
+       count(*)::int AS total,
+       count(*) FILTER (WHERE status = 'queued')::int AS queued,
+       count(*) FILTER (WHERE status = 'sent')::int AS sent,
+       count(*) FILTER (WHERE status = 'failed')::int AS failed,
+       count(*) FILTER (WHERE status = 'skipped')::int AS skipped
+FROM whatsapp_outbox WHERE kind = 'bulk' AND batch <> ''
+GROUP BY batch ORDER BY min(id) DESC LIMIT 30;
+
+-- name: CancelBulkBatch :execrows
+UPDATE whatsapp_outbox SET status = 'skipped', error = 'cancelled' WHERE batch = @batch AND status = 'queued';
+
+-- name: LastWelcome :one
+-- The newest welcome for a customer at an exhibition, if any.
+SELECT id, status, created_at, sent_at FROM whatsapp_outbox
+WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting' ORDER BY id DESC LIMIT 1;

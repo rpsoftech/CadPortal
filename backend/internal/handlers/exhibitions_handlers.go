@@ -23,6 +23,10 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.GET("/settings", admin, h.getSettings)
 	v1.PUT("/settings", admin, h.updateSettings)
 	v1.POST("/settings/whatsapp-test", admin, h.whatsappTest)
+	v1.POST("/customers/:id/welcome", stall, h.sendWelcome)
+	v1.POST("/whatsapp/bulk", admin, h.sendBulk)
+	v1.GET("/whatsapp/bulk", admin, h.listBulk)
+	v1.POST("/whatsapp/bulk/:batch/cancel", admin, h.cancelBulk)
 	v1.GET("/whatsapp/log", admin, h.whatsappLog)
 	v1.GET("/exhibitions", stall, h.listExhibitions)
 	v1.POST("/exhibitions", admin, h.createExhibition)
@@ -479,6 +483,59 @@ func (h *H) clearExhibitionContactFile(c *gin.Context) {
 	}
 	out, err := h.S.SetExhibitionContactFile(c, id, "", nil)
 	respond(c, http.StatusOK, out, err)
+}
+
+// sendWelcome queues an exhibition's welcome for a customer by hand: {"exhibition_id": 1, "again": false}.
+// When one already went, it answers 409 with already_sent, and the screen asks before again=true.
+func (h *H) sendWelcome(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		ExhibitionID int64 `json:"exhibition_id"`
+		Again        bool  `json:"again"`
+	}
+	if !bindSmallJSON(c, &in) {
+		return
+	}
+	if in.ExhibitionID <= 0 {
+		badRequest(c, "exhibition_id is required")
+		return
+	}
+	if err := h.S.SendWelcome(c, id, in.ExhibitionID, in.Again, uid(c)); err != nil {
+		fail(c, err)
+		return
+	}
+	auditNote(c, "customer", idStr(id), "welcome queued")
+	c.JSON(http.StatusOK, gin.H{"queued": true})
+}
+
+// sendBulk writes one message to many visitors, through the queue. dry_run only counts and previews.
+func (h *H) sendBulk(c *gin.Context) {
+	var in service.BulkInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SendBulk(c, in, uid(c))
+	if err == nil && out.Queued {
+		auditNote(c, "whatsapp", out.Batch, fmt.Sprintf("bulk message to %d", out.Recipients))
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) listBulk(c *gin.Context) {
+	out, err := h.S.BulkBatches(c)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) cancelBulk(c *gin.Context) {
+	n, err := h.S.CancelBulk(c, c.Param("batch"))
+	if err == nil {
+		auditNote(c, "whatsapp", c.Param("batch"), fmt.Sprintf("bulk message cancelled, %d not sent", n))
+	}
+	respond(c, http.StatusOK, gin.H{"cancelled": n}, err)
 }
 
 func (h *H) whatsappStatus(c *gin.Context) {

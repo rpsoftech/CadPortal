@@ -136,6 +136,71 @@ func (q *Queries) AddLikedDesign(ctx context.Context, arg AddLikedDesignParams) 
 	return err
 }
 
+const bulkRecipients = `-- name: BulkRecipients :many
+SELECT c.id, c.name, c.shop_name, c.country_code, c.mobile
+FROM customers c
+WHERE c.whatsapp_consent AND NOT c.whatsapp_opt_out
+  AND (c.whatsapp_verified_at IS NOT NULL OR c.whatsapp_status = 'on_whatsapp')
+  AND ($1::bigint = 0 OR EXISTS (
+        SELECT 1 FROM exhibition_visits v WHERE v.customer_id = c.id AND v.exhibition_id = $1::bigint))
+  AND (cardinality($2::bigint[]) = 0 OR c.id = ANY($2::bigint[]))
+ORDER BY c.id
+`
+
+type BulkRecipientsParams struct {
+	ExhibitionID int64   `json:"exhibition_id"`
+	CustomerIds  []int64 `json:"customer_ids"`
+}
+
+type BulkRecipientsRow struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	ShopName    string `json:"shop_name"`
+	CountryCode string `json:"country_code"`
+	Mobile      string `json:"mobile"`
+}
+
+// Who a message to many people may go to: agreed to WhatsApp updates, did not opt out, and the number
+// is known to be on WhatsApp (checked with a code, or an earlier message went through). With an
+// exhibition, only its visitors; with customer ids, only those.
+func (q *Queries) BulkRecipients(ctx context.Context, arg BulkRecipientsParams) ([]BulkRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, bulkRecipients, arg.ExhibitionID, arg.CustomerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BulkRecipientsRow
+	for rows.Next() {
+		var i BulkRecipientsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ShopName,
+			&i.CountryCode,
+			&i.Mobile,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const cancelBulkBatch = `-- name: CancelBulkBatch :execrows
+UPDATE whatsapp_outbox SET status = 'skipped', error = 'cancelled' WHERE batch = $1 AND status = 'queued'
+`
+
+func (q *Queries) CancelBulkBatch(ctx context.Context, batch string) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelBulkBatch, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createCustomer = `-- name: CreateCustomer :one
 INSERT INTO customers (name, country_code, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at,
                        first_exhibition_id, source, created_by)
@@ -606,6 +671,36 @@ func (q *Queries) GiveCustomerConsent(ctx context.Context, id int64) error {
 	return err
 }
 
+const lastWelcome = `-- name: LastWelcome :one
+SELECT id, status, created_at, sent_at FROM whatsapp_outbox
+WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting' ORDER BY id DESC LIMIT 1
+`
+
+type LastWelcomeParams struct {
+	CustomerID   pgtype.Int8 `json:"customer_id"`
+	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+}
+
+type LastWelcomeRow struct {
+	ID        int64              `json:"id"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	SentAt    pgtype.Timestamptz `json:"sent_at"`
+}
+
+// The newest welcome for a customer at an exhibition, if any.
+func (q *Queries) LastWelcome(ctx context.Context, arg LastWelcomeParams) (LastWelcomeRow, error) {
+	row := q.db.QueryRow(ctx, lastWelcome, arg.CustomerID, arg.ExhibitionID)
+	var i LastWelcomeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.CreatedAt,
+		&i.SentAt,
+	)
+	return i, err
+}
+
 const latestCustomerExhibition = `-- name: LatestCustomerExhibition :one
 SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers, e.contact_card, e.contact_vcf, e.contact_vcf_name FROM exhibition_visits v JOIN exhibitions e ON e.id = v.exhibition_id
 WHERE v.customer_id = $1 ORDER BY v.last_seen_at DESC LIMIT 1
@@ -635,6 +730,57 @@ func (q *Queries) LatestCustomerExhibition(ctx context.Context, customerID int64
 		&i.ContactVcfName,
 	)
 	return i, err
+}
+
+const listBulkBatches = `-- name: ListBulkBatches :many
+SELECT batch, min(created_at)::timestamptz AS created_at, min(body)::text AS sample,
+       count(*)::int AS total,
+       count(*) FILTER (WHERE status = 'queued')::int AS queued,
+       count(*) FILTER (WHERE status = 'sent')::int AS sent,
+       count(*) FILTER (WHERE status = 'failed')::int AS failed,
+       count(*) FILTER (WHERE status = 'skipped')::int AS skipped
+FROM whatsapp_outbox WHERE kind = 'bulk' AND batch <> ''
+GROUP BY batch ORDER BY min(id) DESC LIMIT 30
+`
+
+type ListBulkBatchesRow struct {
+	Batch     string             `json:"batch"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Sample    string             `json:"sample"`
+	Total     int32              `json:"total"`
+	Queued    int32              `json:"queued"`
+	Sent      int32              `json:"sent"`
+	Failed    int32              `json:"failed"`
+	Skipped   int32              `json:"skipped"`
+}
+
+func (q *Queries) ListBulkBatches(ctx context.Context) ([]ListBulkBatchesRow, error) {
+	rows, err := q.db.Query(ctx, listBulkBatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBulkBatchesRow
+	for rows.Next() {
+		var i ListBulkBatchesRow
+		if err := rows.Scan(
+			&i.Batch,
+			&i.CreatedAt,
+			&i.Sample,
+			&i.Total,
+			&i.Queued,
+			&i.Sent,
+			&i.Failed,
+			&i.Skipped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCustomerContacts = `-- name: ListCustomerContacts :many
@@ -1765,6 +1911,32 @@ func (q *Queries) OptedOutNumbers(ctx context.Context, numbers []string) ([]stri
 		return nil, err
 	}
 	return items, nil
+}
+
+const queueBulk = `-- name: QueueBulk :exec
+INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, batch, created_by)
+VALUES ($1, $2, 'bulk', $3, $4, $5, $6)
+`
+
+type QueueBulkParams struct {
+	CustomerID   pgtype.Int8 `json:"customer_id"`
+	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+	ToNumbers    []string    `json:"to_numbers"`
+	Body         string      `json:"body"`
+	Batch        string      `json:"batch"`
+	CreatedBy    pgtype.Int8 `json:"created_by"`
+}
+
+func (q *Queries) QueueBulk(ctx context.Context, arg QueueBulkParams) error {
+	_, err := q.db.Exec(ctx, queueBulk,
+		arg.CustomerID,
+		arg.ExhibitionID,
+		arg.ToNumbers,
+		arg.Body,
+		arg.Batch,
+		arg.CreatedBy,
+	)
+	return err
 }
 
 const queueWhatsapp = `-- name: QueueWhatsapp :one
