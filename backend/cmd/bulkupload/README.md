@@ -14,6 +14,8 @@ Ganesh-1-1,Ganesh Ji design 1,Pendants,Size 1,10.5,22KY
 ```
 
 - `code` is required on every row, because photos are matched to it.
+- `locked_alloy` (optional) locks the design to one alloy (an alloy code from Master data); order
+  entry then offers only that alloy. It needs the portal version with the alloy lock.
 - New designs need `category` and either `ref_weight_g` with `ref_metal` (an alloy code from
   Master data, such as 22KY), or `volume_mm3`. `tags` is optional, with several separated by `;`.
 - A code that is already in the portal is left as it is, except for its size and photos.

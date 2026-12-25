@@ -27,9 +27,9 @@ func TestReadPhotosGroupsByCode(t *testing.T) {
 
 func TestReadCSVMatchesHeadingsByName(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "d.csv")
-	os.WriteFile(p, []byte("\ufeffSize,Code,Name,Category,ref_metal,Ref Weight G\nSize 1,Ganesh-1-1,Ganesh,Pendants,22KY,10.5\n,,,,,\n"), 0o600)
+	os.WriteFile(p, []byte("\ufeffSize,Code,Name,Category,ref_metal,Ref Weight G,Locked Alloy\nSize 1,Ganesh-1-1,Ganesh,Pendants,22KY,10.5,925\n,,,,,,\n"), 0o600)
 	rows, err := readCSV(p)
-	if err != nil || len(rows) != 1 || rows[0].Code != "Ganesh-1-1" || rows[0].size != "Size 1" || rows[0].RefWeightG != "10.5" || rows[0].RefMetal != "22KY" {
+	if err != nil || len(rows) != 1 || rows[0].Code != "Ganesh-1-1" || rows[0].size != "Size 1" || rows[0].RefWeightG != "10.5" || rows[0].RefMetal != "22KY" || rows[0].lock != "925" {
 		t.Fatalf("%+v %v", rows, err)
 	}
 	os.WriteFile(p, []byte("code,name\n,No code\n"), 0o600)

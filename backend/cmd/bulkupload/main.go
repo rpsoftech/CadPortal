@@ -5,7 +5,7 @@
 //	bulkupload -csv designs.csv -photos ./photos -apply     # makes the changes
 //
 // CSV headings (any order, capitals do not matter): code, name, category, size, ref_weight_g,
-// ref_metal, and optionally tags and volume_mm3. A code that is already in the portal is not
+// ref_metal, and optionally locked_alloy (the one alloy the design is made in), tags and volume_mm3. A code that is already in the portal is not
 // changed except for its size and photos. Photos are named after the design code:
 // Ganesh-1-1.jpg, Ganesh-1-1_2.jpg, ... (JPEG, PNG, WebP; capitals do not matter). A photo whose
 // file name the design already has is skipped, so running it again is safe.
@@ -56,6 +56,7 @@ type row struct {
 	RefWeightG string `json:"ref_weight_g"`
 	RefMetal   string `json:"ref_metal"`
 	size       string
+	lock       string // locked_alloy: the one alloy the design is made in
 }
 
 type client struct {
@@ -187,7 +188,23 @@ func run(args []string, stdin io.Reader, out io.Writer) error {
 		}
 	}
 
-	// 3. Photos.
+	// 3. Alloy locks (locked_alloy column).
+	locks := 0
+	for _, r := range rows {
+		if r.lock == "" {
+			continue
+		}
+		d := known[strings.ToLower(r.Code)]
+		fmt.Fprintf(out, "  lock %s: made only in %s\n", r.Code, r.lock)
+		locks++
+		if *apply && d != nil {
+			if err := c.setLock(d.ID, r.lock); err != nil {
+				fmt.Fprintf(out, "    failed: %v\n", err)
+			}
+		}
+	}
+
+	// 4. Photos.
 	uploaded, skipped, failed := 0, 0, 0
 	codes := make([]string, 0, len(files))
 	for k := range files {
@@ -262,8 +279,8 @@ func run(args []string, stdin io.Reader, out io.Writer) error {
 	if *apply {
 		verb = "were"
 	}
-	fmt.Fprintf(out, "\nSummary: %d new designs, %d sizes and %d photos %s changed; %d photos already there or no room; %d failed; %d photo files match no design.\n",
-		created, sizes, uploaded, verb, skipped, failed, len(unmatchedFiles))
+	fmt.Fprintf(out, "\nSummary: %d new designs, %d sizes, %d alloy locks and %d photos %s changed; %d photos already there or no room; %d failed; %d photo files match no design.\n",
+		created, sizes, locks, uploaded, verb, skipped, failed, len(unmatchedFiles))
 	if failed > 0 {
 		return fmt.Errorf("%d uploads failed", failed)
 	}
@@ -351,7 +368,8 @@ func readCSV(path string) ([]row, error) {
 			return ""
 		}
 		x := row{Line: line, Code: get("code"), Name: get("name"), Category: get("category"), Tags: get("tags"),
-			VolumeMM3: get("volume_mm3"), RefWeightG: get("ref_weight_g"), RefMetal: get("ref_metal"), size: get("size")}
+			VolumeMM3: get("volume_mm3"), RefWeightG: get("ref_weight_g"), RefMetal: get("ref_metal"), size: get("size"),
+			lock: get("locked_alloy")}
 		if strings.Join(rec, "") == "" {
 			continue
 		}
@@ -541,6 +559,21 @@ func (c *client) setSize(d *design, size string) error {
 	resp, data, err := c.do("PUT", "/api/v1/designs/"+strconv.FormatInt(d.ID, 10), "application/json", body)
 	if err != nil {
 		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return apiError(resp, data)
+	}
+	return nil
+}
+
+func (c *client) setLock(designID int64, metalCode string) error {
+	body, _ := json.Marshal(map[string]string{"metal_code": metalCode})
+	resp, data, err := c.do("PUT", "/api/v1/designs/"+strconv.FormatInt(designID, 10)+"/alloy-lock", "application/json", body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusNotFound && !strings.Contains(string(data), "{") {
+		return errors.New("this portal version has no alloy lock yet")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return apiError(resp, data)
