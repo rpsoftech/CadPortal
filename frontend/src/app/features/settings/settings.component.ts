@@ -11,6 +11,13 @@ import { RouterLink } from '@angular/router';
 import { toApiError } from '../../core/errors';
 
 export interface PortalSettings {
+  otp_template: string;
+  welcome_template: string;
+  contact_name: string;
+  contact_numbers: string;
+  send_interval_seconds: number;
+  built_in: { otp_template: string; welcome_template: string };
+  placeholders: { tag: string; meaning: string; example: string }[];
   whatsapp_api_url: string;
   whatsapp_token_set: boolean;
   whatsapp_token_last4: string;
@@ -71,6 +78,59 @@ export interface PortalSettings {
             </button>
           }
 
+          <h2>Default WhatsApp messages</h2>
+          <p class="muted">
+            Used by every exhibition that has no wording of its own (set on the exhibition's
+            WhatsApp messages tab). Empty uses the portal's wording shown in the box.
+          </p>
+          <mat-form-field appearance="outline">
+            <mat-label>OTP message</mat-label>
+            <textarea
+              matInput
+              rows="3"
+              [formControl]="otp"
+              [placeholder]="s.built_in.otp_template"
+            ></textarea>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Welcome message after a visit</mat-label>
+            <textarea
+              matInput
+              rows="6"
+              [formControl]="welcome"
+              [placeholder]="s.built_in.welcome_template"
+            ></textarea>
+          </mat-form-field>
+          <p class="muted">
+            Tags:
+            @for (p of s.placeholders; track p.tag) {
+              <code>{{ p.tag }}</code> {{ p.meaning }}{{ $last ? '' : ',' }}
+            }
+          </p>
+          <mat-form-field appearance="outline">
+            <mat-label>Contact card name</mat-label>
+            <input matInput [formControl]="cardName" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Contact card numbers</mat-label>
+            <input
+              matInput
+              [formControl]="cardNumbers"
+              placeholder="+91 98765 43210, +91 98765 43211"
+            />
+            <mat-hint
+              >Up to 3, with the country code. Sent as a contact after the welcome.</mat-hint
+            >
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Pause between queued messages (seconds)</mat-label>
+            <input matInput type="number" min="5" max="600" [formControl]="interval" />
+            <mat-hint
+              >Welcome messages, contact cards and design lists go one at a time. Default
+              20.</mat-hint
+            >
+          </mat-form-field>
+
           <h2>Portal address</h2>
           <mat-form-field appearance="outline">
             <mat-label>Public address of this portal</mat-label>
@@ -127,6 +187,11 @@ export class SettingsComponent {
   protected readonly waUrl = new FormControl('', { nonNullable: true });
   protected readonly waToken = new FormControl('', { nonNullable: true });
   protected readonly baseUrl = new FormControl('', { nonNullable: true });
+  protected readonly otp = new FormControl('', { nonNullable: true });
+  protected readonly welcome = new FormControl('', { nonNullable: true });
+  protected readonly cardName = new FormControl('', { nonNullable: true });
+  protected readonly cardNumbers = new FormControl('', { nonNullable: true });
+  protected readonly interval = new FormControl(20, { nonNullable: true });
   protected readonly settings = rxResource({
     stream: () => this.http.get<PortalSettings>('/api/v1/settings'),
   });
@@ -142,9 +207,14 @@ export class SettingsComponent {
     this.waUrl.setValue(s.whatsapp_api_url);
     this.baseUrl.setValue(s.public_base_url);
     this.waToken.setValue('');
+    this.otp.setValue(s.otp_template);
+    this.welcome.setValue(s.welcome_template);
+    this.cardName.setValue(s.contact_name);
+    this.cardNumbers.setValue(s.contact_numbers);
+    this.interval.setValue(s.send_interval_seconds);
   }
 
-  private put(body: Record<string, string>): void {
+  private put(body: Record<string, string | number>): void {
     this.busy.set(true);
     this.error.set('');
     this.http.put<PortalSettings>('/api/v1/settings', body).subscribe({
@@ -162,9 +232,14 @@ export class SettingsComponent {
   }
 
   save(): void {
-    const body: Record<string, string> = {
+    const body: Record<string, string | number> = {
       whatsapp_api_url: this.waUrl.value.trim(),
       public_base_url: this.baseUrl.value.trim(),
+      otp_template: this.otp.value,
+      welcome_template: this.welcome.value,
+      contact_name: this.cardName.value,
+      contact_numbers: this.cardNumbers.value,
+      send_interval_seconds: Number(this.interval.value) || 0,
     };
     if (this.waToken.value.trim()) body['whatsapp_api_token'] = this.waToken.value.trim();
     this.put(body);

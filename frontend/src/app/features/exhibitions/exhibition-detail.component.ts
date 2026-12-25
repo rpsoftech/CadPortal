@@ -1,4 +1,6 @@
 import { DatePipe } from '@angular/common';
+import { ExhibitionMessagesComponent } from './exhibition-messages.component';
+import { TopDesignsComponent } from './top-designs.component';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -43,6 +45,8 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
     MatInputModule,
     MatProgressBarModule,
     MatTabsModule,
+    ExhibitionMessagesComponent,
+    TopDesignsComponent,
   ],
   template: `
     <div class="page">
@@ -60,6 +64,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
           <span class="spacer"></span>
           <button matButton (click)="poster(e)">Print QR poster</button>
           <button matButton (click)="tags()">Print item tags</button>
+          <button matButton (click)="backupSlips(e)">Print paper backup slips</button>
           <button matButton (click)="copyLink(e)">Copy form link</button>
           @if (auth.isAdmin()) {
             <button matButton (click)="edit(e)">Edit</button>
@@ -203,6 +208,16 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
               </table>
             }
           </mat-tab>
+          <mat-tab label="Top designs">
+            <p class="muted">
+              Ranked by pieces asked for{{ day() ? ' on ' + day() : ', every day' }}. Pick a day on
+              the Orders tab.
+            </p>
+            <app-top-designs [exhibitionId]="e.id" [day]="day()" />
+          </mat-tab>
+          <mat-tab label="WhatsApp messages">
+            <app-exhibition-messages [exhibitionId]="e.id" [canEdit]="auth.isAdmin()" />
+          </mat-tab>
         </mat-tab-group>
       } @else if (ex.error()) {
         <div class="error-box" role="alert">Could not load this exhibition.</div>
@@ -288,6 +303,13 @@ export class ExhibitionDetailComponent {
     this.dialog.open<PrintTagsDialogComponent, PrintTagsData>(PrintTagsDialogComponent, {
       data: {},
       maxWidth: '95vw',
+    });
+  }
+
+  backupSlips(e: Exhibition): void {
+    this.api.backupSlipsPdf(e.id, 5).subscribe({
+      next: (b) => saveBlob(b, `${e.name} backup order slips.pdf`),
+      error: async (err) => this.snack.open((await toApiError(err)).message, 'OK'),
     });
   }
 

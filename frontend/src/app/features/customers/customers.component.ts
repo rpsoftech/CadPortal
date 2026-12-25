@@ -9,7 +9,9 @@ import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Router, RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { Customer, ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
+import { CustomerImportDialogComponent } from './customer-import-dialog.component';
 import {
   CustomerDialogComponent,
   CustomerDialogData,
@@ -32,6 +34,9 @@ import {
       <div class="row">
         <h1>Customers</h1>
         <span class="spacer"></span>
+        @if (auth.isAdmin()) {
+          <button matButton (click)="importSheet()">Import from a sheet</button>
+        }
         <button matButton="filled" (click)="add()">New customer</button>
       </div>
       <mat-form-field appearance="outline" class="q">
@@ -92,6 +97,7 @@ export class CustomersComponent {
   private readonly api = inject(ExhibitionsApi);
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
+  protected readonly auth = inject(AuthService);
   protected readonly fmt = formatMobile;
   protected readonly size = 50;
   protected readonly q = new FormControl('', { nonNullable: true });
@@ -107,6 +113,13 @@ export class CustomersComponent {
 
   onPage(e: PageEvent): void {
     this.index.set(e.pageIndex);
+  }
+
+  importSheet(): void {
+    this.dialog
+      .open(CustomerImportDialogComponent, { width: '640px', maxWidth: '95vw' })
+      .afterClosed()
+      .subscribe((done) => done && this.index.set(0));
   }
 
   add(): void {

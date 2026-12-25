@@ -48,6 +48,9 @@ export interface Customer {
   source: 'staff' | 'visitor_form' | 'import';
   /** When the number was last proven with a WhatsApp code; null when never. */
   whatsapp_verified_at: string | null;
+  whatsapp_opt_out: boolean;
+  whatsapp_status: 'unknown' | 'on_whatsapp' | 'not_on_whatsapp';
+  staff_checked_at: string | null;
   created_at: string;
   /** Only when adding: the mobile number was already in the list (the record was not changed). */
   existing?: boolean;
@@ -166,6 +169,87 @@ export interface CustomerDetail extends Customer {
     created_at: string;
   }[];
   messages: WhatsAppMessage[];
+  /** Welcome, contact card and design list messages, sent or waiting their turn. */
+  queue: QueuedMessage[];
+  contacts: ShopContact[];
+  /** Shows the visiting card photo for a while; empty when there is none. */
+  card_photo_url: string;
+}
+
+export type WhatsAppStatus = 'unknown' | 'on_whatsapp' | 'not_on_whatsapp';
+
+export interface ShopContact {
+  id: number;
+  name: string;
+  role: '' | 'owner' | 'partner' | 'manager' | 'staff' | 'other';
+  country_code: string;
+  mobile: string;
+  whatsapp_status: WhatsAppStatus;
+  staff_checked_at: string | null;
+  staff_checked_by_name: string;
+  opted_out: boolean;
+}
+
+export interface QueuedMessage {
+  id: number;
+  kind: 'greeting' | 'contact_card' | 'liked_designs';
+  to_numbers: string[];
+  status: 'queued' | 'sent' | 'failed' | 'skipped';
+  error: string;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface LikedDesign {
+  design_id: number;
+  code: string;
+  name: string;
+  size: string;
+}
+
+export interface Placeholder {
+  tag: string;
+  meaning: string;
+  example: string;
+}
+
+export interface ExhibitionMessages {
+  otp_template: string;
+  welcome_template: string;
+  contact_name: string;
+  contact_numbers: string;
+  effective: { otp_template: string; welcome_template: string };
+  effective_contact_name: string;
+  effective_contact_numbers: string;
+  preview_otp: string;
+  preview_welcome: string;
+  placeholders: Placeholder[];
+}
+
+export interface TopDesign {
+  design_code: string;
+  design_name: string;
+  orders: number;
+  pieces: number;
+}
+
+export interface CustomerImportResult {
+  headings: string[];
+  guess: Record<string, string>;
+  rows: number;
+  new: number;
+  updated: number;
+  problems: { line: number; message: string }[];
+  preview: {
+    line: number;
+    name: string;
+    country_code: string;
+    mobile: string;
+    city: string;
+    shop_name: string;
+    existing: boolean;
+  }[];
+  committed: boolean;
 }
 
 /** A design as stall staff see it: no CAD files, costing or net weight. */
@@ -305,6 +389,82 @@ export class ExhibitionsApi {
   }
   addCustomer(body: CustomerInput & { exhibition_id?: number }): Observable<Customer> {
     return this.http.post<Customer>(`${BASE}/customers`, body);
+  }
+  addContacts(
+    id: number,
+    contacts: { name: string; role: string; country_code: string; mobile: string }[],
+    move = false,
+  ): Observable<ShopContact[]> {
+    return this.http.post<ShopContact[]>(`${BASE}/customers/${id}/contacts`, { contacts, move });
+  }
+  updateContact(
+    id: number,
+    cid: number,
+    body: { name: string; role: string; staff_checked: boolean; opted_out: boolean },
+  ): Observable<ShopContact[]> {
+    return this.http.put<ShopContact[]>(`${BASE}/customers/${id}/contacts/${cid}`, body);
+  }
+  deleteContact(id: number, cid: number): Observable<unknown> {
+    return this.http.delete(`${BASE}/customers/${id}/contacts/${cid}`);
+  }
+  setOptOut(id: number, opt_out: boolean): Observable<Customer> {
+    return this.http.put<Customer>(`${BASE}/customers/${id}/opt-out`, { opt_out });
+  }
+  setStaffCheck(id: number, staff_checked: boolean): Observable<Customer> {
+    return this.http.put<Customer>(`${BASE}/customers/${id}/staff-check`, { staff_checked });
+  }
+  uploadCardPhoto(id: number, file: Blob): Observable<Customer> {
+    return this.http.put<Customer>(`${BASE}/customers/${id}/card-photo`, file, {
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    });
+  }
+  likedDesigns(id: number): Observable<LikedDesign[]> {
+    return this.http.get<LikedDesign[]>(`${BASE}/customers/${id}/liked`);
+  }
+  likeDesign(id: number, design_code: string, exhibition_id = 0): Observable<LikedDesign[]> {
+    return this.http.post<LikedDesign[]>(`${BASE}/customers/${id}/liked`, {
+      design_code,
+      exhibition_id,
+    });
+  }
+  unlikeDesign(id: number, designId: number): Observable<LikedDesign[]> {
+    return this.http.delete<LikedDesign[]>(`${BASE}/customers/${id}/liked/${designId}`);
+  }
+  sendLikedDesigns(id: number): Observable<unknown> {
+    return this.http.post(`${BASE}/customers/${id}/liked/send`, {});
+  }
+  exhibitionMessages(id: number): Observable<ExhibitionMessages> {
+    return this.http.get<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`);
+  }
+  updateExhibitionMessages(
+    id: number,
+    body: Pick<
+      ExhibitionMessages,
+      'otp_template' | 'welcome_template' | 'contact_name' | 'contact_numbers'
+    >,
+  ): Observable<ExhibitionMessages> {
+    return this.http.put<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`, body);
+  }
+  topDesigns(id: number, day = ''): Observable<TopDesign[]> {
+    const params = day ? new HttpParams().set('day', day) : undefined;
+    return this.http.get<TopDesign[]>(`${BASE}/exhibitions/${id}/top-designs`, { params });
+  }
+  backupSlipsPdf(id: number, pages = 5): Observable<Blob> {
+    return this.http.get(`${BASE}/exhibitions/${id}/backup-slips.pdf`, {
+      params: new HttpParams().set('pages', pages),
+      responseType: 'blob',
+    });
+  }
+  importCustomers(
+    csv: string,
+    mapping: Record<string, string>,
+    commit: boolean,
+  ): Observable<CustomerImportResult> {
+    return this.http.post<CustomerImportResult>(`${BASE}/customers/import`, {
+      csv,
+      mapping,
+      commit,
+    });
   }
   customer(id: number): Observable<CustomerDetail> {
     return this.http.get<CustomerDetail>(`${BASE}/customers/${id}`);
