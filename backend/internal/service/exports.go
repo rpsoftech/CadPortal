@@ -216,6 +216,7 @@ type JobBag struct {
 	QR            string
 	DesignCode    string
 	DesignName    string
+	DesignSize    string // the design's size, for reference
 	Category      string
 	Tags          []string
 	VariationCode string
@@ -275,7 +276,7 @@ func (s *Service) JobBagData(ctx context.Context, variationID int64, metalCode, 
 	if err != nil {
 		return JobBag{}, mapErr(err)
 	}
-	jb.DesignCode, jb.DesignName = d.Code, d.Name
+	jb.DesignCode, jb.DesignName, jb.DesignSize = d.Code, d.Name, d.Size
 	cats, err := s.Q.ListCategories(ctx)
 	if err != nil {
 		return JobBag{}, err

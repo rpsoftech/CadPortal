@@ -120,7 +120,7 @@ func RenderExOrderSlip(d service.ExOrderDetail, photos map[int64][]byte, generat
 		h     string
 		w     float64
 		align string
-	}{{"#", 8, "R"}, {"Photo", slipPhotoMM + 2, "C"}, {"Design", 86, "L"}, {"Pieces", 30, "R"}, {"Purity", 32, "L"}}
+	}{{"#", 8, "R"}, {"Photo", slipPhotoMM + 2, "C"}, {"Design", 66, "L"}, {"Size", 28, "L"}, {"Pieces", 22, "R"}, {"Purity", 32, "L"}}
 	header := func() {
 		pdf.SetFont("Helvetica", "B", 10)
 		pdf.SetFillColor(230, 230, 230)
@@ -152,15 +152,17 @@ func RenderExOrderSlip(d service.ExOrderDetail, photos map[int64][]byte, generat
 		pdf.SetXY(x+cols[0].w+cols[1].w+1, y+slipRowH/2-5)
 		pdf.MultiCell(cols[2].w-2, 5, tr(label), "", "L", false)
 		pdf.SetXY(x+cols[0].w+cols[1].w+cols[2].w, y)
-		pdf.SetFont("Helvetica", "B", 12)
-		pdf.CellFormat(cols[3].w, slipRowH, strconv.Itoa(int(l.Pieces)), "1", 0, "R", false, 0, "")
 		pdf.SetFont("Helvetica", "", 11)
-		pdf.CellFormat(cols[4].w, slipRowH, tr(l.Purity), "1", 1, "L", false, 0, "")
+		pdf.CellFormat(cols[3].w, slipRowH, tr(l.Size), "1", 0, "L", false, 0, "")
+		pdf.SetFont("Helvetica", "B", 12)
+		pdf.CellFormat(cols[4].w, slipRowH, strconv.Itoa(int(l.Pieces)), "1", 0, "R", false, 0, "")
+		pdf.SetFont("Helvetica", "", 11)
+		pdf.CellFormat(cols[5].w, slipRowH, tr(l.Purity), "1", 1, "L", false, 0, "")
 	}
 	pdf.SetFont("Helvetica", "B", 11)
-	pdf.CellFormat(cols[0].w+cols[1].w+cols[2].w, 8, "Total pieces", "1", 0, "R", false, 0, "")
-	pdf.CellFormat(cols[3].w, 8, strconv.Itoa(int(d.Pieces)), "1", 0, "R", false, 0, "")
-	pdf.CellFormat(cols[4].w, 8, "", "1", 1, "L", false, 0, "")
+	pdf.CellFormat(cols[0].w+cols[1].w+cols[2].w+cols[3].w, 8, "Total pieces", "1", 0, "R", false, 0, "")
+	pdf.CellFormat(cols[4].w, 8, strconv.Itoa(int(d.Pieces)), "1", 0, "R", false, 0, "")
+	pdf.CellFormat(cols[5].w, 8, "", "1", 1, "L", false, 0, "")
 	return output(pdf)
 }
 
@@ -173,7 +175,7 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 	pdf.SetFont("Helvetica", "B", 16)
 	pdf.CellFormat(0, 9, tr(exhibition+": orders of "+day), "", 1, "L", false, 0, "")
 	live, pieces := 0, int32(0)
-	type key struct{ code, purity string }
+	type key struct{ code, size, purity string }
 	byDesign := map[key]int32{}
 	for _, o := range orders {
 		if o.Status == service.ExOrderDropped {
@@ -181,7 +183,7 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 		}
 		live++
 		for _, l := range o.Lines {
-			byDesign[key{l.DesignCode, l.Purity}] += l.Pieces
+			byDesign[key{l.DesignCode, l.Size, l.Purity}] += l.Pieces
 			pieces += l.Pieces
 		}
 	}
@@ -200,7 +202,8 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 	sumHeader := func() {
 		pdf.SetFont("Helvetica", "B", 10)
 		pdf.SetFillColor(230, 230, 230)
-		pdf.CellFormat(100, 7, "Design", "1", 0, "L", true, 0, "")
+		pdf.CellFormat(70, 7, "Design", "1", 0, "L", true, 0, "")
+		pdf.CellFormat(30, 7, "Size", "1", 0, "L", true, 0, "")
 		pdf.CellFormat(40, 7, "Purity", "1", 0, "L", true, 0, "")
 		pdf.CellFormat(40, 7, "Pieces", "1", 1, "R", true, 0, "")
 	}
@@ -215,13 +218,17 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 		if keys[i].code != keys[j].code {
 			return keys[i].code < keys[j].code
 		}
+		if keys[i].size != keys[j].size {
+			return keys[i].size < keys[j].size
+		}
 		return keys[i].purity < keys[j].purity
 	})
 	pdf.SetFont("Helvetica", "", 10)
 	for _, k := range keys {
 		ensure(6, sumHeader)
 		pdf.SetFont("Helvetica", "", 10)
-		pdf.CellFormat(100, 6, tr(k.code), "1", 0, "L", false, 0, "")
+		pdf.CellFormat(70, 6, tr(k.code), "1", 0, "L", false, 0, "")
+		pdf.CellFormat(30, 6, tr(k.size), "1", 0, "L", false, 0, "")
 		pdf.CellFormat(40, 6, tr(k.purity), "1", 0, "L", false, 0, "")
 		pdf.CellFormat(40, 6, strconv.Itoa(int(byDesign[k])), "1", 1, "R", false, 0, "")
 	}
@@ -251,7 +258,8 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 		pdf.SetFont("Helvetica", "", 10)
 		for _, l := range o.Lines {
 			ensure(6, nil)
-			pdf.CellFormat(100, 6, tr(l.DesignCode+"  "+l.DesignName), "1", 0, "L", false, 0, "")
+			pdf.CellFormat(70, 6, tr(l.DesignCode+"  "+l.DesignName), "1", 0, "L", false, 0, "")
+			pdf.CellFormat(30, 6, tr(l.Size), "1", 0, "L", false, 0, "")
 			pdf.CellFormat(40, 6, tr(l.Purity), "1", 0, "L", false, 0, "")
 			pdf.CellFormat(40, 6, strconv.Itoa(int(l.Pieces))+" pc", "1", 1, "R", false, 0, "")
 		}

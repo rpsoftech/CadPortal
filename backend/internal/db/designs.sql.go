@@ -123,17 +123,23 @@ func (q *Queries) CloneSeats(ctx context.Context, arg CloneSeatsParams) error {
 }
 
 const createDesign = `-- name: CreateDesign :one
-INSERT INTO master_designs (code, name, category_id) VALUES ($1, $2, $3) RETURNING id, code, name, category_id, deleted_at, created_at, updated_at
+INSERT INTO master_designs (code, name, category_id, size) VALUES ($1, $2, $3, $4) RETURNING id, code, name, category_id, deleted_at, created_at, updated_at, size
 `
 
 type CreateDesignParams struct {
 	Code       string `json:"code"`
 	Name       string `json:"name"`
 	CategoryID int64  `json:"category_id"`
+	Size       string `json:"size"`
 }
 
 func (q *Queries) CreateDesign(ctx context.Context, arg CreateDesignParams) (MasterDesign, error) {
-	row := q.db.QueryRow(ctx, createDesign, arg.Code, arg.Name, arg.CategoryID)
+	row := q.db.QueryRow(ctx, createDesign,
+		arg.Code,
+		arg.Name,
+		arg.CategoryID,
+		arg.Size,
+	)
 	var i MasterDesign
 	err := row.Scan(
 		&i.ID,
@@ -143,6 +149,7 @@ func (q *Queries) CreateDesign(ctx context.Context, arg CreateDesignParams) (Mas
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Size,
 	)
 	return i, err
 }
@@ -282,7 +289,7 @@ func (q *Queries) GetDeletedVariationForUpdate(ctx context.Context, id int64) (C
 }
 
 const getDesignByCode = `-- name: GetDesignByCode :one
-SELECT id, code, name, category_id, deleted_at, created_at, updated_at FROM master_designs WHERE code = $1 AND deleted_at IS NULL
+SELECT id, code, name, category_id, deleted_at, created_at, updated_at, size FROM master_designs WHERE code = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetDesignByCode(ctx context.Context, code string) (MasterDesign, error) {
@@ -296,12 +303,13 @@ func (q *Queries) GetDesignByCode(ctx context.Context, code string) (MasterDesig
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Size,
 	)
 	return i, err
 }
 
 const getDesignByID = `-- name: GetDesignByID :one
-SELECT id, code, name, category_id, deleted_at, created_at, updated_at FROM master_designs WHERE id = $1 AND deleted_at IS NULL
+SELECT id, code, name, category_id, deleted_at, created_at, updated_at, size FROM master_designs WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetDesignByID(ctx context.Context, id int64) (MasterDesign, error) {
@@ -315,6 +323,7 @@ func (q *Queries) GetDesignByID(ctx context.Context, id int64) (MasterDesign, er
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Size,
 	)
 	return i, err
 }
@@ -731,7 +740,7 @@ func (q *Queries) ListDesignVariationFigures(ctx context.Context, arg ListDesign
 }
 
 const listDesigns = `-- name: ListDesigns :many
-SELECT d.id, d.code, d.name, d.category_id, d.deleted_at, d.created_at, d.updated_at, c.name AS category_name,
+SELECT d.id, d.code, d.name, d.category_id, d.deleted_at, d.created_at, d.updated_at, d.size, c.name AS category_name,
     ARRAY(SELECT t.name FROM design_tags dt JOIN tags t ON t.id = dt.tag_id
           WHERE dt.design_id = d.id ORDER BY t.tag_group, t.name)::text[] AS tag_names,
     (SELECT count(*) FROM cad_variations cv WHERE cv.design_id = d.id AND cv.deleted_at IS NULL)::int AS variation_count,
@@ -826,6 +835,7 @@ type ListDesignsRow struct {
 	DeletedAt      pgtype.Timestamptz `json:"deleted_at"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	Size           string             `json:"size"`
 	CategoryName   string             `json:"category_name"`
 	TagNames       []string           `json:"tag_names"`
 	VariationCount int32              `json:"variation_count"`
@@ -880,6 +890,7 @@ func (q *Queries) ListDesigns(ctx context.Context, arg ListDesignsParams) ([]Lis
 			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Size,
 			&i.CategoryName,
 			&i.TagNames,
 			&i.VariationCount,
@@ -1292,19 +1303,25 @@ func (q *Queries) SoftDeleteVariation(ctx context.Context, arg SoftDeleteVariati
 }
 
 const updateDesign = `-- name: UpdateDesign :one
-UPDATE master_designs SET name = $2, category_id = $3
+UPDATE master_designs SET name = $2, category_id = $3, size = $4
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, code, name, category_id, deleted_at, created_at, updated_at
+RETURNING id, code, name, category_id, deleted_at, created_at, updated_at, size
 `
 
 type UpdateDesignParams struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
 	CategoryID int64  `json:"category_id"`
+	Size       string `json:"size"`
 }
 
 func (q *Queries) UpdateDesign(ctx context.Context, arg UpdateDesignParams) (MasterDesign, error) {
-	row := q.db.QueryRow(ctx, updateDesign, arg.ID, arg.Name, arg.CategoryID)
+	row := q.db.QueryRow(ctx, updateDesign,
+		arg.ID,
+		arg.Name,
+		arg.CategoryID,
+		arg.Size,
+	)
 	var i MasterDesign
 	err := row.Scan(
 		&i.ID,
@@ -1314,6 +1331,7 @@ func (q *Queries) UpdateDesign(ctx context.Context, arg UpdateDesignParams) (Mas
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Size,
 	)
 	return i, err
 }

@@ -3487,7 +3487,7 @@
             "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps.\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3575,7 +3575,7 @@
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3900,6 +3900,42 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"\",\n  \"mobile\": \"\",\n  \"city\": \"\",\n  \"shop_name\": \"\",\n  \"customer_type\": \"\",\n  \"whatsapp_consent\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Item tags for a thermal label printer, one tag per page (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exports/item-tags-pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exports",
+                "item-tags-pdf"
+              ],
+              "query": []
+            },
+            "description": "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the net weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them.\n\nResponses: 200: PDF; 400: Invalid input; 422: Codes that match no design, in unknown_codes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"design_ids\": [\n    1\n  ],\n  \"codes\": [\n    \"\"\n  ],\n  \"category_id\": 1,\n  \"copies\": 1,\n  \"format\": \"item\",\n  \"metal_codes\": [\n    \"\"\n  ],\n  \"width_mm\": 81,\n  \"height_mm\": 12\n}",
               "options": {
                 "raw": {
                   "language": "json"

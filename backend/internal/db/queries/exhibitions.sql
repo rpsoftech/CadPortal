@@ -112,8 +112,8 @@ UPDATE exhibition_orders SET whatsapp_sent_at = now() WHERE id = $1;
 DELETE FROM exhibition_order_lines WHERE order_id = $1;
 
 -- name: AddExhibitionOrderLine :exec
-INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: ListExhibitionOrderLines :many
 SELECT * FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position;
@@ -139,7 +139,7 @@ WHERE o.customer_id = $1 ORDER BY o.seq DESC;
 
 -- name: FindDesignForOrder :one
 -- A typed or scanned code: capitals do not count, deleted designs are not offered.
-SELECT id, code, name FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL;
+SELECT id, code, name, size FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL;
 
 -- name: LogWhatsappMessage :one
 INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
@@ -154,3 +154,23 @@ WHERE m.exhibition_order_id = $1 ORDER BY m.id DESC;
 SELECT m.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
 FROM whatsapp_messages m LEFT JOIN users u ON u.id = m.sent_by
 WHERE m.customer_id = $1 ORDER BY m.id DESC LIMIT 100;
+
+-- name: ListDesignsForTags :many
+-- Designs for item tags, in code order: by id, by code (capitals do not count) or a whole category.
+SELECT id, code, name, size FROM master_designs
+WHERE deleted_at IS NULL
+  AND (id = ANY(sqlc.arg(ids)::bigint[])
+       OR lower(code) = ANY(SELECT lower(c) FROM unnest(sqlc.arg(codes)::text[]) AS c)
+       OR (sqlc.arg(category_id)::bigint > 0 AND category_id = sqlc.arg(category_id)::bigint))
+ORDER BY code;
+
+-- name: ListTagWeights :many
+-- Net metal weight per active metal of each design's first live variation, heaviest alloy first
+-- (22K before 18K), for weight tags.
+SELECT v.design_id, v.code AS variation_code, m.code AS metal_code, w.net_weight_g
+FROM cad_variations v
+JOIN variation_metal_weights w ON w.variation_id = v.id
+JOIN metals m ON m.id = w.metal_id AND m.active
+WHERE v.design_id = ANY(sqlc.arg(design_ids)::bigint[]) AND v.deleted_at IS NULL
+  AND v.seq = (SELECT min(x.seq) FROM cad_variations x WHERE x.design_id = v.design_id AND x.deleted_at IS NULL)
+ORDER BY v.design_id, m.specific_gravity DESC, m.code;

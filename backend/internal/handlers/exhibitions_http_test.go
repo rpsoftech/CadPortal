@@ -144,6 +144,17 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 		t.Errorf("sent to %v", rec.to)
 	}
 
+	// Item tags (81 x 12 mm by default) for stall staff; unknown codes listed.
+	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"lakshmiji-1-1"}, "copies": 2})); w.Code != 200 || !bytes.HasPrefix(w.Body.Bytes(), []byte("%PDF")) {
+		t.Errorf("item tags: %d %s", w.Code, w.Body)
+	}
+	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"Nope"}})); w.Code != 422 {
+		t.Errorf("tags for an unknown code: %d", w.Code)
+	}
+	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"Lakshmiji-1-1"}, "width_mm": 5})); w.Code != 400 {
+		t.Errorf("a 5 mm tag: %d", w.Code)
+	}
+
 	w = do(r, "GET", "/api/v1/customers/"+itoa(cid), stall, "", nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "EXO-0001") {
 		t.Errorf("customer detail: %d %s", w.Code, w.Body)

@@ -35,6 +35,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.GET("/exhibition-orders/:id/slip.pdf", stall, h.exOrderSlip)
 	v1.POST("/exhibition-orders/:id/whatsapp", stall, h.sendExOrder)
 	v1.GET("/whatsapp/status", stall, h.whatsappStatus)
+	v1.POST("/exports/item-tags-pdf", stall, h.itemTagsPDF)
 	v1.GET("/customers", stall, h.listCustomers)
 	v1.POST("/customers", stall, h.addCustomer)
 	v1.GET("/customers/:id", stall, h.getCustomer)
@@ -534,4 +535,34 @@ func (l *rateLimiter) middleware() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+// itemTagsPDF prints item tags for a thermal label printer, one per page: QR code (the design code),
+// the code in large type and the size. Default 81 x 12 mm.
+func (h *H) itemTagsPDF(c *gin.Context) {
+	var in struct {
+		service.TagsRequest
+		WidthMM  float64 `json:"width_mm"`
+		HeightMM float64 `json:"height_mm"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	items, err := h.S.TagItems(c, in.TagsRequest)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	pdf, err := export.RenderItemTags(items, export.TagSize{WidthMM: in.WidthMM, HeightMM: in.HeightMM}, in.Format == service.TagFormatWeights)
+	if err != nil {
+		badRequest(c, err.Error())
+		return
+	}
+	name := "item-tags.pdf"
+	if in.Format == service.TagFormatWeights {
+		name = "weight-tags.pdf"
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	c.Data(http.StatusOK, "application/pdf", pdf)
 }

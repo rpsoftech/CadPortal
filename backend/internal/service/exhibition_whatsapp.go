@@ -33,7 +33,11 @@ func ExOrderMessage(d ExOrderDetail) string {
 	}
 	fmt.Fprintf(&b, "Thank you for visiting us at %s. Your order %s:\n", d.ExhibitionName, d.Number)
 	for _, l := range d.Lines {
-		fmt.Fprintf(&b, "%d. %s - %d pc - %s\n", l.Position, l.DesignCode, l.Pieces, l.Purity)
+		size := ""
+		if l.Size != "" {
+			size = " - size " + l.Size
+		}
+		fmt.Fprintf(&b, "%d. %s%s - %d pc - %s\n", l.Position, l.DesignCode, size, l.Pieces, l.Purity)
 	}
 	fmt.Fprintf(&b, "Total: %d pc.\n", d.Pieces)
 	b.WriteString("We will contact you to confirm the order.")

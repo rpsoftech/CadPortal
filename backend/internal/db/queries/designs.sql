@@ -1,5 +1,5 @@
 -- name: CreateDesign :one
-INSERT INTO master_designs (code, name, category_id) VALUES ($1, $2, $3) RETURNING *;
+INSERT INTO master_designs (code, name, category_id, size) VALUES ($1, $2, $3, $4) RETURNING *;
 
 -- name: GetDesignByID :one
 SELECT * FROM master_designs WHERE id = $1 AND deleted_at IS NULL;
@@ -8,7 +8,7 @@ SELECT * FROM master_designs WHERE id = $1 AND deleted_at IS NULL;
 SELECT * FROM master_designs WHERE code = $1 AND deleted_at IS NULL;
 
 -- name: UpdateDesign :one
-UPDATE master_designs SET name = $2, category_id = $3
+UPDATE master_designs SET name = $2, category_id = $3, size = $4
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING *;
 

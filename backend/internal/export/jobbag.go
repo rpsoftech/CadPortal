@@ -146,6 +146,9 @@ func (b *JobBagsPDF) AddBag(jb service.JobBag) error {
 		kv("Order", jb.OrderRef)
 	}
 	kv("Design", strings.TrimSpace(jb.DesignCode+" "+jb.DesignName))
+	if jb.DesignSize != "" {
+		kv("Size", jb.DesignSize)
+	}
 	kv("Category", jb.Category)
 	if len(jb.Tags) > 0 {
 		kv("Tags", strings.Join(jb.Tags, ", "))

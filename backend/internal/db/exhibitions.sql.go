@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/shopspring/decimal"
 )
 
 const addCustomerRemark = `-- name: AddCustomerRemark :one
@@ -42,8 +43,8 @@ func (q *Queries) AddCustomerRemark(ctx context.Context, arg AddCustomerRemarkPa
 }
 
 const addExhibitionOrderLine = `-- name: AddExhibitionOrderLine :exec
-INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type AddExhibitionOrderLineParams struct {
@@ -54,6 +55,7 @@ type AddExhibitionOrderLineParams struct {
 	DesignName string      `json:"design_name"`
 	Pieces     int32       `json:"pieces"`
 	Purity     string      `json:"purity"`
+	Size       string      `json:"size"`
 }
 
 func (q *Queries) AddExhibitionOrderLine(ctx context.Context, arg AddExhibitionOrderLineParams) error {
@@ -65,6 +67,7 @@ func (q *Queries) AddExhibitionOrderLine(ctx context.Context, arg AddExhibitionO
 		arg.DesignName,
 		arg.Pieces,
 		arg.Purity,
+		arg.Size,
 	)
 	return err
 }
@@ -217,20 +220,26 @@ func (q *Queries) DeleteExhibitionOrderLines(ctx context.Context, orderID int64)
 }
 
 const findDesignForOrder = `-- name: FindDesignForOrder :one
-SELECT id, code, name FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL
+SELECT id, code, name, size FROM master_designs WHERE lower(code) = lower($1) AND deleted_at IS NULL
 `
 
 type FindDesignForOrderRow struct {
 	ID   int64  `json:"id"`
 	Code string `json:"code"`
 	Name string `json:"name"`
+	Size string `json:"size"`
 }
 
 // A typed or scanned code: capitals do not count, deleted designs are not offered.
 func (q *Queries) FindDesignForOrder(ctx context.Context, lower string) (FindDesignForOrderRow, error) {
 	row := q.db.QueryRow(ctx, findDesignForOrder, lower)
 	var i FindDesignForOrderRow
-	err := row.Scan(&i.ID, &i.Code, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.Size,
+	)
 	return i, err
 }
 
@@ -641,8 +650,56 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 	return items, nil
 }
 
+const listDesignsForTags = `-- name: ListDesignsForTags :many
+SELECT id, code, name, size FROM master_designs
+WHERE deleted_at IS NULL
+  AND (id = ANY($1::bigint[])
+       OR lower(code) = ANY(SELECT lower(c) FROM unnest($2::text[]) AS c)
+       OR ($3::bigint > 0 AND category_id = $3::bigint))
+ORDER BY code
+`
+
+type ListDesignsForTagsParams struct {
+	Ids        []int64  `json:"ids"`
+	Codes      []string `json:"codes"`
+	CategoryID int64    `json:"category_id"`
+}
+
+type ListDesignsForTagsRow struct {
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	Size string `json:"size"`
+}
+
+// Designs for item tags, in code order: by id, by code (capitals do not count) or a whole category.
+func (q *Queries) ListDesignsForTags(ctx context.Context, arg ListDesignsForTagsParams) ([]ListDesignsForTagsRow, error) {
+	rows, err := q.db.Query(ctx, listDesignsForTags, arg.Ids, arg.Codes, arg.CategoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDesignsForTagsRow
+	for rows.Next() {
+		var i ListDesignsForTagsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Size,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExhibitionOrderLines = `-- name: ListExhibitionOrderLines :many
-SELECT id, order_id, position, design_id, design_code, design_name, pieces, purity FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position
+SELECT id, order_id, position, design_id, design_code, design_name, pieces, purity, size FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position
 `
 
 func (q *Queries) ListExhibitionOrderLines(ctx context.Context, orderID int64) ([]ExhibitionOrderLine, error) {
@@ -663,6 +720,7 @@ func (q *Queries) ListExhibitionOrderLines(ctx context.Context, orderID int64) (
 			&i.DesignName,
 			&i.Pieces,
 			&i.Purity,
+			&i.Size,
 		); err != nil {
 			return nil, err
 		}
@@ -921,6 +979,50 @@ func (q *Queries) ListOrderWhatsappMessages(ctx context.Context, exhibitionOrder
 			&i.SentBy,
 			&i.CreatedAt,
 			&i.SentByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTagWeights = `-- name: ListTagWeights :many
+SELECT v.design_id, v.code AS variation_code, m.code AS metal_code, w.net_weight_g
+FROM cad_variations v
+JOIN variation_metal_weights w ON w.variation_id = v.id
+JOIN metals m ON m.id = w.metal_id AND m.active
+WHERE v.design_id = ANY($1::bigint[]) AND v.deleted_at IS NULL
+  AND v.seq = (SELECT min(x.seq) FROM cad_variations x WHERE x.design_id = v.design_id AND x.deleted_at IS NULL)
+ORDER BY v.design_id, m.specific_gravity DESC, m.code
+`
+
+type ListTagWeightsRow struct {
+	DesignID      int64           `json:"design_id"`
+	VariationCode string          `json:"variation_code"`
+	MetalCode     string          `json:"metal_code"`
+	NetWeightG    decimal.Decimal `json:"net_weight_g"`
+}
+
+// Net metal weight per active metal of each design's first live variation, heaviest alloy first
+// (22K before 18K), for weight tags.
+func (q *Queries) ListTagWeights(ctx context.Context, designIds []int64) ([]ListTagWeightsRow, error) {
+	rows, err := q.db.Query(ctx, listTagWeights, designIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTagWeightsRow
+	for rows.Next() {
+		var i ListTagWeightsRow
+		if err := rows.Scan(
+			&i.DesignID,
+			&i.VariationCode,
+			&i.MetalCode,
+			&i.NetWeightG,
 		); err != nil {
 			return nil, err
 		}

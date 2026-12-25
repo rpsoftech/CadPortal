@@ -515,6 +515,8 @@ type ExOrderLineInput struct {
 	DesignCode string `json:"design_code"`
 	Pieces     int32  `json:"pieces"`
 	Purity     string `json:"purity"`
+	// Size is the size asked for; empty takes the design's default size. Free text, for reference.
+	Size string `json:"size"`
 }
 
 type ExOrderInput struct {
@@ -531,6 +533,7 @@ type ExOrderLine struct {
 	DesignName string  `json:"design_name"`
 	Pieces     int32   `json:"pieces"`
 	Purity     string  `json:"purity"`
+	Size       string  `json:"size"`
 	CoverURL   *string `json:"cover_url,omitempty"`
 }
 
@@ -558,9 +561,9 @@ func (e *UnknownDesignsError) Error() string {
 }
 
 type resolvedLine struct {
-	designID         int64
-	code, name, pure string
-	pieces           int32
+	designID               int64
+	code, name, pure, size string
+	pieces                 int32
 }
 
 func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLineInput) ([]resolvedLine, error) {
@@ -575,6 +578,10 @@ func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLine
 	for i, l := range lines {
 		code := strings.TrimSpace(l.DesignCode)
 		pure := strings.TrimSpace(l.Purity)
+		size, err := checkSize(l.Size)
+		if err != nil {
+			return nil, invalid("line %d (%s): size is at most %d characters", i+1, code, maxSizeLen)
+		}
 		switch {
 		case code == "":
 			return nil, invalid("line %d: design code is required", i+1)
@@ -591,7 +598,10 @@ func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLine
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, resolvedLine{designID: d.ID, code: d.Code, name: d.Name, pure: pure, pieces: l.Pieces})
+		if size == "" {
+			size = d.Size // the design's default size
+		}
+		out = append(out, resolvedLine{designID: d.ID, code: d.Code, name: d.Name, pure: pure, size: size, pieces: l.Pieces})
 	}
 	if len(unknown) > 0 {
 		return nil, &UnknownDesignsError{Codes: unknown}
@@ -606,7 +616,7 @@ func writeExOrderLines(ctx context.Context, q *db.Queries, orderID int64, lines 
 	for i, l := range lines {
 		if err := q.AddExhibitionOrderLine(ctx, db.AddExhibitionOrderLineParams{
 			OrderID: orderID, Position: int32(i + 1), DesignID: pgtype.Int8{Int64: l.designID, Valid: true},
-			DesignCode: l.code, DesignName: l.name, Pieces: l.pieces, Purity: l.pure,
+			DesignCode: l.code, DesignName: l.name, Pieces: l.pieces, Purity: l.pure, Size: l.size,
 		}); err != nil {
 			return err
 		}
@@ -742,7 +752,7 @@ func (s *Service) GetExhibitionOrder(ctx context.Context, id int64) (ExOrderDeta
 		}
 	}
 	for _, r := range rows {
-		l := ExOrderLine{Position: r.Position, DesignCode: r.DesignCode, DesignName: r.DesignName, Pieces: r.Pieces, Purity: r.Purity}
+		l := ExOrderLine{Position: r.Position, DesignCode: r.DesignCode, DesignName: r.DesignName, Pieces: r.Pieces, Purity: r.Purity, Size: r.Size}
 		if r.DesignID.Valid {
 			id := r.DesignID.Int64
 			l.DesignID = &id
@@ -792,4 +802,132 @@ func (s *Service) ExhibitionDay(now time.Time) string {
 // DesignPhoto is the design's cover thumbnail (JPEG) for slips, or nil when it has none.
 func (s *Service) DesignPhoto(ctx context.Context, designID int64) []byte {
 	return s.jobBagPhoto(ctx, designID, 0)
+}
+
+// ---------- Item tags ----------
+
+const MaxTags = 2000
+
+// TagItem is one design to print a tag for.
+type TagItem struct {
+	Code string
+	Name string
+	Size string
+	// Weights is filled for weight tags: the net metal weight in each metal, heaviest alloy first.
+	Weights []TagWeight
+}
+
+type TagWeight struct {
+	Metal string
+	NetG  string // grams, 3 decimals
+}
+
+// MaxTagMetals is how many weights fit on one tag line.
+const MaxTagMetals = 3
+
+const (
+	TagFormatItem    = "item"    // QR, code and size (exhibition idols)
+	TagFormatWeights = "weights" // QR, code and the weight in each metal (samples shown as gold)
+)
+
+type TagsRequest struct {
+	DesignIDs  []int64  `json:"design_ids"`
+	Codes      []string `json:"codes"`
+	CategoryID int64    `json:"category_id"`
+	Copies     int      `json:"copies"` // tags per design, 1 to 50 (default 1)
+	Format     string   `json:"format"` // item (default) or weights
+	// MetalCodes are the metals a weight tag shows (e.g. 22KY, 18KY), 1 to MaxTagMetals, chosen at print
+	// time; a 12 mm tag has room for no more.
+	MetalCodes []string `json:"metal_codes"`
+}
+
+// TagItems resolves a tag request into designs in code order, repeated per copy. Typed codes that
+// match no design are reported together.
+func (s *Service) TagItems(ctx context.Context, r TagsRequest) ([]TagItem, error) {
+	if r.Copies == 0 {
+		r.Copies = 1
+	}
+	if r.Copies < 1 || r.Copies > 50 {
+		return nil, invalid("copies must be 1 to 50")
+	}
+	if r.Format == "" {
+		r.Format = TagFormatItem
+	}
+	if r.Format != TagFormatItem && r.Format != TagFormatWeights {
+		return nil, invalid("format is item or weights")
+	}
+	if r.Format == TagFormatWeights && (len(r.MetalCodes) == 0 || len(r.MetalCodes) > MaxTagMetals) {
+		return nil, invalid("choose 1 to %d metals for a weight tag", MaxTagMetals)
+	}
+	codes := make([]string, 0, len(r.Codes))
+	for _, c := range r.Codes {
+		if c = strings.TrimSpace(c); c != "" {
+			codes = append(codes, c)
+		}
+	}
+	if len(r.DesignIDs) == 0 && len(codes) == 0 && r.CategoryID == 0 {
+		return nil, invalid("choose designs, type codes or pick a category")
+	}
+	rows, err := s.Q.ListDesignsForTags(ctx, db.ListDesignsForTagsParams{
+		Ids: nonNilIDs(r.DesignIDs), Codes: codes, CategoryID: r.CategoryID,
+	})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	found := map[string]bool{}
+	for _, d := range rows {
+		found[strings.ToLower(d.Code)] = true
+	}
+	var unknown []string
+	for _, c := range codes {
+		if !found[strings.ToLower(c)] {
+			unknown = append(unknown, c)
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, &UnknownDesignsError{Codes: unknown}
+	}
+	if len(rows) == 0 {
+		return nil, invalid("no designs to print")
+	}
+	if len(rows)*r.Copies > MaxTags {
+		return nil, invalid("at most %d tags at once (asked for %d)", MaxTags, len(rows)*r.Copies)
+	}
+	weights := map[int64][]TagWeight{}
+	if r.Format == TagFormatWeights {
+		ids := make([]int64, len(rows))
+		for i, d := range rows {
+			ids[i] = d.ID
+		}
+		want := map[string]bool{}
+		for _, m := range r.MetalCodes {
+			if m = strings.ToUpper(strings.TrimSpace(m)); m != "" {
+				want[m] = true
+			}
+		}
+		ws, err := s.Q.ListTagWeights(ctx, ids)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, w := range ws {
+			if len(want) > 0 && !want[strings.ToUpper(w.MetalCode)] {
+				continue
+			}
+			weights[w.DesignID] = append(weights[w.DesignID], TagWeight{Metal: w.MetalCode, NetG: w.NetWeightG.StringFixed(3)})
+		}
+	}
+	out := make([]TagItem, 0, len(rows)*r.Copies)
+	for _, d := range rows {
+		for range r.Copies {
+			out = append(out, TagItem{Code: d.Code, Name: d.Name, Size: d.Size, Weights: weights[d.ID]})
+		}
+	}
+	return out, nil
+}
+
+func nonNilIDs(ids []int64) []int64 {
+	if ids == nil {
+		return []int64{}
+	}
+	return ids
 }

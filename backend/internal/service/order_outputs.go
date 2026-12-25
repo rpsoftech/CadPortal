@@ -84,7 +84,7 @@ func (s *Service) OrderJobBags(d OrderDetail, perPiece bool) ([]JobBag, error) {
 	for _, l := range d.Lines {
 		sn := l.Snapshot
 		jb := JobBag{
-			QR: s.jobBagQR(sn.DesignCode, sn.VariationCode), DesignCode: sn.DesignCode, DesignName: sn.DesignName,
+			QR: s.jobBagQR(sn.DesignCode, sn.VariationCode), DesignCode: sn.DesignCode, DesignName: sn.DesignName, DesignSize: sn.DesignSize,
 			Category: sn.CategoryName, Tags: sn.Tags, VariationCode: sn.VariationCode, BaseInput: snapshotBaseInput(sn.BaseInput),
 			MetalCode: sn.MetalCode, NetG: sn.NetG, GrossG: sn.GrossG, GeneratedAt: now,
 			BOM: BOMResult{VariationCode: sn.VariationCode, StoneCode: sn.StoneCode, Lines: sn.BOM, TotalPcs: sn.TotalPcs,

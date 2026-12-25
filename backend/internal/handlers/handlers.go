@@ -424,10 +424,11 @@ type designBody struct {
 	Name       string  `json:"name"`
 	CategoryID int64   `json:"category_id"`
 	TagIDs     []int64 `json:"tag_ids"`
+	Size       string  `json:"size"`
 }
 
 func (b designBody) input() service.DesignInput {
-	return service.DesignInput{Code: strings.TrimSpace(b.Code), Name: b.Name, CategoryID: b.CategoryID, TagIDs: b.TagIDs}
+	return service.DesignInput{Code: strings.TrimSpace(b.Code), Name: b.Name, CategoryID: b.CategoryID, TagIDs: b.TagIDs, Size: b.Size}
 }
 
 func (h *H) createDesign(c *gin.Context) {

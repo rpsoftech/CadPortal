@@ -184,6 +184,7 @@ type ExhibitionOrderLine struct {
 	DesignName string      `json:"design_name"`
 	Pieces     int32       `json:"pieces"`
 	Purity     string      `json:"purity"`
+	Size       string      `json:"size"`
 }
 
 type ExhibitionOrderNumbering struct {
@@ -214,6 +215,7 @@ type MasterDesign struct {
 	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	Size       string             `json:"size"`
 }
 
 type Metal struct {

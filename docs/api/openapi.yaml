@@ -2254,6 +2254,38 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429":
           description: Too many forms from this address
+  /api/v1/exports/item-tags-pdf:
+    post:
+      tags: [Exhibitions]
+      summary: "Item tags for a thermal label printer, one tag per page (stall roles)"
+      description: "Default 81 x 12 mm. The QR code holds the design code only; the code is printed large beside it. Format item adds the size; format weights adds the net weight in 1 to 3 chosen metals (metal_codes) of the design's first variation. Unknown codes are a 422 listing them."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                design_ids: {type: array, items: {type: integer, format: int64}}
+                codes: {type: array, items: {type: string}}
+                category_id: {type: integer, format: int64}
+                copies: {type: integer, minimum: 1, maximum: 50}
+                format: {type: string, enum: [item, weights]}
+                metal_codes: {type: array, maxItems: 3, items: {type: string}}
+                width_mm: {type: number, example: 81}
+                height_mm: {type: number, example: 12}
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "422":
+          description: "Codes that match no design, in unknown_codes"
+          content:
+            application/json:
+              schema: {type: object, properties: {error: {type: string}, unknown_codes: {type: array, items: {type: string}}}}
 components:
   securitySchemes:
     bearerAuth:
@@ -2519,6 +2551,7 @@ components:
       required: [name, category_id]
       properties:
         code: {type: string, description: "Optional on create: a typed code such as Lakshmiji-1-1, or left out for the automatic code. Ignored on update", example: Lakshmiji-1-1}
+        size: {type: string, maxLength: 40, description: "Default size, free text for reference (printed on slips, tags and orders)", example: 6 inch}
         name: {type: string}
         category_id: {type: integer, format: int64}
         tag_ids: {type: array, items: {type: integer, format: int64}}
@@ -3179,6 +3212,7 @@ components:
               design_code: {type: string, example: Lakshmiji-1-1}
               pieces: {type: integer, minimum: 1}
               purity: {type: string, example: "999"}
+              size: {type: string, description: "Empty takes the design's default size"}
     ExhibitionOrder:
       type: object
       properties:
