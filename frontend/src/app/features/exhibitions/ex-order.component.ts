@@ -43,10 +43,6 @@ type LineForm = FormGroup<{
  * be changed while asked, or dropped.
  */
 /**
- * Where a scanned design goes on an order: the line that already has it (one more piece), else the
- * first empty line, else a new line (index -1). Codes match ignoring capitals and spaces round them.
- */
-/**
  * Why an order's slip has not gone to the customer on WhatsApp, for the note on the order page, or ""
  * once it has been sent (or the order is dropped). Names the last failed try's reason when there is one.
  */
@@ -61,6 +57,10 @@ export function unsentReason(o: ExOrder | null, whatsAppOn: boolean): string {
   return failed?.error ? `The last try failed: ${failed.error}. ${how}` : how;
 }
 
+/**
+ * Where a scanned design goes on an order: the line that already has it (one more piece), else the
+ * first empty line, else a new line (index -1). Codes match ignoring capitals and spaces round them.
+ */
 export function scanTarget(codes: string[], code: string): { index: number; existing: boolean } {
   const want = code.trim().toLowerCase();
   const same = codes.findIndex((c) => c.trim().toLowerCase() === want);
