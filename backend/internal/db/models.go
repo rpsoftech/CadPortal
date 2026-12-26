@@ -359,6 +359,16 @@ type Session struct {
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 }
 
+type StallAsset struct {
+	ID           int64              `json:"id"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	Title        string             `json:"title"`
+	MediaKey     string             `json:"media_key"`
+	MediaType    string             `json:"media_type"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type StoneCode struct {
 	ID                int64              `json:"id"`
 	Code              string             `json:"code"`

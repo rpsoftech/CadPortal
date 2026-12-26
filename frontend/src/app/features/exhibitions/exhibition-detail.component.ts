@@ -32,6 +32,7 @@ import {
 } from './customer-dialog.component';
 import { receptionNext } from './reception-next';
 import { DayCounterComponent } from './day-counter.component';
+import { StallAssetsComponent } from './stall-assets.component';
 import { ExhibitionDialogComponent } from './exhibition-dialog.component';
 
 /**
@@ -43,6 +44,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
   imports: [
     DatePipe,
     DayCounterComponent,
+    StallAssetsComponent,
     ReactiveFormsModule,
     RouterLink,
     MatButtonModule,
@@ -79,6 +81,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
         </div>
 
         <app-day-counter [exhibitionId]="e.id" [day]="day()" [reload]="reload()" />
+        <app-stall-assets [exhibitionId]="e.id" [canManage]="auth.isAdmin()" />
 
         <mat-tab-group [selectedIndex]="tab() === 'visitors' ? 1 : 0">
           <mat-tab label="Orders">

@@ -455,3 +455,21 @@ FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
 WHERE o.customer_id = $1
 ORDER BY o.seq DESC
 LIMIT sqlc.arg(lim);
+
+-- name: AddStallAsset :one
+INSERT INTO stall_assets (exhibition_id, title, media_key, media_type, created_by)
+VALUES (@exhibition_id, @title, @media_key, @media_type, @created_by) RETURNING *;
+
+-- name: GetStallAsset :one
+SELECT * FROM stall_assets WHERE id = $1;
+
+-- name: DeleteStallAsset :one
+DELETE FROM stall_assets WHERE id = $1 RETURNING *;
+
+-- name: ListStallAssets :many
+-- An exhibition's own assets first, then the defaults (no exhibition), each in the order added. With
+-- only_defaults, the defaults alone.
+SELECT * FROM stall_assets
+WHERE (sqlc.arg(only_defaults)::boolean AND exhibition_id IS NULL)
+   OR (NOT sqlc.arg(only_defaults)::boolean AND (exhibition_id = sqlc.arg(exhibition_id)::bigint OR exhibition_id IS NULL))
+ORDER BY exhibition_id IS NULL, id;

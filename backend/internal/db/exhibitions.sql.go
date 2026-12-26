@@ -136,6 +136,40 @@ func (q *Queries) AddLikedDesign(ctx context.Context, arg AddLikedDesignParams) 
 	return err
 }
 
+const addStallAsset = `-- name: AddStallAsset :one
+INSERT INTO stall_assets (exhibition_id, title, media_key, media_type, created_by)
+VALUES ($1, $2, $3, $4, $5) RETURNING id, exhibition_id, title, media_key, media_type, created_by, created_at
+`
+
+type AddStallAssetParams struct {
+	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+	Title        string      `json:"title"`
+	MediaKey     string      `json:"media_key"`
+	MediaType    string      `json:"media_type"`
+	CreatedBy    pgtype.Int8 `json:"created_by"`
+}
+
+func (q *Queries) AddStallAsset(ctx context.Context, arg AddStallAssetParams) (StallAsset, error) {
+	row := q.db.QueryRow(ctx, addStallAsset,
+		arg.ExhibitionID,
+		arg.Title,
+		arg.MediaKey,
+		arg.MediaType,
+		arg.CreatedBy,
+	)
+	var i StallAsset
+	err := row.Scan(
+		&i.ID,
+		&i.ExhibitionID,
+		&i.Title,
+		&i.MediaKey,
+		&i.MediaType,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const bulkRecipients = `-- name: BulkRecipients :many
 SELECT c.id, c.name, c.shop_name, c.country_code, c.mobile
 FROM customers c
@@ -493,6 +527,25 @@ func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
 	return err
 }
 
+const deleteStallAsset = `-- name: DeleteStallAsset :one
+DELETE FROM stall_assets WHERE id = $1 RETURNING id, exhibition_id, title, media_key, media_type, created_by, created_at
+`
+
+func (q *Queries) DeleteStallAsset(ctx context.Context, id int64) (StallAsset, error) {
+	row := q.db.QueryRow(ctx, deleteStallAsset, id)
+	var i StallAsset
+	err := row.Scan(
+		&i.ID,
+		&i.ExhibitionID,
+		&i.Title,
+		&i.MediaKey,
+		&i.MediaType,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const exhibitionBroadcastNumbers = `-- name: ExhibitionBroadcastNumbers :many
 SELECT DISTINCT c.id, (c.country_code || c.mobile)::text AS number
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -817,6 +870,25 @@ func (q *Queries) GetExhibitionOrder(ctx context.Context, id int64) (ExhibitionO
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getStallAsset = `-- name: GetStallAsset :one
+SELECT id, exhibition_id, title, media_key, media_type, created_by, created_at FROM stall_assets WHERE id = $1
+`
+
+func (q *Queries) GetStallAsset(ctx context.Context, id int64) (StallAsset, error) {
+	row := q.db.QueryRow(ctx, getStallAsset, id)
+	var i StallAsset
+	err := row.Scan(
+		&i.ID,
+		&i.ExhibitionID,
+		&i.Title,
+		&i.MediaKey,
+		&i.MediaType,
+		&i.CreatedBy,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -1799,6 +1871,48 @@ func (q *Queries) ListSettings(ctx context.Context) ([]AppSetting, error) {
 			&i.Value,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStallAssets = `-- name: ListStallAssets :many
+SELECT id, exhibition_id, title, media_key, media_type, created_by, created_at FROM stall_assets
+WHERE ($1::boolean AND exhibition_id IS NULL)
+   OR (NOT $1::boolean AND (exhibition_id = $2::bigint OR exhibition_id IS NULL))
+ORDER BY exhibition_id IS NULL, id
+`
+
+type ListStallAssetsParams struct {
+	OnlyDefaults bool  `json:"only_defaults"`
+	ExhibitionID int64 `json:"exhibition_id"`
+}
+
+// An exhibition's own assets first, then the defaults (no exhibition), each in the order added. With
+// only_defaults, the defaults alone.
+func (q *Queries) ListStallAssets(ctx context.Context, arg ListStallAssetsParams) ([]StallAsset, error) {
+	rows, err := q.db.Query(ctx, listStallAssets, arg.OnlyDefaults, arg.ExhibitionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StallAsset
+	for rows.Next() {
+		var i StallAsset
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExhibitionID,
+			&i.Title,
+			&i.MediaKey,
+			&i.MediaType,
+			&i.CreatedBy,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

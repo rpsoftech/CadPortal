@@ -120,6 +120,17 @@ export interface OrderSummary {
   items: string;
 }
 
+/** A labelled picture reception shows visitors (a QR code for the group, the contact card, a chat). */
+export interface StallAsset {
+  id: number;
+  exhibition_id?: number;
+  title: string;
+  /** Shown at every exhibition. */
+  default: boolean;
+  /** Shows the picture for a while. */
+  view_url: string;
+}
+
 /** Reception's today counter for an exhibition (day "" counts every day). */
 export interface DayStats {
   day: string;
@@ -441,6 +452,23 @@ export class ExhibitionsApi {
   }
   visitorPoster(id: number): Observable<Blob> {
     return this.http.get(`${BASE}/exhibitions/${id}/visitor-poster.pdf`, { responseType: 'blob' });
+  }
+  /** The pictures reception can show at this exhibition: its own, then the defaults. */
+  stallAssets(id: number): Observable<StallAsset[]> {
+    return this.http.get<StallAsset[]>(`${BASE}/exhibitions/${id}/stall-assets`);
+  }
+  /** Admin: add a labelled picture for this exhibition, or for every exhibition when id is 0. */
+  addStallAsset(id: number, title: string, file: Blob): Observable<HttpEvent<StallAsset>> {
+    const url = id > 0 ? `${BASE}/exhibitions/${id}/stall-assets` : `${BASE}/stall-assets`;
+    return this.http.post<StallAsset>(url, file, {
+      params: new HttpParams().set('title', title),
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      reportProgress: true,
+      observe: 'events',
+    });
+  }
+  deleteStallAsset(id: number): Observable<unknown> {
+    return this.http.delete(`${BASE}/stall-assets/${id}`);
   }
   dayStats(id: number, day = ''): Observable<DayStats> {
     const params = new HttpParams().set('day', day);

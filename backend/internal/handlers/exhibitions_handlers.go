@@ -43,6 +43,11 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.DELETE("/exhibitions/:id/contact-card", admin, h.clearExhibitionContactFile)
 	v1.PUT("/exhibitions/:id/messages", admin, h.updateExhibitionMessages)
 	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
+	v1.GET("/exhibitions/:id/stall-assets", stall, h.exhibitionStallAssets)
+	v1.POST("/exhibitions/:id/stall-assets", admin, h.addExhibitionStallAsset)
+	v1.GET("/stall-assets", admin, h.defaultStallAssets)
+	v1.POST("/stall-assets", admin, h.addDefaultStallAsset)
+	v1.DELETE("/stall-assets/:id", admin, h.deleteStallAsset)
 	v1.GET("/exhibitions/:id/top-designs", stall, h.topDesigns)
 	v1.GET("/exhibitions/:id/day-stats", stall, h.dayStats)
 	v1.POST("/exhibitions/:id/top-designs/send", admin, h.sendTopDesigns)
@@ -1196,4 +1201,56 @@ func (h *H) updateSettings(c *gin.Context) {
 		auditNote(c, "settings", "exhibitions", strings.Join(changed, ", "))
 	}
 	respond(c, http.StatusOK, out, err)
+}
+
+// ---------- Stall pictures (labelled images reception shows visitors) ----------
+
+func (h *H) exhibitionStallAssets(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.ExhibitionStallAssets(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) defaultStallAssets(c *gin.Context) {
+	out, err := h.S.DefaultStallAssets(c)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) addExhibitionStallAsset(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	h.addStallAsset(c, id)
+}
+
+func (h *H) addDefaultStallAsset(c *gin.Context) { h.addStallAsset(c, 0) }
+
+// addStallAsset takes the picture as the raw body and its label in ?title=.
+func (h *H) addStallAsset(c *gin.Context, exhibitionID int64) {
+	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20+1))
+	if err != nil {
+		badRequest(c, "the picture must be at most 8 MB")
+		return
+	}
+	out, err := h.S.AddStallAsset(c, service.StallAssetInput{ExhibitionID: exhibitionID, Title: c.Query("title"), Data: data}, uid(c))
+	if err == nil {
+		auditNote(c, "stall_asset", idStr(out.ID), "added "+out.Title)
+	}
+	respond(c, http.StatusCreated, out, err)
+}
+
+func (h *H) deleteStallAsset(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	err := h.S.DeleteStallAsset(c, id)
+	if err == nil {
+		auditNote(c, "stall_asset", idStr(id), "removed")
+	}
+	respond(c, http.StatusOK, gin.H{"deleted": true}, err)
 }
