@@ -680,10 +680,101 @@ func (s *Service) FindCustomerByPhone(ctx context.Context, countryCode, mobile s
 }
 
 // CustomerMatch is the customer a phone number belongs to. MatchedContact is set when the number is one of
-// the shop's other numbers rather than the customer's own.
+// the shop's other numbers rather than the customer's own. Contacts and Visited are filled by LookupVisitor
+// only, for the reception summary.
 type CustomerMatch struct {
 	db.Customer
 	MatchedContact *MatchedContact `json:"matched_contact,omitempty"`
+	Contacts       []ContactNumber `json:"contacts,omitempty"`
+	// Visited says whether the customer is already a visitor of the exhibition the lookup named.
+	Visited *bool `json:"visited,omitempty"`
+}
+
+// ContactNumber is one of a shop's other numbers, as the reception summary shows it.
+type ContactNumber struct {
+	Name        string `json:"name"`
+	Role        string `json:"role"`
+	CountryCode string `json:"country_code"`
+	Mobile      string `json:"mobile"`
+}
+
+// LookupVisitor is the reception lookup: the customer a number belongs to, with the shop's other numbers
+// and, given an exhibition, whether they are already marked as its visitor. Reception sees this summary and
+// marks the visit; it does not edit the customer from here.
+func (s *Service) LookupVisitor(ctx context.Context, countryCode, mobile string, exhibitionID int64) (CustomerMatch, error) {
+	m, err := s.FindCustomerByPhone(ctx, countryCode, mobile)
+	if err != nil {
+		return m, err
+	}
+	ks, err := s.Q.ListCustomerContacts(ctx, m.ID)
+	if err != nil {
+		return CustomerMatch{}, err
+	}
+	m.Contacts = make([]ContactNumber, 0, len(ks))
+	for _, k := range ks {
+		m.Contacts = append(m.Contacts, ContactNumber{Name: k.Name, Role: k.Role, CountryCode: k.CountryCode, Mobile: k.Mobile})
+	}
+	if exhibitionID > 0 {
+		v, err := s.Q.VisitExists(ctx, db.VisitExistsParams{ExhibitionID: exhibitionID, CustomerID: m.ID})
+		if err != nil {
+			return CustomerMatch{}, err
+		}
+		m.Visited = &v
+	}
+	return m, nil
+}
+
+// VisitMarked is the result of marking a visit: Already is true when the customer was marked before.
+type VisitMarked struct {
+	Customer db.Customer `json:"customer"`
+	Already  bool        `json:"already"`
+}
+
+// MarkVisit records a saved customer as a visitor of the exhibition, the way adding them does (one visit
+// per exhibition, and the welcome queued once), without touching their details.
+func (s *Service) MarkVisit(ctx context.Context, exhibitionID, customerID, uid int64) (VisitMarked, error) {
+	var out VisitMarked
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		e, err := q.GetExhibition(ctx, exhibitionID)
+		if err != nil {
+			return err
+		}
+		c, err := q.GetCustomer(ctx, customerID)
+		if err != nil {
+			return err
+		}
+		already, err := q.VisitExists(ctx, db.VisitExistsParams{ExhibitionID: exhibitionID, CustomerID: customerID})
+		if err != nil {
+			return err
+		}
+		if _, err := q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: exhibitionID, CustomerID: customerID, Source: "staff"}); err != nil {
+			return err
+		}
+		out = VisitMarked{Customer: c, Already: already}
+		return s.queueWelcome(ctx, q, c, e, uid)
+	})
+	return out, mapErr(err)
+}
+
+// CurrentExhibition is the exhibition running today at the exhibition's time zone (one at a time; if two
+// ever overlap, the one that started last). ErrNotFound when none is on today.
+func (s *Service) CurrentExhibition(ctx context.Context, now time.Time) (ExhibitionView, error) {
+	all, err := s.ListExhibitions(ctx)
+	if err != nil {
+		return ExhibitionView{}, err
+	}
+	today := s.ExhibitionDay(now)
+	var best *ExhibitionView
+	for i := range all {
+		e := &all[i]
+		if e.StartsOn <= today && today <= e.EndsOn && (best == nil || e.StartsOn > best.StartsOn || (e.StartsOn == best.StartsOn && e.ID > best.ID)) {
+			best = e
+		}
+	}
+	if best == nil {
+		return ExhibitionView{}, ErrNotFound
+	}
+	return *best, nil
 }
 
 // MatchedContact is the shop contact a looked-up number belongs to.

@@ -12,7 +12,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { ShopContactsComponent, WA_STATUS } from './shop-contacts.component';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { toApiError } from '../../core/errors';
 import { CardCropData, CardCropDialogComponent } from '../../shared/card-crop-dialog.component';
@@ -45,7 +45,15 @@ import {
   ],
   template: `
     <div class="page narrow">
-      <p><a routerLink="/customers">← Customers</a></p>
+      @if (visitorsOf()) {
+        <p>
+          <a [routerLink]="['/exhibitions', visitorsOf()]" [queryParams]="{ tab: 'visitors' }"
+            >← Today's visitors</a
+          >
+        </p>
+      } @else {
+        <p><a routerLink="/customers">← Customers</a></p>
+      }
       @if (c.value(); as c) {
         <div class="row">
           <h1>{{ c.name }}</h1>
@@ -91,6 +99,11 @@ import {
         </div>
 
         <h2>Visiting card</h2>
+        @if (visitorsOf() && !c.card_photo_url) {
+          <p class="note" role="status">
+            Take the visiting card photo now. Once it saves, you go back to today's visitor list.
+          </p>
+        }
         @if (c.card_photo_url) {
           <a [href]="c.card_photo_url" target="_blank" rel="noopener noreferrer"
             ><img class="card" [src]="c.card_photo_url" alt="Visiting card of {{ c.name }}"
@@ -259,6 +272,10 @@ import {
     </div>
   `,
   styles: `
+    .note {
+      margin: 0 0 8px;
+      font-weight: 500;
+    }
     .upload {
       display: flex;
       flex-direction: column;
@@ -293,6 +310,9 @@ export class CustomerDetailComponent {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   readonly id = input.required<string>();
+  /** ?visitorsOf=<exhibition id>: reception came here from adding a visitor, to take the card photo. */
+  readonly visitorsOf = input<string>();
+  private readonly router = inject(Router);
   protected readonly fmt = formatMobile;
   protected readonly chat = chatLink;
   protected readonly remark = new FormControl('', { nonNullable: true });
@@ -372,7 +392,11 @@ export class CustomerDetailComponent {
           this.cardUpload.set(UPLOAD_IDLE);
           this.cardFile = null;
           this.snack.open('Visiting card photo saved', 'OK', { duration: 3000 });
-          this.refresh();
+          const back = this.visitorsOf();
+          // Reception's flow: back to today's visitor list once the card is in.
+          if (back)
+            this.router.navigate(['/exhibitions', back], { queryParams: { tab: 'visitors' } });
+          else this.refresh();
         }
       },
       error: async (e: unknown) =>

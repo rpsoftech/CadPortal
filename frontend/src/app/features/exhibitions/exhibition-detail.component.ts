@@ -12,11 +12,10 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { toApiError } from '../../core/errors';
 import {
-  Customer,
   Exhibition,
   ExhibitionsApi,
   ExOrderRow,
@@ -26,7 +25,12 @@ import {
 } from '../../core/exhibitions-api';
 import { saveBlob } from '../../shared/download';
 import { PrintTagsData, PrintTagsDialogComponent } from '../../shared/print-tags-dialog.component';
-import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
+import {
+  CustomerDialogComponent,
+  CustomerDialogData,
+  CustomerDialogResult,
+} from './customer-dialog.component';
+import { receptionNext } from './reception-next';
 import { ExhibitionDialogComponent } from './exhibition-dialog.component';
 
 /**
@@ -72,7 +76,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
           <a matButton="filled" [routerLink]="['/exhibitions', e.id, 'orders', 'new']">New order</a>
         </div>
 
-        <mat-tab-group>
+        <mat-tab-group [selectedIndex]="tab() === 'visitors' ? 1 : 0">
           <mat-tab label="Orders">
             <div class="row tools">
               <mat-form-field appearance="outline" class="day">
@@ -177,6 +181,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
                     <th>Name</th>
                     <th>Mobile</th>
                     <th>City / shop</th>
+                    <th>Card</th>
                     <th class="num">Orders</th>
                     <th>Interest</th>
                   </tr>
@@ -190,6 +195,17 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
                       <td data-label="Mobile" class="mono">{{ fmt(v.mobile, v.country_code) }}</td>
                       <td data-label="City / shop">
                         {{ v.city }}{{ v.shop_name ? ' · ' + v.shop_name : '' }}
+                      </td>
+                      <td data-label="Card">
+                        @if (v.has_card_photo) {
+                          Saved
+                        } @else {
+                          <a
+                            [routerLink]="['/customers', v.id]"
+                            [queryParams]="{ visitorsOf: e.id }"
+                            >Add photo</a
+                          >
+                        }
                       </td>
                       <td data-label="Orders" class="num">
                         <a
@@ -262,6 +278,9 @@ export class ExhibitionDetailComponent {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   readonly id = input.required<string>();
+  /** ?tab=visitors opens the Visitors tab (reception lands here after adding a visitor). */
+  readonly tab = input<string>();
+  private readonly router = inject(Router);
   protected readonly fmt = formatMobile;
 
   protected readonly dayCtl = new FormControl(exhibitionToday(), { nonNullable: true });
@@ -353,20 +372,21 @@ export class ExhibitionDetailComponent {
     });
   }
 
+  /** Reception adds a visitor: one without a card photo goes on to their page for it, then back here. */
   addVisitor(e: Exhibition): void {
     this.dialog
-      .open<CustomerDialogComponent, CustomerDialogData, Customer>(CustomerDialogComponent, {
-        data: { exhibitionId: e.id },
-      })
+      .open<CustomerDialogComponent, CustomerDialogData, CustomerDialogResult>(
+        CustomerDialogComponent,
+        { data: { exhibitionId: e.id, exhibitionName: e.name, pickLabel: 'Close' } },
+      )
       .afterClosed()
-      .subscribe((c) => {
-        if (!c) return;
-        this.snack.open(
-          c.existing ? `${c.name} was already in the customer list` : `${c.name} added`,
-          'OK',
-          { duration: 3000 },
-        );
-        this.reload.update((n) => n + 1);
+      .subscribe((r) => {
+        if (!r) return;
+        const n = receptionNext(r);
+        this.snack.open(n.message, 'OK', { duration: 4000 });
+        if (n.commands[0] === '/customers')
+          this.router.navigate(n.commands, { queryParams: n.queryParams });
+        else this.reload.update((x) => x + 1);
       });
   }
 

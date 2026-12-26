@@ -67,6 +67,9 @@ INSERT INTO exhibition_visits (exhibition_id, customer_id, source) VALUES ($1, $
 ON CONFLICT (exhibition_id, customer_id) DO UPDATE SET last_seen_at = now()
 RETURNING *;
 
+-- name: VisitExists :one
+SELECT EXISTS (SELECT 1 FROM exhibition_visits WHERE exhibition_id = $1 AND customer_id = $2)::boolean;
+
 -- name: SetVisitInterest :one
 INSERT INTO exhibition_visits (exhibition_id, customer_id, interest, source) VALUES ($1, $2, $3, 'staff')
 ON CONFLICT (exhibition_id, customer_id) DO UPDATE SET interest = EXCLUDED.interest, last_seen_at = now()
@@ -79,6 +82,7 @@ WHERE v.customer_id = $1 ORDER BY v.first_seen_at DESC;
 -- name: ListExhibitionVisitors :many
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
+       (c.card_photo_key <> '')::boolean AS has_card_photo,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
