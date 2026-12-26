@@ -104,10 +104,14 @@ func IssueAt(secret []byte, subject string, role Role, ttl time.Duration, now ti
 
 // IssueSession is IssueAt for a token that belongs to the login sessionID.
 func IssueSession(secret []byte, subject, sessionID string, role Role, ttl time.Duration, now time.Time) (string, time.Time, error) {
+	return IssueSessionUntil(secret, subject, sessionID, role, now, now.Add(ttl))
+}
+
+// IssueSessionUntil is IssueSession with an explicit expiry: a renewed login's token ends when its row does.
+func IssueSessionUntil(secret []byte, subject, sessionID string, role Role, now, exp time.Time) (string, time.Time, error) {
 	if !role.Valid() {
 		return "", time.Time{}, errors.New("auth: unknown role")
 	}
-	exp := now.Add(ttl)
 	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
 		Role: role, SessionID: sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{

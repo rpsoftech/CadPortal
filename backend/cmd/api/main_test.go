@@ -149,6 +149,19 @@ func TestSessionDuration(t *testing.T) {
 	}
 }
 
+func TestSessionMaxDuration(t *testing.T) {
+	for in, want := range map[string]time.Duration{"": 7 * 24 * time.Hour, " 14 ": 14 * time.Hour, "2160": 2160 * time.Hour} {
+		if got, err := sessionMaxDuration(in); err != nil || got != want {
+			t.Errorf("sessionMaxDuration(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"0", "-3", "x", "2161", "2.5"} {
+		if _, err := sessionMaxDuration(in); err == nil {
+			t.Errorf("sessionMaxDuration(%q) accepted", in)
+		}
+	}
+}
+
 func TestFileRetention(t *testing.T) {
 	for in, want := range map[string]time.Duration{"": service.DefaultRetention, "0": 0, "7": 7 * 24 * time.Hour, "3650": 3650 * 24 * time.Hour} {
 		if got, err := fileRetention(in); err != nil || got != want {

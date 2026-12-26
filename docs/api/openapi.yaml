@@ -137,6 +137,18 @@ paths:
       responses:
         "204": {description: Signed out}
         "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Renew the caller's login
+      description: |
+        Keeps a login that is in use going. Returns a new token for the same login that ends `SESSION_HOURS` from now,
+        but never later than `SESSION_MAX_HOURS` after sign-in (then `expires_at` stops moving and the user signs in
+        again). The web app calls it before its token runs out while the user is active. A signed-out, expired or
+        idle login is a 401, as on any route; signing out still ends the renewed login at once.
+      responses:
+        "200": {$ref: "#/components/responses/Token"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /api/v1/auth/config:
     get:
       tags: [Auth]
