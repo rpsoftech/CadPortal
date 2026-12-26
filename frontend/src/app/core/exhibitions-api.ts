@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
@@ -523,9 +523,12 @@ export class ExhibitionsApi {
   setStaffCheck(id: number, staff_checked: boolean): Observable<Customer> {
     return this.http.put<Customer>(`${BASE}/customers/${id}/staff-check`, { staff_checked });
   }
-  uploadCardPhoto(id: number, file: Blob): Observable<Customer> {
+  /** Sends a visiting card photo, reporting upload progress (HttpEventType.UploadProgress events). */
+  uploadCardPhoto(id: number, file: Blob): Observable<HttpEvent<Customer>> {
     return this.http.put<Customer>(`${BASE}/customers/${id}/card-photo`, file, {
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      reportProgress: true,
+      observe: 'events',
     });
   }
   likedDesigns(id: number): Observable<LikedDesign[]> {
