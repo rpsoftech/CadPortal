@@ -344,6 +344,16 @@ func (s *Service) AddCustomer(ctx context.Context, exhibitionID int64, in Custom
 				return err
 			}
 		}
+		// A shop's other number (added on its customer page) is not a new customer: say whose it is.
+		if _, err := q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: in.CountryCode, Mobile: in.Mobile}); errors.Is(err, pgx.ErrNoRows) {
+			if k, err := q.GetContactByPhone(ctx, db.GetContactByPhoneParams{CountryCode: in.CountryCode, Mobile: in.Mobile}); err == nil {
+				return conflictf("this number is already saved as a shop number of %s; pick that customer instead", k.CustomerName)
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
 		c, existing, err := upsertCustomer(ctx, q, in, exhibitionID, "staff", uid)
 		if err != nil {
 			return err
@@ -401,6 +411,57 @@ func upsertCustomer(ctx context.Context, q *db.Queries, in CustomerInput, exhibi
 		Source:            source, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
 	})
 	return c, false, err
+}
+
+// ChangeCustomerPhone corrects a saved customer's mobile number (a digit typed wrong at the stall). The
+// number is cleaned like any other and must not belong to another customer, as their own number or as a
+// shop number. The new number is not proven, so the WhatsApp check and the staff check are cleared, messages
+// still queued for the old number are not sent, and a remark on the customer records the change.
+func (s *Service) ChangeCustomerPhone(ctx context.Context, id int64, countryCode, mobile string, uid int64) (db.Customer, error) {
+	cc, m, err := NormalizePhone(countryCode, mobile)
+	if err != nil {
+		return db.Customer{}, err
+	}
+	var out db.Customer
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		old, err := q.GetCustomer(ctx, id)
+		if err != nil {
+			return err
+		}
+		if old.CountryCode == cc && old.Mobile == m {
+			out = old
+			return nil
+		}
+		if other, err := q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: cc, Mobile: m}); err == nil {
+			return conflictf("+%s %s is already the number of %s", cc, m, other.Name)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if k, err := q.GetContactByPhone(ctx, db.GetContactByPhoneParams{CountryCode: cc, Mobile: m}); err == nil {
+			if k.CustomerID == id {
+				return conflictf("+%s %s is already one of this customer's shop numbers; remove it there first", cc, m)
+			}
+			return conflictf("+%s %s is already a shop number of %s", cc, m, k.CustomerName)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if out, err = q.ChangeCustomerPhone(ctx, db.ChangeCustomerPhoneParams{ID: id, CountryCode: cc, Mobile: m}); err != nil {
+			return err
+		}
+		if err := q.SkipQueuedForNumber(ctx, db.SkipQueuedForNumberParams{
+			CustomerID: pgtype.Int8{Int64: id, Valid: true}, OldNumber: WhatsAppNumber(old.CountryCode, old.Mobile),
+		}); err != nil {
+			return err
+		}
+		_, err = q.AddCustomerRemark(ctx, db.AddCustomerRemarkParams{
+			CustomerID: id,
+			Body: fmt.Sprintf("Mobile number changed from +%s %s to +%s %s. It needs a new WhatsApp code to count as checked.",
+				old.CountryCode, old.Mobile, cc, m),
+			CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+		})
+		return err
+	})
+	return out, mapErr(err)
 }
 
 func (s *Service) UpdateCustomer(ctx context.Context, id int64, in CustomerInput) (db.Customer, error) {
@@ -593,13 +654,42 @@ func (s *Service) CheckVisitorOTP(ctx context.Context, token string, in OTPInput
 }
 
 // FindCustomerByPhone is the staff lookup behind prefilling a returning customer.
-func (s *Service) FindCustomerByPhone(ctx context.Context, countryCode, mobile string) (db.Customer, error) {
+// A number staff added to a shop (customer_contacts) finds that shop's customer, with MatchedContact set,
+// so typing a shop's second number never starts a duplicate customer.
+func (s *Service) FindCustomerByPhone(ctx context.Context, countryCode, mobile string) (CustomerMatch, error) {
 	cc, m, err := NormalizePhone(countryCode, mobile)
 	if err != nil {
-		return db.Customer{}, err
+		return CustomerMatch{}, err
 	}
 	c, err := s.Q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: cc, Mobile: m})
-	return c, mapErr(err)
+	if err == nil {
+		return CustomerMatch{Customer: c}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return CustomerMatch{}, err
+	}
+	k, err := s.Q.GetContactByPhone(ctx, db.GetContactByPhoneParams{CountryCode: cc, Mobile: m})
+	if err != nil {
+		return CustomerMatch{}, mapErr(err)
+	}
+	c, err = s.Q.GetCustomer(ctx, k.CustomerID)
+	if err != nil {
+		return CustomerMatch{}, mapErr(err)
+	}
+	return CustomerMatch{Customer: c, MatchedContact: &MatchedContact{Name: k.Name, Role: k.Role}}, nil
+}
+
+// CustomerMatch is the customer a phone number belongs to. MatchedContact is set when the number is one of
+// the shop's other numbers rather than the customer's own.
+type CustomerMatch struct {
+	db.Customer
+	MatchedContact *MatchedContact `json:"matched_contact,omitempty"`
+}
+
+// MatchedContact is the shop contact a looked-up number belongs to.
+type MatchedContact struct {
+	Name string `json:"name"`
+	Role string `json:"role"`
 }
 
 // VisitorFormResult is the same whether the visitor was new or already in the list, so the form

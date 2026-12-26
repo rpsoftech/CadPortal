@@ -4243,7 +4243,7 @@
                 }
               ]
             },
-            "description": "For prefilling a returning customer. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "For prefilling a returning customer as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },
@@ -4492,6 +4492,43 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"csv\": \"\",\n  \"mapping\": {},\n  \"commit\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Correct a saved customer's mobile number (only the admin logins named in CUSTOMER_MOBILE_EDITORS)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/mobile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "mobile"
+              ],
+              "query": []
+            },
+            "description": "Cleans the number like any other (India: 10 digits starting 6 to 9). 409 when it is another customer's number or a shop number. The new number counts as not checked: the WhatsApp check, WhatsApp status and staff check are cleared, messages still queued for the old number are skipped, and a remark records the change. The same number again changes nothing.\n\nResponses: 200: The customer with the new number; 400: Invalid input; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
