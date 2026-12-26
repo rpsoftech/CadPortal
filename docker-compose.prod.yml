@@ -81,6 +81,9 @@ services:
       WHATSAPP_API_URL: ${WHATSAPP_API_URL:-}
       WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
       EXHIBITION_TZ: ${EXHIBITION_TZ:-}
+      # Sign-in emails of the admins who may correct a saved customer's mobile number (comma-separated).
+      # Empty means nobody can.
+      CUSTOMER_MOBILE_EDITORS: ${CUSTOMER_MOBILE_EDITORS:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_TLS: ${SMTP_TLS:-}

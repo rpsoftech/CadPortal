@@ -4,7 +4,6 @@ import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthService } from '../../core/auth.service';
 import { Customer, ExhibitionsApi } from '../../core/exhibitions-api';
 import { CustomerDialogComponent } from './customer-dialog.component';
 
@@ -27,7 +26,8 @@ function mount(
   admin = false,
 ) {
   const api = {
-    whatsappStatus: () => of({ enabled: false, staff_otp_required: false }),
+    whatsappStatus: () =>
+      of({ enabled: false, staff_otp_required: false, can_change_mobile: admin }),
     lookupCustomer: vi.fn(lookup),
     addCustomer: vi.fn(() => of({ ...known, existing: true })),
     updateCustomer: vi.fn(() => of(known)),
@@ -42,7 +42,6 @@ function mount(
       { provide: ExhibitionsApi, useValue: api },
       { provide: MatDialogRef, useValue: ref },
       { provide: MAT_DIALOG_DATA, useValue: data },
-      { provide: AuthService, useValue: { isAdmin: () => admin } },
     ],
   });
   const fixture = TestBed.createComponent(CustomerDialogComponent);
@@ -172,7 +171,7 @@ describe('customer dialog: mobile number rules', () => {
     expect(c.form.controls.mobile.valid).toBe(true);
   });
 
-  it('lets only the admin change a saved number', () => {
+  it('offers Change number only to the login named on the server', () => {
     const staff = mount(notFound, { customer: known }, false);
     staff.fixture.detectChanges();
     expect(staff.fixture.nativeElement.textContent).not.toContain('Change number');

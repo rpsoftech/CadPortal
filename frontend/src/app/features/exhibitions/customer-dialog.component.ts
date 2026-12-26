@@ -17,7 +17,6 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE } from '../../core/country-codes';
-import { AuthService } from '../../core/auth.service';
 import { toApiError } from '../../core/errors';
 import { Customer, CustomerType, ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
 import { MOBILE_PATTERN } from './visit.component';
@@ -85,7 +84,7 @@ export interface CustomerDialogData {
           <p class="muted">
             Mobile:
             <span class="mono">{{ fmt(data.customer.mobile, data.customer.country_code) }}</span>
-            @if (isAdmin()) {
+            @if (mayChangeNumber()) {
               <button matButton type="button" (click)="startNumberChange()">Change number</button>
             }
           </p>
@@ -272,8 +271,12 @@ export class CustomerDialogComponent {
   private readonly waStatus = toSignal(
     this.api
       .whatsappStatus()
-      .pipe(catchError(() => of({ enabled: false, staff_otp_required: false }))),
-    { initialValue: { enabled: false, staff_otp_required: false } },
+      .pipe(
+        catchError(() =>
+          of({ enabled: false, staff_otp_required: false, can_change_mobile: false }),
+        ),
+      ),
+    { initialValue: { enabled: false, staff_otp_required: false, can_change_mobile: false } },
   );
   protected readonly waOn = computed(() => this.waStatus().enabled);
   /** The Settings switch: a new number needs a checked code before it can be saved. */
@@ -287,7 +290,8 @@ export class CustomerDialogComponent {
   protected readonly proof = signal('');
   protected readonly code = new FormControl('', { nonNullable: true });
   private lookedUp = '';
-  protected readonly isAdmin = inject(AuthService).isAdmin;
+  /** Only the logins named on the server (CUSTOMER_MOBILE_EDITORS) may correct a saved number. */
+  protected readonly mayChangeNumber = computed(() => !!this.waStatus().can_change_mobile);
   /** Admin only: the number of a saved customer is being corrected. */
   protected readonly changingNumber = signal(false);
   protected readonly newCc = new FormControl(DEFAULT_COUNTRY_CODE, { nonNullable: true });

@@ -2568,7 +2568,7 @@ paths:
   /api/v1/customers/{id}/mobile:
     put:
       tags: [Exhibitions]
-      summary: "Correct a saved customer's mobile number (admin only)"
+      summary: "Correct a saved customer's mobile number (only the admin logins named in CUSTOMER_MOBILE_EDITORS)"
       description: "Cleans the number like any other (India: 10 digits starting 6 to 9). 409 when it is another customer's number or a shop number. The new number counts as not checked: the WhatsApp check, WhatsApp status and staff check are cleared, messages still queued for the old number are skipped, and a remark records the change. The same number again changes nothing."
       parameters: [{$ref: "#/components/parameters/Id"}]
       requestBody:

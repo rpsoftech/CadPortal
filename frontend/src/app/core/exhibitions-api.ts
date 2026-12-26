@@ -433,10 +433,17 @@ export class ExhibitionsApi {
   sendWhatsApp(id: number, again = false): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibition-orders/${id}/whatsapp`, { again });
   }
-  whatsappStatus(): Observable<{ enabled: boolean; staff_otp_required?: boolean }> {
-    return this.http.get<{ enabled: boolean; staff_otp_required?: boolean }>(
-      `${BASE}/whatsapp/status`,
-    );
+  whatsappStatus(): Observable<{
+    enabled: boolean;
+    staff_otp_required?: boolean;
+    /** This login may correct a saved customer's mobile number (named on the server). */
+    can_change_mobile?: boolean;
+  }> {
+    return this.http.get<{
+      enabled: boolean;
+      staff_otp_required?: boolean;
+      can_change_mobile?: boolean;
+    }>(`${BASE}/whatsapp/status`);
   }
   /** Queues an exhibition's welcome for a customer; again repeats one that already went. */
   sendWelcome(

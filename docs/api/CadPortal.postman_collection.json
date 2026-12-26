@@ -4502,7 +4502,7 @@
           "response": []
         },
         {
-          "name": "Correct a saved customer's mobile number (admin only)",
+          "name": "Correct a saved customer's mobile number (only the admin logins named in CUSTOMER_MOBILE_EDITORS)",
           "request": {
             "method": "PUT",
             "header": [

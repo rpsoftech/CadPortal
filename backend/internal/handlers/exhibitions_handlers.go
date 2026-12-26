@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/rpsoftech/cad-portal/backend/internal/auth"
 	"github.com/rpsoftech/cad-portal/backend/internal/export"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 )
@@ -64,7 +66,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/customers/import", admin, h.importCustomers)
 	v1.GET("/customers/:id", stall, h.getCustomer)
 	v1.PUT("/customers/:id", stall, h.updateCustomer)
-	v1.PUT("/customers/:id/mobile", admin, h.changeCustomerMobile) // Keyur, Dec 26: only the admin
+	v1.PUT("/customers/:id/mobile", admin, h.changeCustomerMobile) // Keyur, Dec 26: only his own login
 	v1.POST("/customers/:id/remarks", stall, h.addRemark)
 	v1.PUT("/customers/:id/opt-out", stall, h.setOptOut)
 	v1.PUT("/customers/:id/staff-check", stall, h.setStaffCheck)
@@ -570,7 +572,8 @@ func (h *H) cancelBulk(c *gin.Context) {
 
 func (h *H) whatsappStatus(c *gin.Context) {
 	on := h.S.WhatsAppEnabled(c)
-	c.JSON(http.StatusOK, gin.H{"enabled": on, "staff_otp_required": on && h.S.StaffOTPRequired(c)})
+	c.JSON(http.StatusOK, gin.H{"enabled": on, "staff_otp_required": on && h.S.StaffOTPRequired(c),
+		"can_change_mobile": h.mayChangeMobile(c)})
 }
 
 // ---------- Customers ----------
@@ -646,10 +649,28 @@ func (h *H) updateCustomer(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
-// changeCustomerMobile corrects a customer's number (admin only).
+// mayChangeMobile: the caller is an admin whose sign-in email is named in CUSTOMER_MOBILE_EDITORS.
+func (h *H) mayChangeMobile(c *gin.Context) bool {
+	if auth.RoleFrom(c) != auth.Admin || len(h.MobileEditors) == 0 {
+		return false
+	}
+	id, err := strconv.ParseInt(auth.UserIDFrom(c), 10, 64)
+	if err != nil {
+		return false
+	}
+	u, err := h.S.GetUser(c, id)
+	return err == nil && slices.Contains(h.MobileEditors, strings.ToLower(u.Email))
+}
+
+// changeCustomerMobile corrects a customer's number: only the admin logins named in
+// CUSTOMER_MOBILE_EDITORS (Keyur, Dec 26: "limit it to me").
 func (h *H) changeCustomerMobile(c *gin.Context) {
 	id, ok := idParam(c)
 	if !ok {
+		return
+	}
+	if !h.mayChangeMobile(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only the login named on the server (CUSTOMER_MOBILE_EDITORS) can change a customer's mobile number"})
 		return
 	}
 	var in struct {
