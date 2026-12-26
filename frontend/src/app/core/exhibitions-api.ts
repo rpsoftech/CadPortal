@@ -603,6 +603,10 @@ export class ExhibitionsApi {
   updateCustomer(id: number, body: CustomerInput): Observable<Customer> {
     return this.http.put<Customer>(`${BASE}/customers/${id}`, body);
   }
+  /** Admin only: correct a saved customer's mobile number (it then counts as not checked). */
+  changeCustomerMobile(id: number, country_code: string, mobile: string): Observable<Customer> {
+    return this.http.put<Customer>(`${BASE}/customers/${id}/mobile`, { country_code, mobile });
+  }
   addRemark(id: number, body: string, exhibitionId = 0): Observable<unknown> {
     return this.http.post(`${BASE}/customers/${id}/remarks`, { body, exhibition_id: exhibitionId });
   }

@@ -64,6 +64,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/customers/import", admin, h.importCustomers)
 	v1.GET("/customers/:id", stall, h.getCustomer)
 	v1.PUT("/customers/:id", stall, h.updateCustomer)
+	v1.PUT("/customers/:id/mobile", admin, h.changeCustomerMobile) // Keyur, Dec 26: only the admin
 	v1.POST("/customers/:id/remarks", stall, h.addRemark)
 	v1.PUT("/customers/:id/opt-out", stall, h.setOptOut)
 	v1.PUT("/customers/:id/staff-check", stall, h.setStaffCheck)
@@ -641,6 +642,27 @@ func (h *H) updateCustomer(c *gin.Context) {
 	out, err := h.S.UpdateCustomer(c, id, in)
 	if err == nil {
 		auditNote(c, "customer", idStr(id), "")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+// changeCustomerMobile corrects a customer's number (admin only).
+func (h *H) changeCustomerMobile(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		CountryCode string `json:"country_code"`
+		Mobile      string `json:"mobile"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.ChangeCustomerPhone(c, id, in.CountryCode, in.Mobile, uid(c))
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "mobile number changed")
 	}
 	respond(c, http.StatusOK, out, err)
 }

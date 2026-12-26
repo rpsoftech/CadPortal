@@ -4502,6 +4502,43 @@
           "response": []
         },
         {
+          "name": "Correct a saved customer's mobile number (admin only)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/mobile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "mobile"
+              ],
+              "query": []
+            },
+            "description": "Cleans the number like any other (India: 10 digits starting 6 to 9). 409 when it is another customer's number or a shop number. The new number counts as not checked: the WhatsApp check, WhatsApp status and staff check are cleared, messages still queued for the old number are skipped, and a remark records the change. The same number again changes nothing.\n\nResponses: 200: The customer with the new number; 400: Invalid input; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Record that a customer wants no WhatsApp messages, or take it back (stall roles)",
           "request": {
             "method": "PUT",

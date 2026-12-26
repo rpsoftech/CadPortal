@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthService } from '../../core/auth.service';
 import { Customer, ExhibitionsApi } from '../../core/exhibitions-api';
 import { CustomerDialogComponent } from './customer-dialog.component';
 
@@ -20,12 +21,17 @@ const known = {
   whatsapp_verified_at: null,
 } as unknown as Customer;
 
-function mount(lookup: (cc: string, m: string) => unknown) {
+function mount(
+  lookup: (cc: string, m: string) => unknown,
+  data: object = { exhibitionId: 3 },
+  admin = false,
+) {
   const api = {
     whatsappStatus: () => of({ enabled: false, staff_otp_required: false }),
     lookupCustomer: vi.fn(lookup),
     addCustomer: vi.fn(() => of({ ...known, existing: true })),
     updateCustomer: vi.fn(() => of(known)),
+    changeCustomerMobile: vi.fn(() => of({ ...known, mobile: '9876511112' })),
   };
   const ref = { close: vi.fn() };
   TestBed.resetTestingModule();
@@ -35,7 +41,8 @@ function mount(lookup: (cc: string, m: string) => unknown) {
       provideZonelessChangeDetection(),
       { provide: ExhibitionsApi, useValue: api },
       { provide: MatDialogRef, useValue: ref },
-      { provide: MAT_DIALOG_DATA, useValue: { exhibitionId: 3 } },
+      { provide: MAT_DIALOG_DATA, useValue: data },
+      { provide: AuthService, useValue: { isAdmin: () => admin } },
     ],
   });
   const fixture = TestBed.createComponent(CustomerDialogComponent);
@@ -46,7 +53,7 @@ function mount(lookup: (cc: string, m: string) => unknown) {
     [...fixture.nativeElement.querySelectorAll('button')].find(
       (b: HTMLButtonElement) => b.textContent?.trim() === 'Save',
     ) as HTMLButtonElement;
-  return { fixture, c, api, saveButton };
+  return { fixture, c, api, ref, saveButton };
 }
 
 const notFound = () => throwError(() => new HttpErrorResponse({ status: 404 }));
@@ -146,5 +153,61 @@ describe('wholeNumber', () => {
     expect(wholeNumber('91', '098765-43210')).toBe(true);
     expect(wholeNumber('971', '50123')).toBe(false);
     expect(wholeNumber('971', '501234')).toBe(true);
+  });
+});
+
+describe('customer dialog: mobile number rules', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('wants 10 digits for an Indian number before Save', () => {
+    const { c } = mount(notFound);
+    c.form.patchValue({ name: 'Ramesh' });
+    c.form.controls.mobile.setValue('98765 4321');
+    expect(c.form.controls.mobile.hasError('indian')).toBe(true);
+    c.form.controls.mobile.setValue('98765 43210');
+    expect(c.form.controls.mobile.valid).toBe(true);
+    c.form.controls.cc.setValue('971');
+    c.form.controls.mobile.setValue('501234567');
+    expect(c.form.controls.mobile.valid).toBe(true);
+  });
+
+  it('lets only the admin change a saved number', () => {
+    const staff = mount(notFound, { customer: known }, false);
+    staff.fixture.detectChanges();
+    expect(staff.fixture.nativeElement.textContent).not.toContain('Change number');
+    const admin = mount(notFound, { customer: known }, true);
+    admin.fixture.detectChanges();
+    expect(admin.fixture.nativeElement.textContent).toContain('Change number');
+  });
+
+  it('saves a corrected number first, then the other details', () => {
+    const { c, api } = mount(notFound, { customer: known }, true);
+    c.startNumberChange();
+    expect(c.newMobile.value).toBe('9876511111');
+    c.newMobile.setValue('9876511112');
+    c.form.controls.city.setValue('Surat');
+    c.save();
+    expect(api.changeCustomerMobile).toHaveBeenCalledWith(7, '91', '9876511112');
+    expect(api.updateCustomer).toHaveBeenCalledWith(7, expect.objectContaining({ city: 'Surat' }));
+  });
+
+  it('does not call the number change when the number stays the same', () => {
+    const { c, api } = mount(notFound, { customer: known }, true);
+    c.startNumberChange();
+    c.save();
+    expect(api.changeCustomerMobile).not.toHaveBeenCalled();
+    expect(api.updateCustomer).toHaveBeenCalled();
+  });
+});
+
+describe('indianMobileOk', () => {
+  it('follows the server rule', async () => {
+    const { indianMobileOk } = await import('./customer-dialog.component');
+    expect(indianMobileOk('98765 43210')).toBe(true);
+    expect(indianMobileOk('098765 43210')).toBe(true);
+    expect(indianMobileOk('+91 98765 43210')).toBe(true);
+    expect(indianMobileOk('98765 4321')).toBe(false);
+    expect(indianMobileOk('58765 43210')).toBe(false);
   });
 });

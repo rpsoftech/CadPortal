@@ -1,7 +1,15 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Subscription, catchError, debounceTime, merge, of, switchMap } from 'rxjs';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  ValidationErrors,
+  ValidatorFn,
+  Validators,
+} from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -9,6 +17,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE } from '../../core/country-codes';
+import { AuthService } from '../../core/auth.service';
 import { toApiError } from '../../core/errors';
 import { Customer, CustomerType, ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
 import { MOBILE_PATTERN } from './visit.component';
@@ -20,6 +29,24 @@ import { MOBILE_PATTERN } from './visit.component';
 export function wholeNumber(cc: string, mobile: string): boolean {
   const digits = mobile.replace(/\D/g, '').replace(/^0+/, '');
   return cc === '91' ? digits.length >= 10 : digits.length >= 6;
+}
+
+/** India's rule, as the server checks it: 10 digits starting with 6 to 9 (a 0 or 91 in front is fine). */
+export function indianMobileOk(mobile: string): boolean {
+  let d = mobile.replace(/\D/g, '').replace(/^0+/, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  return /^[6-9]\d{9}$/.test(d);
+}
+
+/** A number field's check: required, the general pattern, and India's 10 digits for +91. */
+export function mobileValidator(cc: () => string): ValidatorFn {
+  return (c: AbstractControl): ValidationErrors | null => {
+    const v = String(c.value ?? '');
+    if (!v.trim()) return { required: true };
+    if (!MOBILE_PATTERN.test(v)) return { pattern: true };
+    if (cc() === '91' && !indianMobileOk(v)) return { indian: true };
+    return null;
+  };
 }
 
 export interface CustomerDialogData {
@@ -54,11 +81,36 @@ export interface CustomerDialogData {
             <mat-error>A name is required</mat-error>
           </mat-form-field>
         }
-        @if (data.customer) {
+        @if (data.customer && !changingNumber()) {
           <p class="muted">
             Mobile:
             <span class="mono">{{ fmt(data.customer.mobile, data.customer.country_code) }}</span>
-            (cannot be changed)
+            @if (isAdmin()) {
+              <button matButton type="button" (click)="startNumberChange()">Change number</button>
+            }
+          </p>
+        } @else if (data.customer) {
+          <div class="phone">
+            <mat-form-field appearance="outline" class="cc">
+              <mat-label>Code</mat-label>
+              <mat-select [formControl]="newCc" aria-label="Country code">
+                @for (k of codes; track k.code) {
+                  <mat-option [value]="k.code">+{{ k.code }} {{ k.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="num">
+              <mat-label>New mobile number</mat-label>
+              <input matInput [formControl]="newMobile" type="tel" inputmode="tel" required />
+              <mat-hint>Without the country code</mat-hint>
+              <mat-error>{{ numberError(newCc.value, newMobile.value) }}</mat-error>
+            </mat-form-field>
+          </div>
+          <p class="note muted">
+            A changed number counts as not checked until the customer confirms a new WhatsApp code.
+            <button matButton type="button" (click)="changingNumber.set(false)">
+              Keep the old number
+            </button>
           </p>
         } @else {
           <div class="phone">
@@ -82,7 +134,9 @@ export interface CustomerDialogData {
                 (blur)="lookup()"
               />
               <mat-hint>Without the country code</mat-hint>
-              <mat-error>A mobile number is required</mat-error>
+              <mat-error>{{
+                numberError(form.controls.cc.value, form.controls.mobile.value)
+              }}</mat-error>
             </mat-form-field>
           </div>
           @if (looking()) {
@@ -172,7 +226,13 @@ export interface CustomerDialogData {
         <button
           matButton="filled"
           type="submit"
-          [disabled]="form.invalid || busy() || looking() || !!shopNumber()"
+          [disabled]="
+            form.invalid ||
+            busy() ||
+            looking() ||
+            !!shopNumber() ||
+            (changingNumber() && newMobile.invalid)
+          "
         >
           Save
         </button>
@@ -227,16 +287,25 @@ export class CustomerDialogComponent {
   protected readonly proof = signal('');
   protected readonly code = new FormControl('', { nonNullable: true });
   private lookedUp = '';
+  protected readonly isAdmin = inject(AuthService).isAdmin;
+  /** Admin only: the number of a saved customer is being corrected. */
+  protected readonly changingNumber = signal(false);
+  protected readonly newCc = new FormControl(DEFAULT_COUNTRY_CODE, { nonNullable: true });
+  protected readonly newMobile = new FormControl('', {
+    nonNullable: true,
+    validators: [mobileValidator(() => this.newCc.value)],
+  });
   private readonly c = this.data.customer;
+  private readonly ccCtl = new FormControl(DEFAULT_COUNTRY_CODE, { nonNullable: true });
   protected readonly form = new FormGroup({
     name: new FormControl(this.c?.name ?? '', {
       nonNullable: true,
       validators: [Validators.required],
     }),
-    cc: new FormControl(DEFAULT_COUNTRY_CODE, { nonNullable: true }),
+    cc: this.ccCtl,
     mobile: new FormControl(this.data.mobile ?? '', {
       nonNullable: true,
-      validators: this.c ? [] : [Validators.required, Validators.pattern(MOBILE_PATTERN)],
+      validators: this.c ? [] : [mobileValidator(() => this.ccCtl.value)],
     }),
     city: new FormControl(this.c?.city ?? '', { nonNullable: true }),
     shop: new FormControl(this.c?.shop_name ?? '', { nonNullable: true }),
@@ -245,7 +314,27 @@ export class CustomerDialogComponent {
     consent: new FormControl(this.c?.whatsapp_consent ?? false, { nonNullable: true }),
   });
 
+  protected startNumberChange(): void {
+    this.newCc.setValue(this.c?.country_code || DEFAULT_COUNTRY_CODE);
+    this.newMobile.setValue(this.c?.mobile ?? '');
+    this.changingNumber.set(true);
+  }
+
+  protected numberError(cc: string, mobile: string): string {
+    if (!mobile.trim()) return 'A mobile number is required';
+    if (cc === '91' && !indianMobileOk(mobile))
+      return 'An Indian mobile has 10 digits and starts with 6, 7, 8 or 9';
+    return 'Check the number';
+  }
+
   constructor() {
+    // A change of country code checks the number again (India needs 10 digits).
+    this.form.controls.cc.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.form.controls.mobile.updateValueAndValidity({ emitEvent: false }));
+    this.newCc.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.newMobile.updateValueAndValidity());
     // Staff type the number first: as soon as it is a whole number, a returning customer's details are
     // filled in (no need to leave the field), and Save waits for the answer so nobody is added twice.
     if (!this.c) {
@@ -361,8 +450,17 @@ export class CustomerDialogComponent {
     this.busy.set(true);
     this.error.set('');
     const found = this.found();
-    const req = this.c
-      ? this.api.updateCustomer(this.c.id, body)
+    const c = this.c;
+    const numberChanged =
+      !!c &&
+      this.changingNumber() &&
+      (this.newCc.value !== c.country_code || this.newMobile.value.trim() !== c.mobile);
+    const req = c
+      ? numberChanged
+        ? this.api
+            .changeCustomerMobile(c.id, this.newCc.value, this.newMobile.value)
+            .pipe(switchMap(() => this.api.updateCustomer(c.id, body)))
+        : this.api.updateCustomer(c.id, body)
       : this.api
           .addCustomer({
             ...body,

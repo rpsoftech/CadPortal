@@ -413,6 +413,57 @@ func upsertCustomer(ctx context.Context, q *db.Queries, in CustomerInput, exhibi
 	return c, false, err
 }
 
+// ChangeCustomerPhone corrects a saved customer's mobile number (a digit typed wrong at the stall). The
+// number is cleaned like any other and must not belong to another customer, as their own number or as a
+// shop number. The new number is not proven, so the WhatsApp check and the staff check are cleared, messages
+// still queued for the old number are not sent, and a remark on the customer records the change.
+func (s *Service) ChangeCustomerPhone(ctx context.Context, id int64, countryCode, mobile string, uid int64) (db.Customer, error) {
+	cc, m, err := NormalizePhone(countryCode, mobile)
+	if err != nil {
+		return db.Customer{}, err
+	}
+	var out db.Customer
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		old, err := q.GetCustomer(ctx, id)
+		if err != nil {
+			return err
+		}
+		if old.CountryCode == cc && old.Mobile == m {
+			out = old
+			return nil
+		}
+		if other, err := q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: cc, Mobile: m}); err == nil {
+			return conflictf("+%s %s is already the number of %s", cc, m, other.Name)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if k, err := q.GetContactByPhone(ctx, db.GetContactByPhoneParams{CountryCode: cc, Mobile: m}); err == nil {
+			if k.CustomerID == id {
+				return conflictf("+%s %s is already one of this customer's shop numbers; remove it there first", cc, m)
+			}
+			return conflictf("+%s %s is already a shop number of %s", cc, m, k.CustomerName)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if out, err = q.ChangeCustomerPhone(ctx, db.ChangeCustomerPhoneParams{ID: id, CountryCode: cc, Mobile: m}); err != nil {
+			return err
+		}
+		if err := q.SkipQueuedForNumber(ctx, db.SkipQueuedForNumberParams{
+			CustomerID: pgtype.Int8{Int64: id, Valid: true}, OldNumber: WhatsAppNumber(old.CountryCode, old.Mobile),
+		}); err != nil {
+			return err
+		}
+		_, err = q.AddCustomerRemark(ctx, db.AddCustomerRemarkParams{
+			CustomerID: id,
+			Body: fmt.Sprintf("Mobile number changed from +%s %s to +%s %s. It needs a new WhatsApp code to count as checked.",
+				old.CountryCode, old.Mobile, cc, m),
+			CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+		})
+		return err
+	})
+	return out, mapErr(err)
+}
+
 func (s *Service) UpdateCustomer(ctx context.Context, id int64, in CustomerInput) (db.Customer, error) {
 	in, err := checkCustomer(in)
 	if err != nil {

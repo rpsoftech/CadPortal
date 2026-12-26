@@ -402,3 +402,15 @@ UPDATE master_designs SET locked_metal_id = sqlc.narg(metal_id), updated_at = no
 
 -- name: ListDesignLocks :many
 SELECT d.id, m.code FROM master_designs d JOIN metals m ON m.id = d.locked_metal_id WHERE d.id = ANY(@ids::bigint[]);
+
+-- name: ChangeCustomerPhone :one
+-- A corrected number has not been proven: it loses the WhatsApp check, the reachability seen on the old
+-- number and the staff check against the visiting card, until they are done again for the new one.
+UPDATE customers SET country_code = @country_code, mobile = @mobile,
+    whatsapp_verified_at = NULL, whatsapp_status = 'unknown', staff_checked_by = NULL, staff_checked_at = NULL
+WHERE id = @id RETURNING *;
+
+-- name: SkipQueuedForNumber :exec
+-- Messages still waiting for a customer's old number are not sent to it once the number is corrected.
+UPDATE whatsapp_outbox SET status = 'skipped', error = 'the customer''s number was changed before it was sent'
+WHERE customer_id = @customer_id AND status = 'queued' AND @old_number::text = ANY (to_numbers);
