@@ -688,7 +688,32 @@ type CustomerMatch struct {
 	Contacts       []ContactNumber `json:"contacts,omitempty"`
 	// Visited says whether the customer is already a visitor of the exhibition the lookup named.
 	Visited *bool `json:"visited,omitempty"`
+	// The newest remarks, the liked designs and the newest orders, so reception sees the history at once
+	// (Keyur, Dec 26). Orders carry what was asked for, never prices.
+	Remarks []RemarkBrief                  `json:"last_remarks,omitempty"`
+	Liked   []LikedBrief                   `json:"liked_designs,omitempty"`
+	Orders  []db.CustomerOrderSummariesRow `json:"recent_orders,omitempty"`
 }
+
+// RemarkBrief is one remark as the reception summary shows it.
+type RemarkBrief struct {
+	Body           string    `json:"body"`
+	By             string    `json:"by"`
+	ExhibitionName string    `json:"exhibition_name"`
+	At             time.Time `json:"at"`
+}
+
+// LikedBrief is one liked design as the reception summary shows it.
+type LikedBrief struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// How much history the reception summary carries.
+const (
+	lookupRemarks = 3
+	lookupOrders  = 5
+)
 
 // ContactNumber is one of a shop's other numbers, as the reception summary shows it.
 type ContactNumber struct {
@@ -713,6 +738,31 @@ func (s *Service) LookupVisitor(ctx context.Context, countryCode, mobile string,
 	m.Contacts = make([]ContactNumber, 0, len(ks))
 	for _, k := range ks {
 		m.Contacts = append(m.Contacts, ContactNumber{Name: k.Name, Role: k.Role, CountryCode: k.CountryCode, Mobile: k.Mobile})
+	}
+	rs, err := s.Q.ListCustomerRemarks(ctx, m.ID)
+	if err != nil {
+		return CustomerMatch{}, err
+	}
+	m.Remarks = []RemarkBrief{}
+	for _, r := range rs {
+		if r.Body == otpSkippedNotice { // the automatic "saved without a code" note is not history
+			continue
+		}
+		if len(m.Remarks) == lookupRemarks {
+			break
+		}
+		m.Remarks = append(m.Remarks, RemarkBrief{Body: r.Body, By: r.CreatedByName, ExhibitionName: r.ExhibitionName, At: r.CreatedAt.Time})
+	}
+	ls, err := s.Q.ListLikedDesigns(ctx, m.ID)
+	if err != nil {
+		return CustomerMatch{}, err
+	}
+	m.Liked = make([]LikedBrief, 0, len(ls))
+	for _, l := range ls {
+		m.Liked = append(m.Liked, LikedBrief{Code: l.Code, Name: l.Name})
+	}
+	if m.Orders, err = s.Q.CustomerOrderSummaries(ctx, db.CustomerOrderSummariesParams{CustomerID: m.ID, Lim: lookupOrders}); err != nil {
+		return CustomerMatch{}, err
 	}
 	if exhibitionID > 0 {
 		v, err := s.Q.VisitExists(ctx, db.VisitExistsParams{ExhibitionID: exhibitionID, CustomerID: m.ID})

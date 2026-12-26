@@ -402,6 +402,62 @@ func (q *Queries) CreateExhibitionOrder(ctx context.Context, arg CreateExhibitio
 	return i, err
 }
 
+const customerOrderSummaries = `-- name: CustomerOrderSummaries :many
+SELECT o.id, o.number, o.status, o.created_at, e.name AS exhibition_name,
+       COALESCE((SELECT sum(l.pieces) FROM exhibition_order_lines l WHERE l.order_id = o.id), 0)::int AS pieces,
+       COALESCE((SELECT string_agg(l.design_code || ' × ' || l.pieces || ' ' || l.purity, ', ' ORDER BY l.position)
+                 FROM exhibition_order_lines l WHERE l.order_id = o.id), '')::text AS items
+FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
+WHERE o.customer_id = $1
+ORDER BY o.seq DESC
+LIMIT $2
+`
+
+type CustomerOrderSummariesParams struct {
+	CustomerID int64 `json:"customer_id"`
+	Lim        int32 `json:"lim"`
+}
+
+type CustomerOrderSummariesRow struct {
+	ID             int64              `json:"id"`
+	Number         string             `json:"number"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExhibitionName string             `json:"exhibition_name"`
+	Pieces         int32              `json:"pieces"`
+	Items          string             `json:"items"`
+}
+
+// A customer's exhibition orders for the reception summary, newest first: what was asked for as
+// "code × pieces purity" lines, the pieces in all, and the exhibition. No prices or weights.
+func (q *Queries) CustomerOrderSummaries(ctx context.Context, arg CustomerOrderSummariesParams) ([]CustomerOrderSummariesRow, error) {
+	rows, err := q.db.Query(ctx, customerOrderSummaries, arg.CustomerID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomerOrderSummariesRow
+	for rows.Next() {
+		var i CustomerOrderSummariesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ExhibitionName,
+			&i.Pieces,
+			&i.Items,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteCustomerContact = `-- name: DeleteCustomerContact :execrows
 DELETE FROM customer_contacts WHERE id = $1 AND customer_id = $2
 `
@@ -470,6 +526,61 @@ func (q *Queries) ExhibitionBroadcastNumbers(ctx context.Context, exhibitionID i
 		return nil, err
 	}
 	return items, nil
+}
+
+const exhibitionDayStats = `-- name: ExhibitionDayStats :one
+SELECT
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = $1::bigint
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date))::int AS visitors,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = $1::bigint
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date)
+      AND (c.created_at AT TIME ZONE $3::text)::date = (v.first_seen_at AT TIME ZONE $3::text)::date)::int AS new_visitors,
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = $1::bigint AND v.interest = 'interested'
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date))::int AS interested,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = $1::bigint AND c.card_photo_key = ''
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date))::int AS no_card,
+  (SELECT count(*) FROM exhibition_orders o
+    WHERE o.exhibition_id = $1::bigint AND o.status <> 'dropped'
+      AND ($2::date IS NULL OR (o.created_at AT TIME ZONE $3::text)::date = $2::date))::int AS orders,
+  (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l JOIN exhibition_orders o ON o.id = l.order_id
+    WHERE o.exhibition_id = $1::bigint AND o.status <> 'dropped'
+      AND ($2::date IS NULL OR (o.created_at AT TIME ZONE $3::text)::date = $2::date))::int AS pieces
+`
+
+type ExhibitionDayStatsParams struct {
+	ExhibitionID int64       `json:"exhibition_id"`
+	Day          pgtype.Date `json:"day"`
+	Tz           string      `json:"tz"`
+}
+
+type ExhibitionDayStatsRow struct {
+	Visitors    int32 `json:"visitors"`
+	NewVisitors int32 `json:"new_visitors"`
+	Interested  int32 `json:"interested"`
+	NoCard      int32 `json:"no_card"`
+	Orders      int32 `json:"orders"`
+	Pieces      int32 `json:"pieces"`
+}
+
+// The reception dashboard's counts for one day (in the given time zone), or every day when day is null.
+// A visitor counts on the day they were first marked at this exhibition; "new" means their customer record
+// was made that same day, the rest were already in the list (an earlier exhibition, the sheet import).
+func (q *Queries) ExhibitionDayStats(ctx context.Context, arg ExhibitionDayStatsParams) (ExhibitionDayStatsRow, error) {
+	row := q.db.QueryRow(ctx, exhibitionDayStats, arg.ExhibitionID, arg.Day, arg.Tz)
+	var i ExhibitionDayStatsRow
+	err := row.Scan(
+		&i.Visitors,
+		&i.NewVisitors,
+		&i.Interested,
+		&i.NoCard,
+		&i.Orders,
+		&i.Pieces,
+	)
+	return i, err
 }
 
 const findDesignForOrder = `-- name: FindDesignForOrder :one

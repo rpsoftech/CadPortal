@@ -1,4 +1,6 @@
+import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Subscription, catchError, debounceTime, merge, of, switchMap } from 'rxjs';
 import {
@@ -85,6 +87,8 @@ export interface CustomerDialogResult extends Customer {
 @Component({
   selector: 'app-customer-dialog',
   imports: [
+    DatePipe,
+    RouterLink,
     ReactiveFormsModule,
     MatButtonModule,
     MatCheckboxModule,
@@ -193,6 +197,41 @@ export interface CustomerDialogResult extends Customer {
                 </ul>
               }
               <p>Visiting card: {{ f.card_photo_key ? 'photo saved' : 'no photo yet' }}</p>
+              @if (f.recent_orders?.length) {
+                <p>Orders:</p>
+                <ul>
+                  @for (o of f.recent_orders; track o.id) {
+                    <li>
+                      <a [routerLink]="['/exhibition-orders', o.id]" class="mono">{{ o.number }}</a>
+                      {{ o.exhibition_name }} · {{ o.created_at | date: 'd MMM' }} ·
+                      {{ o.pieces }} pcs{{ o.status === 'dropped' ? ' · dropped' : '' }}:
+                      {{ o.items }}
+                    </li>
+                  }
+                </ul>
+              }
+              @if (f.liked_designs?.length) {
+                <p>
+                  Liked:
+                  @for (l of f.liked_designs; track l.code; let last = $last) {
+                    <span class="mono">{{ l.code }}</span>{{ last ? '' : ', ' }}
+                  }
+                </p>
+              }
+              @if (f.last_remarks?.length) {
+                <p>Last remarks:</p>
+                <ul>
+                  @for (r of f.last_remarks; track $index) {
+                    <li>
+                      {{ r.body }}
+                      <span class="muted"
+                        >({{ r.by || 'staff' }}, {{ r.at | date: 'd MMM'
+                        }}{{ r.exhibition_name ? ', ' + r.exhibition_name : '' }})</span
+                      >
+                    </li>
+                  }
+                </ul>
+              }
               <p>
                 @if (!visitExhibitionId()) {
                   Visit: not marked for an exhibition.

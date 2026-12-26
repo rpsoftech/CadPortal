@@ -31,6 +31,7 @@ import {
   CustomerDialogResult,
 } from './customer-dialog.component';
 import { receptionNext } from './reception-next';
+import { DayCounterComponent } from './day-counter.component';
 import { ExhibitionDialogComponent } from './exhibition-dialog.component';
 
 /**
@@ -41,6 +42,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
   selector: 'app-exhibition-detail',
   imports: [
     DatePipe,
+    DayCounterComponent,
     ReactiveFormsModule,
     RouterLink,
     MatButtonModule,
@@ -75,6 +77,8 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
           }
           <a matButton="filled" [routerLink]="['/exhibitions', e.id, 'orders', 'new']">New order</a>
         </div>
+
+        <app-day-counter [exhibitionId]="e.id" [day]="day()" [reload]="reload()" />
 
         <mat-tab-group [selectedIndex]="tab() === 'visitors' ? 1 : 0">
           <mat-tab label="Orders">
@@ -290,7 +294,7 @@ export class ExhibitionDetailComponent {
   protected readonly sending = signal(false);
   protected readonly sentCount = signal(0);
   protected readonly sendTotal = signal(0);
-  private readonly reload = signal(0);
+  protected readonly reload = signal(0);
 
   protected readonly ex = rxResource({
     params: () => ({ id: +this.id(), r: this.reload() }),

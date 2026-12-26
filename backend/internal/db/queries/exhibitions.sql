@@ -418,3 +418,40 @@ WHERE id = @id RETURNING *;
 -- Messages still waiting for a customer's old number are not sent to it once the number is corrected.
 UPDATE whatsapp_outbox SET status = 'skipped', error = 'the customer''s number was changed before it was sent'
 WHERE customer_id = @customer_id AND status = 'queued' AND @old_number::text = ANY (to_numbers);
+
+-- name: ExhibitionDayStats :one
+-- The reception dashboard's counts for one day (in the given time zone), or every day when day is null.
+-- A visitor counts on the day they were first marked at this exhibition; "new" means their customer record
+-- was made that same day, the rest were already in the list (an earlier exhibition, the sheet import).
+SELECT
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = @exhibition_id::bigint
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS visitors,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = @exhibition_id::bigint
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date)
+      AND (c.created_at AT TIME ZONE @tz::text)::date = (v.first_seen_at AT TIME ZONE @tz::text)::date)::int AS new_visitors,
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = @exhibition_id::bigint AND v.interest = 'interested'
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS interested,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = @exhibition_id::bigint AND c.card_photo_key = ''
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS no_card,
+  (SELECT count(*) FROM exhibition_orders o
+    WHERE o.exhibition_id = @exhibition_id::bigint AND o.status <> 'dropped'
+      AND (sqlc.narg(day)::date IS NULL OR (o.created_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS orders,
+  (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l JOIN exhibition_orders o ON o.id = l.order_id
+    WHERE o.exhibition_id = @exhibition_id::bigint AND o.status <> 'dropped'
+      AND (sqlc.narg(day)::date IS NULL OR (o.created_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS pieces;
+
+-- name: CustomerOrderSummaries :many
+-- A customer's exhibition orders for the reception summary, newest first: what was asked for as
+-- "code × pieces purity" lines, the pieces in all, and the exhibition. No prices or weights.
+SELECT o.id, o.number, o.status, o.created_at, e.name AS exhibition_name,
+       COALESCE((SELECT sum(l.pieces) FROM exhibition_order_lines l WHERE l.order_id = o.id), 0)::int AS pieces,
+       COALESCE((SELECT string_agg(l.design_code || ' × ' || l.pieces || ' ' || l.purity, ', ' ORDER BY l.position)
+                 FROM exhibition_order_lines l WHERE l.order_id = o.id), '')::text AS items
+FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
+WHERE o.customer_id = $1
+ORDER BY o.seq DESC
+LIMIT sqlc.arg(lim);
