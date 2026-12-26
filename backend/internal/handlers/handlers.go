@@ -33,9 +33,12 @@ type H struct {
 	// Session looks up the login a token belongs to and ends it when it has been idle too long or signed out.
 	// Nil means no lookup (tests); main sets it to the service's CheckSession.
 	Session auth.SessionChecker
-	// TokenTTL is how long a login token lives (0 = DefaultTokenTTL). This is the absolute cap on a
-	// session: the idle timeout can end it sooner, but nothing extends it.
+	// TokenTTL is how long a login token lives (0 = DefaultTokenTTL). The idle timeout can end a login
+	// sooner; renewing (POST /auth/refresh) moves its end while it is in use, up to SessionMax.
 	TokenTTL time.Duration
+	// SessionMax is the longest a login can be kept going by renewing it (POST /auth/refresh) while it is in
+	// use; 0 means DefaultSessionMax. Below TokenTTL it counts as TokenTTL, which turns renewing off.
+	SessionMax time.Duration
 	// IdleTimeoutMinutes is told to the web app (GET /auth/config), which signs the user out after this
 	// long without activity. 0 = never. The server does not enforce it: the token expiry does.
 	IdleTimeoutMinutes int
@@ -50,6 +53,7 @@ type H struct {
 const (
 	DefaultMaxUploadBytes = 512 << 20
 	DefaultTokenTTL       = 8 * time.Hour
+	DefaultSessionMax     = 7 * 24 * time.Hour
 	maxJSONBody           = 16 << 10 // auth payloads are tiny; refuse anything bigger
 )
 
@@ -79,6 +83,7 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/auth/me", signedIn, h.me)
 	v1.POST("/auth/change-password", signedIn, h.changePassword)
 	v1.POST("/auth/logout", signedIn, h.logout)
+	v1.POST("/auth/refresh", signedIn, h.refresh)
 	v1.GET("/auth/config", h.authConfig)
 	v1.POST("/auth/forgot-password", h.forgotPassword)
 	v1.POST("/auth/reset-password", h.resetWithToken)

@@ -148,6 +148,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	sessionMax, err := sessionMaxDuration(os.Getenv("SESSION_MAX_HOURS"))
+	if err != nil {
+		return err
+	}
 	sender, baseURL, err := mailConfig(os.Getenv)
 	if err != nil {
 		return err
@@ -234,7 +238,7 @@ func run() error {
 	r.Use(logx.Middleware(logger), (&alert.ErrorWatch{N: notifier}).Middleware(), logx.Recovery(logger))
 	(&handlers.H{
 		S: svc, JWTSecret: []byte(jwtSecret), Validate: svc.ValidateToken, Session: svc.CheckSession, LocalFiles: localStore,
-		TokenTTL: sessionTTL, IdleTimeoutMinutes: idleMinutes,
+		TokenTTL: sessionTTL, SessionMax: sessionMax, IdleTimeoutMinutes: idleMinutes,
 	}).Register(r)
 
 	srv := &http.Server{
@@ -543,7 +547,8 @@ func idleTimeoutMinutes(v string) (int, error) {
 	return n, nil
 }
 
-// sessionDuration parses SESSION_HOURS: the absolute lifetime of a login, however active the user is.
+// sessionDuration parses SESSION_HOURS: how long a login token lasts. While the user is active the web app
+// renews it before it runs out, up to SESSION_MAX_HOURS after sign-in.
 // Empty means handlers.DefaultTokenTTL (8 hours).
 func sessionDuration(v string) (time.Duration, error) {
 	if strings.TrimSpace(v) == "" {
@@ -552,6 +557,20 @@ func sessionDuration(v string) (time.Duration, error) {
 	n, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil || n < 1 || n > 720 {
 		return 0, fmt.Errorf("SESSION_HOURS must be a whole number of hours from 1 to 720, got %q", v)
+	}
+	return time.Duration(n) * time.Hour, nil
+}
+
+// sessionMaxDuration parses SESSION_MAX_HOURS: how long a login in use can be kept going by renewing its
+// token, counted from sign-in. Empty means handlers.DefaultSessionMax (7 days); a value at or below
+// SESSION_HOURS turns renewing off, so a login ends SESSION_HOURS after sign-in as before.
+func sessionMaxDuration(v string) (time.Duration, error) {
+	if strings.TrimSpace(v) == "" {
+		return handlers.DefaultSessionMax, nil
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 1 || n > 2160 {
+		return 0, fmt.Errorf("SESSION_MAX_HOURS must be a whole number of hours from 1 to 2160, got %q", v)
 	}
 	return time.Duration(n) * time.Hour, nil
 }

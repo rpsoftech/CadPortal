@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +158,108 @@ func TestChangingThePasswordGivesANewLogin(t *testing.T) {
 	}
 	if w := do(r, "GET", "/api/v1/auth/me", old, "", nil); w.Code != 401 {
 		t.Errorf("the old token after a password change: %d", w.Code)
+	}
+}
+
+// sessionTimes reads a login's sign-in time and end from its row.
+func sessionTimes(t *testing.T, svc *service.Service, sid string) (created, expires time.Time) {
+	t.Helper()
+	if err := svc.Pool.QueryRow(context.Background(),
+		`SELECT created_at, expires_at FROM sessions WHERE id = $1`, sid).Scan(&created, &expires); err != nil {
+		t.Fatal(err)
+	}
+	return created, expires
+}
+
+func refreshed(t *testing.T, r interface {
+	ServeHTTP(http.ResponseWriter, *http.Request)
+}, tok string) (string, time.Time) {
+	t.Helper()
+	w := do(r, "POST", "/api/v1/auth/refresh", tok, "", nil)
+	if w.Code != 200 {
+		t.Fatalf("refresh: %d %s", w.Code, w.Body)
+	}
+	var out struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+		User      struct {
+			Email string `json:"email"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Token == "" || out.User.Email == "" {
+		t.Fatalf("refresh answer: %v %s", err, w.Body)
+	}
+	return "Bearer " + out.Token, out.ExpiresAt
+}
+
+func TestRefreshKeepsALoginInUseGoing(t *testing.T) {
+	r, svc := newAuthEnv(t)
+	mkUser(t, svc, "dana@example.com", "designer")
+	tok := bearer(t, r, "dana@example.com")
+	sid := sessionOf(t, tok)
+	// Signed in 7 hours ago, 10 minutes left of the 8 hour token.
+	if _, err := svc.Pool.Exec(context.Background(), `UPDATE sessions SET created_at = now() - interval '7 hours',
+		expires_at = now() + interval '10 minutes' WHERE id = $1`, sid); err != nil {
+		t.Fatal(err)
+	}
+	fresh, exp := refreshed(t, r, tok)
+	if sessionOf(t, fresh) != sid {
+		t.Errorf("the new token must belong to the same login")
+	}
+	if left := time.Until(exp); left < 7*time.Hour+50*time.Minute || left > 8*time.Hour+time.Minute {
+		t.Errorf("renewed end is %v away, want about 8 hours", left)
+	}
+	if _, rowEnd := sessionTimes(t, svc, sid); rowEnd.Sub(exp).Abs() > time.Second {
+		t.Errorf("the token ends %v but its login ends %v", exp, rowEnd)
+	}
+	if w := do(r, "GET", "/api/v1/auth/me", fresh, "", nil); w.Code != 200 {
+		t.Errorf("the renewed token: %d", w.Code)
+	}
+	// Signing out ends the renewed login at once, with either token.
+	if w := do(r, "POST", "/api/v1/auth/logout", fresh, "", nil); w.Code != 204 {
+		t.Fatalf("logout: %d", w.Code)
+	}
+	for _, tk := range []string{fresh, tok} {
+		if w := do(r, "POST", "/api/v1/auth/refresh", tk, "", nil); w.Code != 401 {
+			t.Errorf("refresh after signing out: %d, want 401", w.Code)
+		}
+	}
+}
+
+func TestRefreshStopsAtTheMaximum(t *testing.T) {
+	r, svc := newAuthEnv(t)
+	mkUser(t, svc, "dana@example.com", "designer")
+	tok := bearer(t, r, "dana@example.com")
+	sid := sessionOf(t, tok)
+	// Signed in 7 days less 1 hour ago (the default maximum is 7 days), 20 minutes left.
+	if _, err := svc.Pool.Exec(context.Background(), `UPDATE sessions SET created_at = now() - interval '167 hours',
+		expires_at = now() + interval '20 minutes' WHERE id = $1`, sid); err != nil {
+		t.Fatal(err)
+	}
+	_, exp := refreshed(t, r, tok)
+	created, _ := sessionTimes(t, svc, sid)
+	if want := created.Add(DefaultSessionMax); exp.Sub(want).Abs() > time.Second {
+		t.Errorf("renewed end %v, want the maximum %v", exp, want)
+	}
+	// Past the maximum the end does not move, and never moves back.
+	if _, err := svc.Pool.Exec(context.Background(), `UPDATE sessions SET created_at = now() - interval '200 hours',
+		expires_at = now() + interval '5 minutes' WHERE id = $1`, sid); err != nil {
+		t.Fatal(err)
+	}
+	_, before := sessionTimes(t, svc, sid)
+	_, exp = refreshed(t, r, tok)
+	if exp.Sub(before).Abs() > time.Second {
+		t.Errorf("past the maximum the end moved: %v to %v", before, exp)
+	}
+}
+
+func TestRefreshRefusesAnIdleLogin(t *testing.T) {
+	r, svc := newAuthEnv(t)
+	mkUser(t, svc, "dana@example.com", "designer")
+	tok := bearer(t, r, "dana@example.com")
+	makeIdle(t, svc, sessionOf(t, tok))
+	w := do(r, "POST", "/api/v1/auth/refresh", tok, "", nil)
+	if w.Code != 401 || !strings.Contains(w.Body.String(), auth.CodeIdleTimeout) {
+		t.Errorf("refresh of an idle login: %d %s, want 401 idle_timeout", w.Code, w.Body)
 	}
 }

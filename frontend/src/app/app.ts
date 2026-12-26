@@ -9,6 +9,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter } from 'rxjs';
 import { AuthService } from './core/auth.service';
 import { IdleService } from './core/idle.service';
+import { SessionRenewService } from './core/session-renew.service';
 import { ChangePasswordDialogComponent } from './shared/change-password-dialog.component';
 
 @Component({
@@ -161,6 +162,8 @@ export class App {
   private readonly snack = inject(MatSnackBar);
   /** Instantiated here so the idle sign-out watches every signed-in screen. */
   private readonly idle = inject(IdleService);
+  /** Instantiated here so a login in use is renewed before its token runs out, on every screen. */
+  private readonly renewal = inject(SessionRenewService);
 
   constructor() {
     // After a route change, move focus to the page heading and announce the page title, so keyboard and

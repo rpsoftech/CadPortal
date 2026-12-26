@@ -213,3 +213,15 @@ func TestRequireChecksTheSession(t *testing.T) {
 		t.Errorf("no checker means no lookup: %d", code)
 	}
 }
+
+func TestIssueSessionUntilEndsWhenTold(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	tok, exp, err := IssueSessionUntil([]byte("k"), "1", "s", Designer, now, now.Add(time.Hour))
+	if err != nil || tok == "" || !exp.Equal(now.Add(time.Hour)) {
+		t.Errorf("IssueSessionUntil: %q %v %v", tok, exp, err)
+	}
+	var cl Claims
+	if _, _, err := jwt.NewParser().ParseUnverified(tok, &cl); err != nil || !cl.ExpiresAt.Time.Equal(exp) || cl.SessionID != "s" {
+		t.Errorf("claims: %+v %v", cl, err)
+	}
+}
