@@ -1,3 +1,5 @@
+import { firstValueFrom } from 'rxjs';
+import { HttpEventType } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import { Component, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
@@ -13,6 +15,8 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { toApiError } from '../../core/errors';
+import { CardCropData, CardCropDialogComponent } from '../../shared/card-crop-dialog.component';
+import { UPLOAD_IDLE, UploadView, uploadView } from '../../shared/upload-view';
 import {
   Customer,
   CustomerDetail,
@@ -102,9 +106,31 @@ import {
           capture="environment"
           (change)="cardPhoto(c, $event)"
         />
-        <button matButton="outlined" type="button" (click)="cardInput.click()">
+        <button
+          matButton="outlined"
+          type="button"
+          (click)="cardInput.click()"
+          [disabled]="cardUpload().busy"
+        >
           {{ c.card_photo_url ? 'Replace the photo' : 'Add a photo' }}
         </button>
+        @if (cardUpload(); as u) {
+          @if (u.busy) {
+            <div class="upload" role="status" aria-live="polite">
+              <span>{{ u.label }}</span>
+              <mat-progress-bar
+                aria-label="Upload progress"
+                [mode]="u.progress === null ? 'indeterminate' : 'determinate'"
+                [value]="u.progress ?? 0"
+              />
+            </div>
+          } @else if (u.error) {
+            <div class="error-box" role="alert">
+              The photo was not saved: {{ u.error }}
+              <button matButton type="button" (click)="retryCardPhoto(c)">Try again</button>
+            </div>
+          }
+        }
 
         <h2>Other numbers of this shop</h2>
         <app-shop-contacts [customerId]="c.id" [contacts]="c.contacts" (changed)="refresh()" />
@@ -233,6 +259,13 @@ import {
     </div>
   `,
   styles: `
+    .upload {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 360px;
+      margin: 8px 0;
+    }
     .narrow {
       max-width: 800px;
     }
@@ -299,10 +332,52 @@ export class CustomerDetailComponent {
     this.api.setOptOut(c.id, optOut).subscribe(this.done);
   }
 
-  cardPhoto(c: CustomerDetail, ev: Event): void {
-    const file = (ev.target as HTMLInputElement).files?.[0];
+  /** The visiting card photo on its way: shown as a bar with the percentage, and an error with Try again. */
+  protected readonly cardUpload = signal<UploadView>(UPLOAD_IDLE);
+  private cardFile: File | null = null;
+
+  async cardPhoto(c: CustomerDetail, ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ''; // the same photo can be picked again
     if (!file) return;
-    this.api.uploadCardPhoto(c.id, file).subscribe(this.done);
+    // Crop to the card first (photos carry a lot of table and background), which also makes it small.
+    const cropped = await firstValueFrom(
+      this.dialog
+        .open<CardCropDialogComponent, CardCropData, File>(CardCropDialogComponent, {
+          data: { file },
+          maxWidth: '95vw',
+          autoFocus: false,
+        })
+        .afterClosed(),
+    );
+    if (!cropped) return;
+    this.cardFile = cropped;
+    this.sendCardPhoto(c);
+  }
+
+  retryCardPhoto(c: CustomerDetail): void {
+    if (this.cardFile) this.sendCardPhoto(c);
+  }
+
+  private sendCardPhoto(c: CustomerDetail): void {
+    const file = this.cardFile;
+    if (!file) return;
+    this.cardUpload.set(uploadView(0, file.size));
+    this.api.uploadCardPhoto(c.id, file).subscribe({
+      next: (ev) => {
+        if (ev.type === HttpEventType.UploadProgress)
+          this.cardUpload.set(uploadView(ev.loaded, ev.total ?? file.size));
+        else if (ev.type === HttpEventType.Response) {
+          this.cardUpload.set(UPLOAD_IDLE);
+          this.cardFile = null;
+          this.snack.open('Visiting card photo saved', 'OK', { duration: 3000 });
+          this.refresh();
+        }
+      },
+      error: async (e: unknown) =>
+        this.cardUpload.set({ ...UPLOAD_IDLE, error: (await toApiError(e)).message }),
+    });
   }
 
   like(c: CustomerDetail, scanned = false): void {
