@@ -2103,6 +2103,76 @@ paths:
                   pieces: {type: integer}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/stall-assets:
+    get:
+      tags: [Exhibitions]
+      summary: "Pictures reception shows visitors at this exhibition (stall roles)"
+      description: "Labelled pictures, such as QR codes for the announcement group, for saving the contact card or for a WhatsApp chat: the exhibition's own first, then the defaults shown at every exhibition (`default: true`). `view_url` shows the picture for a while."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      tags: [Exhibitions]
+      summary: "Add a picture for this exhibition (admin)"
+      description: "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label."
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: title, in: query, required: true, schema: {type: string, maxLength: 80}}]
+      requestBody:
+        required: true
+        content:
+          image/*:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/stall-assets:
+    get:
+      tags: [Exhibitions]
+      summary: "Pictures shown at every exhibition (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}}
+    post:
+      tags: [Exhibitions]
+      summary: "Add a picture shown at every exhibition (admin)"
+      description: "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label."
+      parameters: [{name: title, in: query, required: true, schema: {type: string, maxLength: 80}}]
+      requestBody:
+        required: true
+        content:
+          image/*:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/stall-assets/{id}:
+    delete:
+      tags: [Exhibitions]
+      summary: "Remove a stall picture (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {deleted: {type: boolean}}}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibitions/{id}/backup-slips.pdf:
     get:
       tags: [Exhibitions]

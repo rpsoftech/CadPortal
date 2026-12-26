@@ -85,4 +85,19 @@ func TestReceptionVisitOverHTTP(t *testing.T) {
 	if w := do(r, "GET", fmt.Sprintf("/api/v1/exhibitions/%d/day-stats?day=bad", e.ID), stall, "", nil); w.Code != 400 {
 		t.Errorf("bad day: %d", w.Code)
 	}
+
+	// Stall pictures: reception sees them, only an admin adds or removes them.
+	if w := do(r, "GET", fmt.Sprintf("/api/v1/exhibitions/%d/stall-assets", e.ID), stall, "", nil); w.Code != 200 {
+		t.Errorf("reception lists stall pictures: %d", w.Code)
+	}
+	for _, p := range []struct{ method, path string }{
+		{"POST", fmt.Sprintf("/api/v1/exhibitions/%d/stall-assets?title=x", e.ID)},
+		{"POST", "/api/v1/stall-assets?title=x"},
+		{"GET", "/api/v1/stall-assets"},
+		{"DELETE", "/api/v1/stall-assets/1"},
+	} {
+		if w := do(r, p.method, p.path, stall, "", nil); w.Code != 403 {
+			t.Errorf("reception %s %s: %d, want 403", p.method, p.path, w.Code)
+		}
+	}
 }

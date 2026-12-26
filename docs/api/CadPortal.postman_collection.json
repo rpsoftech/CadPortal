@@ -3613,6 +3613,130 @@
           "response": []
         },
         {
+          "name": "Pictures reception shows visitors at this exhibition (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/stall-assets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "stall-assets"
+              ],
+              "query": []
+            },
+            "description": "Labelled pictures, such as QR codes for the announcement group, for saving the contact card or for a WhatsApp chat: the exhibition's own first, then the defaults shown at every exhibition (`default: true`). `view_url` shows the picture for a while.\n\nResponses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Add a picture for this exhibition (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/stall-assets?title=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "stall-assets"
+              ],
+              "query": [
+                {
+                  "key": "title",
+                  "value": "",
+                  "disabled": false,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Pictures shown at every exhibition (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall-assets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall-assets"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK"
+          },
+          "response": []
+        },
+        {
+          "name": "Add a picture shown at every exhibition (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall-assets?title=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall-assets"
+              ],
+              "query": [
+                {
+                  "key": "title",
+                  "value": "",
+                  "disabled": false,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label.\n\nResponses: 201: Created; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a stall picture (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall-assets/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall-assets",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
           "name": "Blank paper order slips for when the internet is down (stall roles)",
           "request": {
             "method": "GET",
