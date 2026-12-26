@@ -4243,7 +4243,7 @@
                 }
               ]
             },
-            "description": "For prefilling a returning customer. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "For prefilling a returning customer as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },

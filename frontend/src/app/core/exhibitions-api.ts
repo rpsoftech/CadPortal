@@ -92,6 +92,8 @@ export interface Customer {
   created_at: string;
   /** Only when adding: the mobile number was already in the list (the record was not changed). */
   existing?: boolean;
+  /** Only from the phone lookup: the number is one of this shop's other numbers, not its own. */
+  matched_contact?: { name: string; role: string };
 }
 
 export interface CustomerInput {

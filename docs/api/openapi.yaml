@@ -2445,7 +2445,7 @@ paths:
     get:
       tags: [Exhibitions]
       summary: "The customer saved for a number (stall roles)"
-      description: "For prefilling a returning customer. 404 when the number is not in the list."
+      description: "For prefilling a returning customer as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. 404 when the number is not in the list."
       parameters: [{name: country_code, in: query, schema: {type: string, example: "91"}}, {name: mobile, in: query, required: true, schema: {type: string}}]
       responses:
         "200":
