@@ -116,6 +116,24 @@ func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip [
 	return out, nil
 }
 
+// OrderAutoSend says whether a new order's slip can go to the customer on WhatsApp right away (Keyur,
+// Dec 26: every order is sent its slip when it is made), and when not, why, in words for staff.
+func (s *Service) OrderAutoSend(ctx context.Context, d ExOrderDetail) (bool, string) {
+	switch {
+	case s.whatsApp(ctx) == nil:
+		return false, "WhatsApp sending is not set up, so the slip was not sent"
+	case d.Status == ExOrderDropped:
+		return false, "the order is dropped, so the slip was not sent"
+	case strings.TrimSpace(d.Customer.Mobile) == "":
+		return false, "the customer has no mobile number, so the slip was not sent"
+	case d.Customer.WhatsappOptOut:
+		return false, "the customer asked for no WhatsApp messages, so the slip was not sent"
+	case d.WhatsappSentAt != nil:
+		return false, "the slip was already sent"
+	}
+	return true, ""
+}
+
 // WhatsAppLog lists recent WhatsApp sends for the admin, newest first: codes (masked), welcomes,
 // contact cards, order slips and design lists, each with the WhatsApp server's reason when it failed.
 func (s *Service) WhatsAppLog(ctx context.Context, failedOnly bool, kind string, limit int) ([]db.ListWhatsappLogRow, error) {

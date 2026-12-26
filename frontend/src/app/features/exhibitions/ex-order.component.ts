@@ -343,6 +343,8 @@ export class ExOrderComponent {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
+  /** The order whose automatic slip send was looked at again already. */
+  private refreshedFor = 0;
 
   /** /exhibitions/:id/orders/new */
   readonly id = input<string>();
@@ -530,6 +532,18 @@ export class ExOrderComponent {
 
   private apply(o: ExOrder): void {
     this.order.set(o);
+    // A just-made order's slip is being sent: look again once, so the page shows "sent" or why not.
+    if (
+      !o.whatsapp_sent_at &&
+      !o.messages?.length &&
+      Date.now() - new Date(o.created_at).getTime() < 30_000 &&
+      this.refreshedFor !== o.id
+    ) {
+      this.refreshedFor = o.id;
+      setTimeout(() => {
+        if (this.order()?.id === o.id) this.load(o.id);
+      }, 5000);
+    }
     this.customer.set(o.customer);
     this.lines.clear();
     for (const l of o.lines) this.lines.push(this.newLine(l));
@@ -647,9 +661,21 @@ export class ExOrderComponent {
     req.subscribe({
       next: (saved) => {
         this.busy.set(false);
-        this.snack.open(o ? 'Saved' : `Order ${saved.number} saved`, 'OK', { duration: 3000 });
-        if (o) this.apply(saved);
-        else this.router.navigate(['/exhibition-orders', saved.id]);
+        if (o) {
+          this.snack.open('Saved', 'OK', { duration: 3000 });
+          this.apply(saved);
+          return;
+        }
+        // A new order's slip goes to the customer on WhatsApp straight away (or the note says why not).
+        const sending = saved.auto_send === 'sending';
+        this.snack.open(
+          sending
+            ? `Order ${saved.number} saved. The slip is on its way to the customer on WhatsApp.`
+            : `Order ${saved.number} saved.${saved.auto_send ? ' Note: ' + saved.auto_send + '.' : ''}`,
+          'OK',
+          { duration: sending ? 5000 : 10000 },
+        );
+        this.router.navigate(['/exhibition-orders', saved.id]);
       },
       error: async (e) => {
         this.error.set((await toApiError(e)).message);

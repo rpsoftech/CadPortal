@@ -708,6 +708,9 @@ type ExOrderDetail struct {
 	CreatedAt      time.Time                         `json:"created_at"`
 	CreatedByName  string                            `json:"created_by_name"`
 	Messages       []db.ListOrderWhatsappMessagesRow `json:"messages"`
+	// AutoSend, on a newly made order only, says whether its slip is on its way on WhatsApp
+	// ("sending") or why not.
+	AutoSend string `json:"auto_send,omitempty"`
 }
 
 // UnknownDesignsError lists the codes of an order that match no design, so staff can fix them all at once.

@@ -163,6 +163,8 @@ export interface ExOrder {
   whatsapp_sent_at: string | null;
   created_at: string;
   created_by_name: string;
+  /** On a newly made order: "sending" when its slip is on its way on WhatsApp, else why not. */
+  auto_send?: string;
   messages: WhatsAppMessage[];
 }
 

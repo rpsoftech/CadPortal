@@ -2138,7 +2138,7 @@ paths:
     post:
       tags: [Exhibitions]
       summary: "Take an order at the stall (stall roles)"
-      description: "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps."
+      description: "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps. The slip then goes to the customer on WhatsApp in the background, once; `auto_send` in the answer is `sending`, or why it was not sent (WhatsApp not set up, no mobile number, asked for no messages)."
       parameters: [{$ref: "#/components/parameters/Id"}]
       requestBody:
         required: true

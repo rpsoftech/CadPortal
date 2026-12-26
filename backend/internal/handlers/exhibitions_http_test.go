@@ -166,6 +166,9 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 	if w.Code != 201 || !strings.Contains(w.Body.String(), `"number":"EXO-0001"`) {
 		t.Fatalf("create order: %d %s", w.Code, w.Body)
 	}
+	if !strings.Contains(w.Body.String(), `"auto_send":"WhatsApp sending is not set up`) {
+		t.Errorf("with WhatsApp off the new order says the slip was not sent: %s", w.Body)
+	}
 	var o service.ExOrderDetail
 	json.Unmarshal(w.Body.Bytes(), &o)
 	opath := "/api/v1/exhibition-orders/" + itoa(o.ID)
@@ -196,6 +199,30 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 	}
 	if strings.Join(rec.to, ",") != "919876543210,919876543210" {
 		t.Errorf("sent to %v", rec.to)
+	}
+	// With WhatsApp on, a new order's slip goes to the customer straight after it is saved, once.
+	w = do(r, "POST", base+"/orders", stall, "application/json", good)
+	if w.Code != 201 || !strings.Contains(w.Body.String(), `"auto_send":"sending"`) {
+		t.Fatalf("new order with WhatsApp on: %d %s", w.Code, w.Body)
+	}
+	var o2 service.ExOrderDetail
+	json.Unmarshal(w.Body.Bytes(), &o2)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		d, err := svc.GetExhibitionOrder(ctx, o2.ID)
+		if err == nil && d.WhatsappSentAt != nil && len(d.Messages) == 1 && d.Messages[0].Status == "sent" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the new order's slip was not sent: %+v %v", d, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(rec.to) != 3 {
+		t.Errorf("slip sends = %d, want 3", len(rec.to))
+	}
+	if w := do(r, "POST", "/api/v1/exhibition-orders/"+itoa(o2.ID)+"/whatsapp", stall, "application/json", nil); w.Code != 409 {
+		t.Errorf("the button after the automatic send: %d", w.Code)
 	}
 
 	// Item tags (81 x 12 mm by default) for stall staff; unknown codes listed.
