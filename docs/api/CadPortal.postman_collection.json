@@ -3583,6 +3583,36 @@
           "response": []
         },
         {
+          "name": "Reception's today counter for an exhibition (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/day-stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "day-stats"
+              ],
+              "query": [
+                {
+                  "key": "day",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Counts for one `day` (2026-12-26, in EXHIBITION_TZ), or every day when `day` is empty. A visitor counts on the day they were first marked at this exhibition; `new_visitors` were added to the customer list that day, `returning` were already in it. `no_card` is visitors still without a visiting card photo. Orders and pieces leave dropped orders out. Counts only: no prices, costing or weights.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
           "name": "Blank paper order slips for when the internet is down (stall roles)",
           "request": {
             "method": "GET",
@@ -4295,7 +4325,7 @@
                 }
               ]
             },
-            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. It also carries their history for reception: the 3 newest `last_remarks` ([{body, by, exhibition_name, at}], the automatic note about a skipped WhatsApp code left out), `liked_designs` ([{code, name}]) and the 5 newest `recent_orders` ([{id, number, status, created_at, exhibition_name, pieces, items}], items reading like \"Lakshmiji-1-1 \u00d7 2 999, Ganesh-1-1 \u00d7 1 22K\"; no prices). 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },

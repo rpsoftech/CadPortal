@@ -72,4 +72,17 @@ func TestReceptionVisitOverHTTP(t *testing.T) {
 	if w := do(r, "POST", fmt.Sprintf("/api/v1/exhibitions/%d/visitors/%d", e.ID, c.ID+999), stall, "", nil); w.Code != 404 {
 		t.Errorf("unknown customer: %d", w.Code)
 	}
+
+	// Reception's today counter.
+	w = do(r, "GET", fmt.Sprintf("/api/v1/exhibitions/%d/day-stats?day=%s", e.ID, today), stall, "", nil)
+	var st struct {
+		Visitors  int `json:"visitors"`
+		Returning int `json:"returning"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &st) != nil || st.Visitors != 1 {
+		t.Errorf("day stats: %d %s", w.Code, w.Body)
+	}
+	if w := do(r, "GET", fmt.Sprintf("/api/v1/exhibitions/%d/day-stats?day=bad", e.ID), stall, "", nil); w.Code != 400 {
+		t.Errorf("bad day: %d", w.Code)
+	}
 }

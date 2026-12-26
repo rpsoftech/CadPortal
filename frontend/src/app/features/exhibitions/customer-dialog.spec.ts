@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,6 +45,7 @@ function mount(
     imports: [CustomerDialogComponent],
     providers: [
       provideZonelessChangeDetection(),
+      provideRouter([]),
       { provide: ExhibitionsApi, useValue: api },
       { provide: MatDialogRef, useValue: ref },
       { provide: MAT_DIALOG_DATA, useValue: data },
@@ -102,6 +104,44 @@ describe('new customer dialog: phone lookup', () => {
     expect(labels).not.toContain('City');
     expect(button('Save')).toBeUndefined();
     expect(button("Mark today's visit")).toBeDefined();
+  });
+
+  it('shows their orders (to open), liked designs and last remarks', () => {
+    const { c, fixture } = mount(() =>
+      of({
+        ...known,
+        visited: true,
+        recent_orders: [
+          {
+            id: 41,
+            number: 'EXO-0041',
+            status: 'asked',
+            created_at: '2026-12-26T10:00:00Z',
+            exhibition_name: 'GGJS',
+            pieces: 3,
+            items: 'Lakshmiji-1-1 × 2 999, Ganesh-1-1 × 1 22K',
+          },
+        ],
+        liked_designs: [{ code: 'Ganesh-1-1', name: 'Ganesh' }],
+        last_remarks: [
+          {
+            body: 'Wants 999 only',
+            by: 'Asha',
+            exhibition_name: 'GGJS',
+            at: '2026-12-26T10:00:00Z',
+          },
+        ],
+      }),
+    );
+    c.form.controls.mobile.setValue('9876511111');
+    vi.advanceTimersByTime(400);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const link = el.querySelector('a[href="/exhibition-orders/41"]');
+    expect(link?.textContent).toContain('EXO-0041');
+    expect(el.textContent).toContain('Lakshmiji-1-1 × 2 999, Ganesh-1-1 × 1 22K');
+    expect(el.textContent).toContain('Liked: Ganesh-1-1');
+    expect(el.textContent).toContain('Wants 999 only');
   });
 
   it("marks today's visit without changing the customer", () => {

@@ -44,6 +44,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.PUT("/exhibitions/:id/messages", admin, h.updateExhibitionMessages)
 	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
 	v1.GET("/exhibitions/:id/top-designs", stall, h.topDesigns)
+	v1.GET("/exhibitions/:id/day-stats", stall, h.dayStats)
 	v1.POST("/exhibitions/:id/top-designs/send", admin, h.sendTopDesigns)
 	v1.GET("/exhibitions/:id/backup-slips.pdf", stall, h.backupSlips)
 	v1.GET("/exhibitions/:id/visitors", stall, h.listVisitors)
@@ -174,6 +175,16 @@ func (h *H) createExhibition(c *gin.Context) {
 // currentExhibition is the exhibition on today (404 when none), which reception's add form offers to tick.
 func (h *H) currentExhibition(c *gin.Context) {
 	out, err := h.S.CurrentExhibition(c, time.Now())
+	respond(c, http.StatusOK, out, err)
+}
+
+// dayStats is reception's "today" counter: day (2026-12-26) or every day when empty.
+func (h *H) dayStats(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.ExhibitionDayStats(c, id, c.Query("day"))
 	respond(c, http.StatusOK, out, err)
 }
 

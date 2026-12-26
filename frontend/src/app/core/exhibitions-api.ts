@@ -100,6 +100,36 @@ export interface Customer {
   contacts?: ContactNumber[];
   /** Only from the phone lookup with an exhibition: already marked as its visitor. */
   visited?: boolean;
+  /** Only from the phone lookup: the newest remarks, newest first. */
+  last_remarks?: { body: string; by: string; exhibition_name: string; at: string }[];
+  /** Only from the phone lookup: designs they liked. */
+  liked_designs?: { code: string; name: string }[];
+  /** Only from the phone lookup: their newest orders and what was asked for (no prices). */
+  recent_orders?: OrderSummary[];
+}
+
+/** A customer's order as the reception summary shows it. */
+export interface OrderSummary {
+  id: number;
+  number: string;
+  status: 'asked' | 'dropped';
+  created_at: string;
+  exhibition_name: string;
+  pieces: number;
+  /** "Lakshmiji-1-1 × 2 999, Ganesh-1-1 × 1 22K" */
+  items: string;
+}
+
+/** Reception's today counter for an exhibition (day "" counts every day). */
+export interface DayStats {
+  day: string;
+  visitors: number;
+  new_visitors: number;
+  returning: number;
+  interested: number;
+  no_card: number;
+  orders: number;
+  pieces: number;
 }
 
 /** One of a shop's other numbers, as the reception summary shows it. */
@@ -411,6 +441,10 @@ export class ExhibitionsApi {
   }
   visitorPoster(id: number): Observable<Blob> {
     return this.http.get(`${BASE}/exhibitions/${id}/visitor-poster.pdf`, { responseType: 'blob' });
+  }
+  dayStats(id: number, day = ''): Observable<DayStats> {
+    const params = new HttpParams().set('day', day);
+    return this.http.get<DayStats>(`${BASE}/exhibitions/${id}/day-stats`, { params });
   }
   /** The exhibition on today (a 404 when none is on). */
   current(): Observable<Exhibition> {
