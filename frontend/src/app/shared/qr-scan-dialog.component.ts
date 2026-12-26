@@ -25,42 +25,39 @@ interface CanvasReader {
   decodeFromCanvas(canvas: HTMLCanvasElement): { getText(): string };
 }
 
+/** The aiming square's side, as a share of the camera frame's height; the scanner reads only that square. */
+export const AIM_SHARE = 0.8;
+
+/**
+ * The part of a camera picture the scanner reads: the square drawn on screen. The 4:3 frame shows the
+ * middle of the picture (object-fit: cover), and the square is AIM_SHARE of the frame's height, in
+ * the middle, so a QR code outside it (another tag in view) is never read. Sizes are in the picture's
+ * own pixels.
+ */
+export function readSquare(vw: number, vh: number): { sx: number; sy: number; side: number } {
+  const frame = 4 / 3;
+  const visH = vw / vh > frame ? vh : vw / frame; // the height of the part of the picture on screen
+  const side = visH * AIM_SHARE;
+  return { sx: (vw - side) / 2, sy: (vh - side) / 2, side };
+}
+
 /** How often a frame is read, in ms: fast enough to feel instant, light enough for a phone. */
 export const SCAN_EVERY_MS = 60;
-/** How long the camera stays on after the scanner closes, so the next scan starts at once. */
-export const CAMERA_KEEP_MS = 30_000;
 
-let warm: MediaStream | null = null;
-let releaseTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** The back camera, kept on for a short while between scans so reopening the scanner is instant. */
+/** The back camera, asking for a sharp picture and continuous focus where the camera offers them. */
 async function cameraStream(): Promise<MediaStream> {
-  if (releaseTimer) clearTimeout(releaseTimer);
-  releaseTimer = null;
-  if (warm?.getVideoTracks().some((t) => t.readyState === 'live')) return warm;
-  warm = await navigator.mediaDevices.getUserMedia({
+  const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
     audio: false,
   });
-  // Ask for continuous focus where the camera offers it, so a close tag comes into focus quickly.
-  const track = warm.getVideoTracks()[0];
   try {
-    await track?.applyConstraints({
-      advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
-    });
+    await stream
+      .getVideoTracks()[0]
+      ?.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] });
   } catch {
     // not every camera takes it
   }
-  return warm;
-}
-
-function releaseCameraSoon(): void {
-  if (releaseTimer) clearTimeout(releaseTimer);
-  releaseTimer = setTimeout(() => {
-    warm?.getTracks().forEach((t) => t.stop());
-    warm = null;
-    releaseTimer = null;
-  }, CAMERA_KEEP_MS);
+  return stream;
 }
 
 /** A short beep and buzz, so staff know the tag was read without looking. */
@@ -87,7 +84,8 @@ export function scanFeedback(): void {
 
 /**
  * Reads the QR code on a design tag with the phone's or tablet's camera. Uses the browser's own
- * barcode reader where there is one (Chrome on Android), otherwise ZXing on the middle of the frame.
+ * barcode reader where there is one (Chrome on Android), otherwise ZXing, and reads only the white
+ * square in the middle.
  * The camera needs https. By default the scanner closes with the first code it reads; continuous
  * mode keeps going and ignores the same code read again within two seconds.
  */
@@ -104,7 +102,9 @@ export function scanFeedback(): void {
       @if (error()) {
         <div class="error-box" role="alert">{{ error() }}</div>
       } @else {
-        <p class="muted">Hold the tag's QR code inside the square, about a hand's width away.</p>
+        <p class="hint">
+          Hold one tag's QR code inside the white square in the middle. Only the square is read.
+        </p>
       }
       @if (data.continuous && scanned().length) {
         <p role="status">
@@ -146,11 +146,16 @@ export function scanFeedback(): void {
       position: absolute;
       inset: 0;
       margin: auto;
-      width: 55%;
+      /* the same square the scanner reads: AIM_SHARE of the frame's height */
+      height: 80%;
       aspect-ratio: 1;
       border: 3px solid rgba(255, 255, 255, 0.85);
       border-radius: 10px;
       box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.25);
+    }
+    .hint {
+      font-weight: 500;
+      margin: 0;
     }
     .frame.hit .aim {
       border-color: #66bb6a;
@@ -165,6 +170,7 @@ export class QrScanDialogComponent implements AfterViewInit, OnDestroy {
   protected readonly scanned = signal<string[]>([]);
   protected readonly hit = signal(false);
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private stream: MediaStream | null = null;
   private last = '';
   private lastAt = 0;
   private closed = false;
@@ -177,10 +183,13 @@ export class QrScanDialogComponent implements AfterViewInit, OnDestroy {
       return;
     }
     try {
-      const stream = await cameraStream();
-      if (this.closed) return;
+      this.stream = await cameraStream();
+      if (this.closed) {
+        this.stopCamera();
+        return;
+      }
       const v = this.video().nativeElement;
-      v.srcObject = stream;
+      v.srcObject = this.stream;
       await v.play();
       const read = await this.reader(v);
       const tick = async () => {
@@ -200,34 +209,40 @@ export class QrScanDialogComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** A function that reads one frame and gives the code in it, or "". */
+  /** A function that reads the aiming square of one frame and gives the code in it, or "". */
   private async reader(v: HTMLVideoElement): Promise<() => Promise<string>> {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    // Copies only the square on screen into the canvas, scaled down: a QR code elsewhere in view is
+    // not read, and a small picture reads faster.
+    const grab = (): boolean => {
+      const w = v.videoWidth;
+      const h = v.videoHeight;
+      if (!ctx || !w || !h) return false;
+      const { sx, sy, side } = readSquare(w, h);
+      const out = Math.min(480, Math.round(side));
+      canvas.width = out;
+      canvas.height = out;
+      ctx.drawImage(v, sx, sy, side, side, 0, 0, out, out);
+      return true;
+    };
     const BD = (window as unknown as { BarcodeDetector?: new (o: object) => Detector })
       .BarcodeDetector;
     if (BD) {
       const detector = new BD({ formats: ['qr_code'] });
       return async () => {
+        if (!grab()) return '';
         try {
-          return (await detector.detect(v))[0]?.rawValue ?? '';
+          return (await detector.detect(canvas))[0]?.rawValue ?? '';
         } catch {
           return '';
         }
       };
     }
-    // ZXing reads the middle square of the frame, scaled down: much faster than the whole frame.
     const { BrowserQRCodeReader } = await import('@zxing/browser');
     const zx = new BrowserQRCodeReader() as unknown as CanvasReader;
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     return async () => {
-      const w = v.videoWidth;
-      const h = v.videoHeight;
-      if (!ctx || !w || !h) return '';
-      const side = Math.min(w, h) * 0.8;
-      const out = Math.min(480, Math.round(side));
-      canvas.width = out;
-      canvas.height = out;
-      ctx.drawImage(v, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
+      if (!grab()) return '';
       try {
         return zx.decodeFromCanvas(canvas).getText();
       } catch {
@@ -246,8 +261,10 @@ export class QrScanDialogComponent implements AfterViewInit, OnDestroy {
     scanFeedback();
     this.hit.set(true);
     if (!this.data.continuous) {
+      // One tag per scan: stop reading and turn the camera off, show green for a moment, then close.
       this.closed = true;
-      // A moment of green so the read is seen, then close with the code.
+      if (this.timer) clearTimeout(this.timer);
+      this.stopCamera();
       setTimeout(() => this.ref.close(code), 150);
       return;
     }
@@ -259,8 +276,13 @@ export class QrScanDialogComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
+    this.stopCamera();
+  }
+
+  private stopCamera(): void {
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
     const v = this.video()?.nativeElement;
     if (v) v.srcObject = null;
-    releaseCameraSoon();
   }
 }
