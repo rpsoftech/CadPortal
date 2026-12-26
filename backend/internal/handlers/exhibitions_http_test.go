@@ -224,6 +224,18 @@ func TestExhibitionsOverHTTP(t *testing.T) {
 	if w := do(r, "POST", "/api/v1/exhibition-orders/"+itoa(o2.ID)+"/whatsapp", stall, "application/json", nil); w.Code != 409 {
 		t.Errorf("the button after the automatic send: %d", w.Code)
 	}
+	// Staff can switch the send off for one order; nothing goes and the answer says so.
+	off := jsonBody(map[string]any{"customer_id": cid, "send_whatsapp": false, "lines": []map[string]any{{"design_code": "LAKSHMIJI-1-1", "pieces": 1, "purity": "999"}}})
+	w = do(r, "POST", base+"/orders", stall, "application/json", off)
+	if w.Code != 201 || !strings.Contains(w.Body.String(), `"auto_send":"Send on WhatsApp was off`) {
+		t.Fatalf("order with the send switched off: %d %s", w.Code, w.Body)
+	}
+	var o3 service.ExOrderDetail
+	json.Unmarshal(w.Body.Bytes(), &o3)
+	time.Sleep(300 * time.Millisecond)
+	if d, _ := svc.GetExhibitionOrder(ctx, o3.ID); d.WhatsappSentAt != nil || len(rec.to) != 3 {
+		t.Errorf("an order with the send off was sent: %v %v", d.WhatsappSentAt, rec.to)
+	}
 
 	// Item tags (81 x 12 mm by default) for stall staff; unknown codes listed.
 	if w := do(r, "POST", "/api/v1/exports/item-tags-pdf", stall, "application/json", jsonBody(map[string]any{"codes": []string{"lakshmiji-1-1"}, "copies": 2})); w.Code != 200 || !bytes.HasPrefix(w.Body.Bytes(), []byte("%PDF")) {

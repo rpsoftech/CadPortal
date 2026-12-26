@@ -144,7 +144,13 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
                         </td>
                         <td data-label="Pieces" class="num">{{ o.pieces }}</td>
                         <td data-label="WhatsApp">
-                          {{ o.whatsapp_sent_at ? 'sent' : 'not sent' }}
+                          @if (o.whatsapp_sent_at) {
+                            sent
+                          } @else if (o.status !== 'dropped') {
+                            <strong class="unsent-mark">Slip not sent</strong>
+                          } @else {
+                            not sent
+                          }
                         </td>
                         <td data-label="Taken">
                           {{ o.created_at | date: 'd MMM HH:mm' }} {{ o.created_by_name }}
@@ -244,6 +250,9 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
     }
     .q {
       min-width: 260px;
+    }
+    .unsent-mark {
+      color: #b45309;
     }
   `,
 })

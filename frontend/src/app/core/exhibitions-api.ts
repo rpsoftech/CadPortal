@@ -406,7 +406,13 @@ export class ExhibitionsApi {
   }
   createOrder(
     exhibitionId: number,
-    body: { customer_id: number; notes: string; lines: ExOrderLineInput[] },
+    body: {
+      customer_id: number;
+      notes: string;
+      lines: ExOrderLineInput[];
+      /** Send the slip on WhatsApp when saved (on unless staff turn it off). */
+      send_whatsapp?: boolean;
+    },
   ): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibitions/${exhibitionId}/orders`, body);
   }

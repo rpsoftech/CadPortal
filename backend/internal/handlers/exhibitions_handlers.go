@@ -290,7 +290,9 @@ func (h *H) createExOrder(c *gin.Context) {
 	if err == nil {
 		auditNote(c, "exhibition_order", idStr(out.ID), out.Number)
 		// The slip goes to the customer right away, once per order; the order page's button resends it.
-		if ok, why := h.S.OrderAutoSend(c, out); ok {
+		if in.SendWhatsApp != nil && !*in.SendWhatsApp {
+			out.AutoSend = "Send on WhatsApp was off, so the slip was not sent"
+		} else if ok, why := h.S.OrderAutoSend(c, out); ok {
 			out.AutoSend = "sending"
 			go h.autoSendOrder(out.ID, uid(c))
 		} else {

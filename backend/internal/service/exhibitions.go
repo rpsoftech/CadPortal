@@ -681,6 +681,9 @@ type ExOrderInput struct {
 	Notes      string             `json:"notes"`
 	Status     string             `json:"status"` // on update: asked or dropped; empty keeps it
 	Lines      []ExOrderLineInput `json:"lines"`
+	// SendWhatsApp, on a new order, is the order form's "Send the slip on WhatsApp" switch: on unless
+	// staff turn it off (missing counts as on).
+	SendWhatsApp *bool `json:"send_whatsapp,omitempty"`
 }
 
 type ExOrderLine struct {
