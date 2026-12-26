@@ -8,6 +8,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { AuthService } from './core/auth.service';
+import { AppUpdateService } from './core/app-update.service';
 import { IdleService } from './core/idle.service';
 import { ChangePasswordDialogComponent } from './shared/change-password-dialog.component';
 
@@ -161,6 +162,8 @@ export class App {
   private readonly snack = inject(MatSnackBar);
   /** Instantiated here so the idle sign-out watches every signed-in screen. */
   private readonly idle = inject(IdleService);
+  /** Instantiated here so an installed app offers to reload into a new deploy. */
+  private readonly updates = inject(AppUpdateService);
 
   constructor() {
     // After a route change, move focus to the page heading and announce the page title, so keyboard and
