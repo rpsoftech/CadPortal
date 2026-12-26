@@ -24,12 +24,17 @@ function mount(
   lookup: (cc: string, m: string) => unknown,
   data: object = { exhibitionId: 3 },
   admin = false,
+  today: object | null = null,
 ) {
   const api = {
     whatsappStatus: () =>
       of({ enabled: false, staff_otp_required: false, can_change_mobile: admin }),
     lookupCustomer: vi.fn(lookup),
     addCustomer: vi.fn(() => of({ ...known, existing: true })),
+    markVisit: vi.fn(() => of({ customer: known, already: false })),
+    current: vi.fn(() =>
+      today ? of(today) : throwError(() => new HttpErrorResponse({ status: 404 })),
+    ),
     updateCustomer: vi.fn(() => of(known)),
     changeCustomerMobile: vi.fn(() => of({ ...known, mobile: '9876511112' })),
   };
@@ -52,7 +57,11 @@ function mount(
     [...fixture.nativeElement.querySelectorAll('button')].find(
       (b: HTMLButtonElement) => b.textContent?.trim() === 'Save',
     ) as HTMLButtonElement;
-  return { fixture, c, api, ref, saveButton };
+  const button = (label: string) =>
+    [...fixture.nativeElement.querySelectorAll('button')].find(
+      (b: HTMLButtonElement) => b.textContent?.trim() === label,
+    ) as HTMLButtonElement | undefined;
+  return { fixture, c, api, ref, saveButton, button };
 }
 
 const notFound = () => throwError(() => new HttpErrorResponse({ status: 404 }));
@@ -69,15 +78,61 @@ describe('new customer dialog: phone lookup', () => {
     expect(labels.indexOf('Mobile number')).toBeLessThan(labels.indexOf('Name'));
   });
 
-  it('fills in a returning customer as soon as the number is typed', () => {
-    const { c, api, fixture } = mount(() => of(known));
+  it('shows a returning customer read-only as soon as the number is typed', () => {
+    const { c, api, fixture, button } = mount(() =>
+      of({
+        ...known,
+        visited: false,
+        contacts: [{ name: 'Ravi', role: 'manager', country_code: '91', mobile: '9876522222' }],
+      }),
+    );
     c.form.controls.mobile.setValue('9876511111');
     vi.advanceTimersByTime(400);
-    expect(api.lookupCustomer).toHaveBeenCalledWith('91', '9876511111');
-    expect(c.form.controls.name.value).toBe('Mehta Jewellers');
-    expect(c.form.controls.city.value).toBe('Rajkot');
+    expect(api.lookupCustomer).toHaveBeenCalledWith('91', '9876511111', 3);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Already in the list as Mehta Jewellers');
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Already in the list: Mehta Jewellers');
+    expect(text).toContain('Ravi (manager)');
+    expect(text).toContain('Visiting card: no photo yet');
+    expect(text).toContain('Not marked yet as a visitor');
+    // No editing from here: the detail fields and Save are gone, the visit button is offered.
+    const labels = [...fixture.nativeElement.querySelectorAll('mat-label')].map((l: Element) =>
+      l.textContent?.trim(),
+    );
+    expect(labels).not.toContain('City');
+    expect(button('Save')).toBeUndefined();
+    expect(button("Mark today's visit")).toBeDefined();
+  });
+
+  it("marks today's visit without changing the customer", () => {
+    const { c, api, ref } = mount(() => of({ ...known, visited: false }));
+    c.form.controls.mobile.setValue('9876511111');
+    vi.advanceTimersByTime(400);
+    c.markVisit();
+    expect(api.markVisit).toHaveBeenCalledWith(3, 7);
+    expect(api.updateCustomer).not.toHaveBeenCalled();
+    expect(api.addCustomer).not.toHaveBeenCalled();
+    expect(ref.close).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 7,
+        existing: true,
+        visit_exhibition_id: 3,
+        visit_already: false,
+      }),
+    );
+  });
+
+  it('says so when the visitor is already marked, and offers no second mark', () => {
+    const { c, fixture, button } = mount(() => of({ ...known, visited: true }), {
+      exhibitionId: 3,
+      exhibitionName: 'GGJS',
+    });
+    c.form.controls.mobile.setValue('9876511111');
+    vi.advanceTimersByTime(400);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Already marked as a visitor of GGJS');
+    expect(button("Mark today's visit")).toBeUndefined();
+    expect(button('Open customer')).toBeDefined();
   });
 
   it('does not look up a half-typed number', () => {
@@ -87,21 +142,20 @@ describe('new customer dialog: phone lookup', () => {
     expect(api.lookupCustomer).not.toHaveBeenCalled();
   });
 
-  it('clears the details again when the number changes to an unknown one', () => {
+  it('goes back to typing a new visitor when the number changes to an unknown one', () => {
     const { c } = mount((_cc: string, m: string) => (m === '9876511111' ? of(known) : notFound()));
     c.form.controls.mobile.setValue('9876511111');
     vi.advanceTimersByTime(400);
-    expect(c.form.controls.name.value).toBe('Mehta Jewellers');
+    expect(c.found()?.id).toBe(7);
     c.form.controls.mobile.setValue('9876599999');
     vi.advanceTimersByTime(400);
     expect(c.found()).toBeNull();
     expect(c.form.controls.name.value).toBe('');
-    expect(c.form.controls.city.value).toBe('');
   });
 
   it('keeps Save off while the lookup is on its way', () => {
     let answer: (v: Customer) => void = () => undefined;
-    const { c, fixture, saveButton } = mount(
+    const { c, fixture, saveButton, button } = mount(
       () =>
         new (class {
           subscribe(o: { next: (v: Customer) => void }) {
@@ -117,30 +171,31 @@ describe('new customer dialog: phone lookup', () => {
     expect(saveButton().disabled).toBe(true);
     answer(known);
     fixture.detectChanges();
-    expect(saveButton().disabled).toBe(false);
+    // The number was known: the visit button stands where Save was, ready to press.
+    expect(saveButton()).toBeUndefined();
+    expect(button("Mark today's visit")?.disabled).toBe(false);
   });
 
-  it("will not add a shop's other number as a new customer", () => {
-    const { c, fixture, saveButton } = mount(() =>
-      of({ ...known, matched_contact: { name: 'Ravi', role: 'manager' } }),
+  it("shows the shop for a shop's other number instead of adding it as a new customer", () => {
+    const { c, fixture, button } = mount(() =>
+      of({ ...known, visited: false, matched_contact: { name: 'Ravi', role: 'manager' } }),
     );
-    c.form.patchValue({ name: 'Ravi' });
     c.form.controls.mobile.setValue('9876522222');
     vi.advanceTimersByTime(400);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('shop number of Mehta Jewellers');
-    expect(saveButton().disabled).toBe(true);
-    expect(c.found()).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('saved for Ravi (manager) at this shop');
+    expect(button('Save')).toBeUndefined();
+    expect(c.found()?.id).toBe(7);
   });
 
-  it('saves edits to the returning customer instead of adding a new one', () => {
-    const { c, api } = mount(() => of(known));
-    c.form.controls.mobile.setValue('9876511111');
+  it('saves a new visitor at the exhibition it was opened from', () => {
+    const { c, api, ref } = mount(notFound);
+    c.form.controls.mobile.setValue('9876599999');
     vi.advanceTimersByTime(400);
-    c.form.controls.city.setValue('Surat');
+    c.form.patchValue({ name: 'New Shop' });
     c.save();
-    expect(api.addCustomer).toHaveBeenCalled();
-    expect(api.updateCustomer).toHaveBeenCalledWith(7, expect.objectContaining({ city: 'Surat' }));
+    expect(api.addCustomer).toHaveBeenCalledWith(expect.objectContaining({ exhibition_id: 3 }));
+    expect(ref.close).toHaveBeenCalledWith(expect.objectContaining({ visit_exhibition_id: 3 }));
   });
 });
 
@@ -208,5 +263,48 @@ describe('indianMobileOk', () => {
     expect(indianMobileOk('+91 98765 43210')).toBe(true);
     expect(indianMobileOk('98765 4321')).toBe(false);
     expect(indianMobileOk('58765 43210')).toBe(false);
+  });
+});
+
+describe("customer dialog: today's exhibition from the customer list", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const today = { id: 5, name: 'GGJS Dec', starts_on: '2026-12-26', ends_on: '2026-12-28' };
+
+  it("ticks today's exhibition and saves the new visitor there", () => {
+    const { c, api, fixture } = mount(notFound, {}, false, today);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Visiting GGJS Dec today');
+    c.form.controls.mobile.setValue('9876599999');
+    vi.advanceTimersByTime(400);
+    c.form.patchValue({ name: 'New Shop' });
+    c.save();
+    expect(api.addCustomer).toHaveBeenCalledWith(expect.objectContaining({ exhibition_id: 5 }));
+  });
+
+  it('saves without a visit when the tick is taken off', () => {
+    const { c, api } = mount(notFound, {}, false, today);
+    c.visitToday.setValue(false);
+    c.form.controls.mobile.setValue('9876599999');
+    vi.advanceTimersByTime(400);
+    c.form.patchValue({ name: 'New Shop' });
+    c.save();
+    expect(api.addCustomer).toHaveBeenCalledWith(
+      expect.objectContaining({ exhibition_id: undefined }),
+    );
+  });
+
+  it("asks the lookup about the visit to today's exhibition", () => {
+    const { c, api } = mount(() => of({ ...known, visited: false }), {}, false, today);
+    c.form.controls.mobile.setValue('9876511111');
+    vi.advanceTimersByTime(400);
+    expect(api.lookupCustomer).toHaveBeenLastCalledWith('91', '9876511111', 5);
+  });
+
+  it('offers no tick when no exhibition is on today', () => {
+    const { fixture, c } = mount(notFound, {}, false, null);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Visiting');
+    expect(c.visitExhibitionId()).toBe(0);
   });
 });

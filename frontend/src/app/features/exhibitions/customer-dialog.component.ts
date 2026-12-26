@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Subscription, catchError, debounceTime, merge, of, switchMap } from 'rxjs';
 import {
   AbstractControl,
@@ -18,7 +18,13 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE } from '../../core/country-codes';
 import { toApiError } from '../../core/errors';
-import { Customer, CustomerType, ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
+import {
+  Customer,
+  CustomerType,
+  Exhibition,
+  ExhibitionsApi,
+  formatMobile,
+} from '../../core/exhibitions-api';
 import { MOBILE_PATTERN } from './visit.component';
 
 /**
@@ -51,13 +57,31 @@ export function mobileValidator(cc: () => string): ValidatorFn {
 export interface CustomerDialogData {
   /** Edit this customer; without it a new one is added (or the one with the same number found). */
   customer?: Customer;
-  /** Record a new customer as a visitor of this exhibition. */
+  /**
+   * Record the customer as a visitor of this exhibition. Without it the dialog offers today's exhibition
+   * (the one whose dates cover today), ticked.
+   */
   exhibitionId?: number;
+  /** The name of exhibitionId, for the summary. */
+  exhibitionName?: string;
   /** Prefill the mobile number (from a search that found nobody). */
   mobile?: string;
+  /** The button for a found customer with no visit to mark; "Open customer" when not given. */
+  pickLabel?: string;
 }
 
-/** Adds a customer typed in by staff, or edits one. The mobile number cannot be changed later. */
+/** What the dialog closes with: the customer, and the exhibition they were marked as a visitor of. */
+export interface CustomerDialogResult extends Customer {
+  visit_exhibition_id?: number;
+  /** The customer was already marked as a visitor of it before. */
+  visit_already?: boolean;
+}
+
+/**
+ * Adds a customer typed in by staff, or edits one. Staff type the number first: a saved customer is shown
+ * read-only, with a button to mark today's visit (Keyur, Dec 26: reception must not edit them from here);
+ * a new one is typed in and saved as a visitor of today's exhibition.
+ */
 @Component({
   selector: 'app-customer-dialog',
   imports: [
@@ -140,20 +164,48 @@ export interface CustomerDialogData {
           </div>
           @if (looking()) {
             <p class="note muted" role="status">Looking up this number…</p>
-          } @else if (shopNumber(); as f) {
-            <p class="note" role="alert">
-              This number is saved as a shop number of {{ f.name
-              }}{{ f.shop_name ? ' (' + f.shop_name + ')' : ''
-              }}{{ f.matched_contact?.name ? ', for ' + f.matched_contact?.name : '' }}. Pick
-              {{ f.name }} instead of adding them again.
-            </p>
           } @else if (found(); as f) {
-            <p class="note" role="status">
-              Already in the list as {{ f.name }}. Their details are filled in; your changes are
-              saved to the same customer.
-            </p>
+            <section class="summary" role="status" aria-label="Saved customer">
+              <p class="title">
+                Already in the list: <strong>{{ f.name }}</strong>{{
+                  f.shop_name ? ' · ' + f.shop_name : ''
+                }}{{ f.city ? ' · ' + f.city : '' }}
+              </p>
+              @if (f.matched_contact; as k) {
+                <p>
+                  This number is saved for {{ k.name || 'a contact'
+                  }}{{ k.role ? ' (' + k.role + ')' : '' }} at this shop.
+                </p>
+              }
+              <p>
+                Number: <span class="mono">{{ fmt(f.mobile, f.country_code) }}</span>
+                {{ f.whatsapp_verified_at ? '· checked with a WhatsApp code' : '· not checked' }}
+              </p>
+              @if (f.contacts?.length) {
+                <p>Other numbers:</p>
+                <ul>
+                  @for (k of f.contacts; track k.mobile) {
+                    <li>
+                      {{ k.name || 'Contact' }}{{ k.role ? ' (' + k.role + ')' : '' }}:
+                      <span class="mono">{{ fmt(k.mobile, k.country_code) }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+              <p>Visiting card: {{ f.card_photo_key ? 'photo saved' : 'no photo yet' }}</p>
+              <p>
+                @if (!visitExhibitionId()) {
+                  Visit: not marked for an exhibition.
+                } @else if (f.visited) {
+                  <strong>Already marked as a visitor of {{ visitExhibitionName() }}.</strong>
+                } @else {
+                  Not marked yet as a visitor of {{ visitExhibitionName() }}.
+                }
+              </p>
+              <p class="muted">Change their details on their customer page.</p>
+            </section>
           }
-          @if (waOn()) {
+          @if (waOn() && !found()) {
             @if (proof()) {
               <p class="note" role="status">Number checked with a WhatsApp code.</p>
             } @else if (!codeSent()) {
@@ -186,55 +238,72 @@ export interface CustomerDialogData {
             }
           }
         }
-        @if (!data.customer) {
+        @if (!found()) {
+          @if (!data.customer) {
+            <mat-form-field appearance="outline">
+              <mat-label>Name</mat-label>
+              <input matInput formControlName="name" required />
+              <mat-error>A name is required</mat-error>
+            </mat-form-field>
+          }
           <mat-form-field appearance="outline">
-            <mat-label>Name</mat-label>
-            <input matInput formControlName="name" required />
-            <mat-error>A name is required</mat-error>
+            <mat-label>City</mat-label>
+            <input matInput formControlName="city" />
           </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Shop or firm</mat-label>
+            <input matInput formControlName="shop" />
+          </mat-form-field>
+          <div class="row">
+            <mat-form-field appearance="outline">
+              <mat-label>Type</mat-label>
+              <mat-select formControlName="type">
+                <mat-option value="">Not known</mat-option>
+                <mat-option value="retail">Retail</mat-option>
+                <mat-option value="wholesale">Wholesale</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>GST number</mat-label>
+              <input matInput formControlName="gst" />
+            </mat-form-field>
+          </div>
+          <mat-checkbox formControlName="consent"
+            >Agreed to get new designs on WhatsApp</mat-checkbox
+          >
         }
-        <mat-form-field appearance="outline">
-          <mat-label>City</mat-label>
-          <input matInput formControlName="city" />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Shop or firm</mat-label>
-          <input matInput formControlName="shop" />
-        </mat-form-field>
-        <div class="row">
-          <mat-form-field appearance="outline">
-            <mat-label>Type</mat-label>
-            <mat-select formControlName="type">
-              <mat-option value="">Not known</mat-option>
-              <mat-option value="retail">Retail</mat-option>
-              <mat-option value="wholesale">Wholesale</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>GST number</mat-label>
-            <input matInput formControlName="gst" />
-          </mat-form-field>
-        </div>
-        <mat-checkbox formControlName="consent">Agreed to get new designs on WhatsApp</mat-checkbox>
+        @if (!data.customer && !data.exhibitionId && today(); as t) {
+          <mat-checkbox [formControl]="visitToday"
+            >Visiting {{ t.name }} today ({{ t.starts_on }} to {{ t.ends_on }})</mat-checkbox
+          >
+        }
         @if (error()) {
           <div class="error-box" role="alert">{{ error() }}</div>
         }
       </mat-dialog-content>
       <mat-dialog-actions align="end">
         <button matButton type="button" mat-dialog-close>Cancel</button>
-        <button
-          matButton="filled"
-          type="submit"
-          [disabled]="
-            form.invalid ||
-            busy() ||
-            looking() ||
-            !!shopNumber() ||
-            (changingNumber() && newMobile.invalid)
-          "
-        >
-          Save
-        </button>
+        @if (found(); as f) {
+          @if (visitExhibitionId() && !f.visited) {
+            <button matButton="filled" type="button" (click)="markVisit()" [disabled]="busy()">
+              Mark today's visit
+            </button>
+          } @else {
+            <button matButton="filled" type="button" (click)="pickFound()">
+              {{ data.pickLabel || 'Open customer' }}
+            </button>
+          }
+        } @else {
+          <button
+            matButton="filled"
+            type="submit"
+            [disabled]="
+              form.invalid || busy() || looking() || (changingNumber() && newMobile.invalid)
+            "
+          >
+            Save
+          </button>
+        }
       </mat-dialog-actions>
     </form>
   `,
@@ -252,6 +321,19 @@ export interface CustomerDialogData {
     .note {
       margin: 0 0 8px;
     }
+    .summary {
+      border: 1px solid var(--mat-sys-outline-variant, #ccc);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin: 0 0 12px;
+    }
+    .summary p {
+      margin: 4px 0;
+    }
+    .summary ul {
+      margin: 0 0 4px;
+      padding-left: 20px;
+    }
     .col {
       display: flex;
       flex-direction: column;
@@ -262,7 +344,7 @@ export interface CustomerDialogData {
 })
 export class CustomerDialogComponent {
   protected readonly data = inject<CustomerDialogData>(MAT_DIALOG_DATA);
-  private readonly ref = inject(MatDialogRef<CustomerDialogComponent, Customer>);
+  private readonly ref = inject(MatDialogRef<CustomerDialogComponent, CustomerDialogResult>);
   private readonly api = inject(ExhibitionsApi);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -281,10 +363,27 @@ export class CustomerDialogComponent {
   protected readonly waOn = computed(() => this.waStatus().enabled);
   /** The Settings switch: a new number needs a checked code before it can be saved. */
   protected readonly mustCheck = computed(() => !!this.waStatus().staff_otp_required);
+  /** The customer saved for the typed number (their own number or one of the shop's other numbers). */
   protected readonly found = signal<Customer | null>(null);
-  /** The number is one of another customer's shop numbers: that customer, so staff pick them instead. */
-  protected readonly shopNumber = signal<Customer | null>(null);
   protected readonly looking = signal(false);
+  /** Today's exhibition, offered (ticked) when the dialog is not opened from one. */
+  protected readonly today = toSignal<Exhibition | null>(
+    this.data.customer || this.data.exhibitionId
+      ? of(null)
+      : this.api.current().pipe(catchError(() => of(null))),
+    { initialValue: null },
+  );
+  protected readonly visitToday = new FormControl(true, { nonNullable: true });
+  private readonly visitTodayOn = toSignal(this.visitToday.valueChanges, { initialValue: true });
+  /** The exhibition a save or "Mark today's visit" records the customer at; 0 for none. */
+  protected readonly visitExhibitionId = computed(
+    () => this.data.exhibitionId || (this.visitTodayOn() ? (this.today()?.id ?? 0) : 0),
+  );
+  protected readonly visitExhibitionName = computed(() =>
+    this.data.exhibitionId
+      ? this.data.exhibitionName || 'this exhibition'
+      : (this.today()?.name ?? ''),
+  );
   private lookupSub: Subscription | null = null;
   protected readonly codeSent = signal(false);
   protected readonly proof = signal('');
@@ -341,8 +440,13 @@ export class CustomerDialogComponent {
       .subscribe(() => this.newMobile.updateValueAndValidity());
     // Staff type the number first: as soon as it is a whole number, a returning customer's details are
     // filled in (no need to leave the field), and Save waits for the answer so nobody is added twice.
+    // A change of the exhibition (today's loaded, or the tick) looks up again for its visit answer.
     if (!this.c) {
-      merge(this.form.controls.mobile.valueChanges, this.form.controls.cc.valueChanges)
+      merge(
+        this.form.controls.mobile.valueChanges,
+        this.form.controls.cc.valueChanges,
+        toObservable(this.visitExhibitionId),
+      )
         .pipe(debounceTime(350), takeUntilDestroyed())
         .subscribe(() => {
           const { cc, mobile } = this.form.getRawValue();
@@ -352,10 +456,11 @@ export class CustomerDialogComponent {
     }
   }
 
-  /** A returning customer: fill in what is saved for the number, so staff need not type it again. */
+  /** A returning customer: show what is saved for the number, so staff mark the visit, not type it again. */
   lookup(): void {
     const { cc, mobile } = this.form.getRawValue();
-    const key = `${cc} ${mobile.trim()}`;
+    const eid = this.visitExhibitionId();
+    const key = `${cc} ${mobile.trim()} ${eid}`;
     if (this.c || key === this.lookedUp) return;
     if (this.form.controls.mobile.invalid) {
       this.forget();
@@ -364,26 +469,10 @@ export class CustomerDialogComponent {
     this.lookedUp = key;
     this.looking.set(true);
     this.lookupSub?.unsubscribe();
-    this.lookupSub = this.api.lookupCustomer(cc, mobile).subscribe({
+    this.lookupSub = this.api.lookupCustomer(cc, mobile, eid).subscribe({
       next: (c) => {
         this.looking.set(false);
-        if (c.matched_contact) {
-          this.forget();
-          this.lookedUp = key;
-          this.shopNumber.set(c);
-          return;
-        }
-        this.shopNumber.set(null);
         this.found.set(c);
-        this.form.patchValue({
-          name: c.name,
-          city: c.city,
-          shop: c.shop_name,
-          type: c.customer_type,
-          gst: c.gst_number,
-          consent: c.whatsapp_consent,
-        });
-        if (c.whatsapp_verified_at) this.proof.set('');
       },
       // Not found (a new number) or the lookup failed: staff type the details; saving still finds a
       // returning customer on the server.
@@ -395,14 +484,46 @@ export class CustomerDialogComponent {
     });
   }
 
-  /** The number changed away from a found customer: their details must not be saved under it. */
+  /** The number changed away from a found customer: back to typing in a new one. */
   private forget(): void {
     this.lookedUp = '';
-    this.shopNumber.set(null);
-    if (this.found()) {
-      this.found.set(null);
-      this.form.patchValue({ name: '', city: '', shop: '', type: '', gst: '', consent: false });
-    }
+    this.found.set(null);
+  }
+
+  /** Reception's "Mark today's visit" for a found customer; nothing else about them changes. */
+  markVisit(): void {
+    const f = this.found();
+    const eid = this.visitExhibitionId();
+    if (!f || !eid) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.api.markVisit(eid, f.id).subscribe({
+      next: (r) =>
+        this.ref.close({
+          ...f,
+          ...r.customer,
+          existing: true,
+          visit_exhibition_id: eid,
+          visit_already: r.already,
+        }),
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.busy.set(false);
+      },
+    });
+  }
+
+  /** A found customer with no visit to mark: close with them as they are. */
+  pickFound(): void {
+    const f = this.found();
+    if (!f) return;
+    const eid = this.visitExhibitionId();
+    this.ref.close({
+      ...f,
+      existing: true,
+      visit_exhibition_id: eid && f.visited ? eid : undefined,
+      visit_already: !!f.visited,
+    });
   }
 
   sendCode(): void {
@@ -453,8 +574,8 @@ export class CustomerDialogComponent {
     };
     this.busy.set(true);
     this.error.set('');
-    const found = this.found();
     const c = this.c;
+    const eid = this.visitExhibitionId();
     const numberChanged =
       !!c &&
       this.changingNumber() &&
@@ -465,18 +586,16 @@ export class CustomerDialogComponent {
             .changeCustomerMobile(c.id, this.newCc.value, this.newMobile.value)
             .pipe(switchMap(() => this.api.updateCustomer(c.id, body)))
         : this.api.updateCustomer(c.id, body)
-      : this.api
-          .addCustomer({
-            ...body,
-            otp_proof: this.proof() || undefined,
-            exhibition_id: this.data.exhibitionId,
-          })
-          .pipe(
-            // A returning customer: adding records the visit; the edits go to the same record.
-            switchMap((c) => (found && c.existing ? this.api.updateCustomer(c.id, body) : of(c))),
-          );
+      : this.api.addCustomer({
+          ...body,
+          otp_proof: this.proof() || undefined,
+          exhibition_id: eid || undefined,
+        });
     req.subscribe({
-      next: (c) => this.ref.close(c),
+      next: (r) =>
+        this.ref.close(
+          c ? r : { ...r, visit_exhibition_id: eid || undefined, visit_already: false },
+        ),
       error: async (e) => {
         this.error.set((await toApiError(e)).message);
         this.busy.set(false);

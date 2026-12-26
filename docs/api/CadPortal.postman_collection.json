@@ -3296,6 +3296,28 @@
           "response": []
         },
         {
+          "name": "The exhibition on today (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "current"
+              ],
+              "query": []
+            },
+            "description": "The exhibition whose dates cover today in EXHIBITION_TZ (one runs at a time; if two overlap, the one that started last). Reception's add form ticks it by default. 404 when none is on today.\n\nResponses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
           "name": "One exhibition (stall roles)",
           "request": {
             "method": "GET",
@@ -3633,6 +3655,30 @@
               "query": []
             },
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Mark a saved customer as a visitor of this exhibition (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/visitors/{{customer_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "visitors",
+                "{{customer_id}}"
+              ],
+              "query": []
+            },
+            "description": "Reception's \"Mark today's visit\" for a customer found by number. The customer's details are not changed. One visit per exhibition: marking again only moves the last-seen time and answers `already: true`. The welcome is queued once per exhibition, as when adding a visitor. 404 when the exhibition or the customer is unknown.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found"
           },
           "response": []
         },
@@ -4240,10 +4286,16 @@
                   "value": "",
                   "disabled": false,
                   "description": ""
+                },
+                {
+                  "key": "exhibition_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
                 }
               ]
             },
-            "description": "For prefilling a returning customer as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },

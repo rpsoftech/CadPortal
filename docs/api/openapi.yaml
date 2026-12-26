@@ -1938,6 +1938,18 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Exhibition"}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/exhibitions/current:
+    get:
+      tags: [Exhibitions]
+      summary: "The exhibition on today (stall roles)"
+      description: "The exhibition whose dates cover today in EXHIBITION_TZ (one runs at a time; if two overlap, the one that started last). Reception's add form ticks it by default. 404 when none is on today."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Exhibition"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibitions/{id}:
     get:
       tags: [Exhibitions]
@@ -2102,6 +2114,20 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/visitors/{customer_id}:
+    post:
+      tags: [Exhibitions]
+      summary: "Mark a saved customer as a visitor of this exhibition (stall roles)"
+      description: "Reception's \"Mark today's visit\" for a customer found by number. The customer's details are not changed. One visit per exhibition: marking again only moves the last-seen time and answers `already: true`. The welcome is queued once per exhibition, as when adding a visitor. 404 when the exhibition or the customer is unknown."
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: customer_id, in: path, required: true, schema: {type: integer, format: int64}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {customer: {$ref: "#/components/schemas/Customer"}, already: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibitions/{id}/visitors/{customer_id}/interest:
@@ -2445,8 +2471,8 @@ paths:
     get:
       tags: [Exhibitions]
       summary: "The customer saved for a number (stall roles)"
-      description: "For prefilling a returning customer as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. 404 when the number is not in the list."
-      parameters: [{name: country_code, in: query, schema: {type: string, example: "91"}}, {name: mobile, in: query, required: true, schema: {type: string}}]
+      description: "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. 404 when the number is not in the list."
+      parameters: [{name: country_code, in: query, schema: {type: string, example: "91"}}, {name: mobile, in: query, required: true, schema: {type: string}}, {name: exhibition_id, in: query, schema: {type: integer, format: int64}}]
       responses:
         "200":
           description: OK

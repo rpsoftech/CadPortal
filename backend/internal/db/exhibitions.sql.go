@@ -1442,6 +1442,7 @@ func (q *Queries) ListExhibitionOrders(ctx context.Context, arg ListExhibitionOr
 const listExhibitionVisitors = `-- name: ListExhibitionVisitors :many
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
+       (c.card_photo_key <> '')::boolean AS has_card_photo,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -1463,6 +1464,7 @@ type ListExhibitionVisitorsRow struct {
 	ShopName        string             `json:"shop_name"`
 	CustomerType    string             `json:"customer_type"`
 	WhatsappConsent bool               `json:"whatsapp_consent"`
+	HasCardPhoto    bool               `json:"has_card_photo"`
 	Orders          int32              `json:"orders"`
 }
 
@@ -1489,6 +1491,7 @@ func (q *Queries) ListExhibitionVisitors(ctx context.Context, exhibitionID int64
 			&i.ShopName,
 			&i.CustomerType,
 			&i.WhatsappConsent,
+			&i.HasCardPhoto,
 			&i.Orders,
 		); err != nil {
 			return nil, err
@@ -2827,6 +2830,22 @@ func (q *Queries) UseOTPProof(ctx context.Context, arg UseOTPProofParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const visitExists = `-- name: VisitExists :one
+SELECT EXISTS (SELECT 1 FROM exhibition_visits WHERE exhibition_id = $1 AND customer_id = $2)::boolean
+`
+
+type VisitExistsParams struct {
+	ExhibitionID int64 `json:"exhibition_id"`
+	CustomerID   int64 `json:"customer_id"`
+}
+
+func (q *Queries) VisitExists(ctx context.Context, arg VisitExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, visitExists, arg.ExhibitionID, arg.CustomerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const welcomeQueued = `-- name: WelcomeQueued :one

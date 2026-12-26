@@ -33,6 +33,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/whatsapp/bulk/:batch/cancel", admin, h.cancelBulk)
 	v1.GET("/whatsapp/log", admin, h.whatsappLog)
 	v1.GET("/exhibitions", stall, h.listExhibitions)
+	v1.GET("/exhibitions/current", stall, h.currentExhibition)
 	v1.POST("/exhibitions", admin, h.createExhibition)
 	v1.GET("/exhibitions/:id", stall, h.getExhibition)
 	v1.PUT("/exhibitions/:id", admin, h.updateExhibition)
@@ -46,6 +47,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/exhibitions/:id/top-designs/send", admin, h.sendTopDesigns)
 	v1.GET("/exhibitions/:id/backup-slips.pdf", stall, h.backupSlips)
 	v1.GET("/exhibitions/:id/visitors", stall, h.listVisitors)
+	v1.POST("/exhibitions/:id/visitors/:customer_id", stall, h.markVisit)
 	v1.PUT("/exhibitions/:id/visitors/:customer_id/interest", stall, h.setVisitInterest)
 	v1.GET("/exhibitions/:id/orders", stall, h.listExOrders)
 	v1.POST("/exhibitions/:id/orders", stall, h.createExOrder)
@@ -129,7 +131,16 @@ func (h *H) staffCheckOTP(c *gin.Context) {
 }
 
 func (h *H) lookupCustomer(c *gin.Context) {
-	out, err := h.S.FindCustomerByPhone(c, c.Query("country_code"), c.Query("mobile"))
+	var eid int64
+	if v := c.Query("exhibition_id"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			badRequest(c, "invalid exhibition_id")
+			return
+		}
+		eid = n
+	}
+	out, err := h.S.LookupVisitor(c, c.Query("country_code"), c.Query("mobile"), eid)
 	respond(c, http.StatusOK, out, err)
 }
 
@@ -158,6 +169,12 @@ func (h *H) createExhibition(c *gin.Context) {
 		auditNote(c, "exhibition", idStr(out.ID), out.Name)
 	}
 	respond(c, http.StatusCreated, out, err)
+}
+
+// currentExhibition is the exhibition on today (404 when none), which reception's add form offers to tick.
+func (h *H) currentExhibition(c *gin.Context) {
+	out, err := h.S.CurrentExhibition(c, time.Now())
+	respond(c, http.StatusOK, out, err)
 }
 
 func (h *H) getExhibition(c *gin.Context) {
@@ -237,6 +254,21 @@ func (h *H) listVisitors(c *gin.Context) {
 		return
 	}
 	out, err := h.S.ListExhibitionVisitors(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+// markVisit records a saved customer as a visitor of this exhibition (reception's "Mark today's visit").
+func (h *H) markVisit(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	cid, err := strconv.ParseInt(c.Param("customer_id"), 10, 64)
+	if err != nil || cid <= 0 {
+		badRequest(c, "invalid customer id")
+		return
+	}
+	out, err := h.S.MarkVisit(c, id, cid, uid(c))
 	respond(c, http.StatusOK, out, err)
 }
 

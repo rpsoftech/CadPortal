@@ -94,6 +94,26 @@ export interface Customer {
   existing?: boolean;
   /** Only from the phone lookup: the number is one of this shop's other numbers, not its own. */
   matched_contact?: { name: string; role: string };
+  /** Set when a visiting card photo is saved (empty when none). */
+  card_photo_key?: string;
+  /** Only from the phone lookup: the shop's other numbers. */
+  contacts?: ContactNumber[];
+  /** Only from the phone lookup with an exhibition: already marked as its visitor. */
+  visited?: boolean;
+}
+
+/** One of a shop's other numbers, as the reception summary shows it. */
+export interface ContactNumber {
+  name: string;
+  role: string;
+  country_code: string;
+  mobile: string;
+}
+
+/** The answer to marking a visit: already is true when the customer was marked before. */
+export interface VisitMarked {
+  customer: Customer;
+  already: boolean;
 }
 
 export interface CustomerInput {
@@ -124,6 +144,8 @@ export interface Visitor {
   shop_name: string;
   customer_type: CustomerType;
   whatsapp_consent: boolean;
+  /** A visiting card photo is saved. */
+  has_card_photo: boolean;
   orders: number;
 }
 
@@ -389,6 +411,14 @@ export class ExhibitionsApi {
   }
   visitorPoster(id: number): Observable<Blob> {
     return this.http.get(`${BASE}/exhibitions/${id}/visitor-poster.pdf`, { responseType: 'blob' });
+  }
+  /** The exhibition on today (a 404 when none is on). */
+  current(): Observable<Exhibition> {
+    return this.http.get<Exhibition>(`${BASE}/exhibitions/current`);
+  }
+  /** Mark a saved customer as a visitor of this exhibition; their details are not changed. */
+  markVisit(id: number, customerId: number): Observable<VisitMarked> {
+    return this.http.post<VisitMarked>(`${BASE}/exhibitions/${id}/visitors/${customerId}`, {});
   }
   visitors(id: number): Observable<Visitor[]> {
     return this.http.get<Visitor[]>(`${BASE}/exhibitions/${id}/visitors`);
@@ -663,9 +693,10 @@ export class ExhibitionsApi {
       code,
     });
   }
-  /** The customer saved for this number, or a 404. */
-  lookupCustomer(country_code: string, mobile: string): Observable<Customer> {
-    const params = new HttpParams().set('country_code', country_code).set('mobile', mobile);
+  /** The customer saved for this number, or a 404. With an exhibition, visited says whether they are marked. */
+  lookupCustomer(country_code: string, mobile: string, exhibitionId = 0): Observable<Customer> {
+    let params = new HttpParams().set('country_code', country_code).set('mobile', mobile);
+    if (exhibitionId > 0) params = params.set('exhibition_id', exhibitionId);
     return this.http.get<Customer>(`${BASE}/customers/lookup`, { params });
   }
   publicVisit(token: string): Observable<PublicExhibition> {

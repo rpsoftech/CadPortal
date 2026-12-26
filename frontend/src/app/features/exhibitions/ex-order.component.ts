@@ -626,7 +626,10 @@ export class ExOrderComponent {
 
   newCustomer(): void {
     const typed = typeof this.search.value === 'string' ? this.search.value.trim() : '';
-    const data: CustomerDialogData = { exhibitionId: this.exhibitionIdNum() || undefined };
+    const data: CustomerDialogData = {
+      exhibitionId: this.exhibitionIdNum() || undefined,
+      pickLabel: 'Use this customer',
+    };
     if (/\d{6,}/.test(typed.replace(/\D/g, ''))) data.mobile = typed;
     this.dialog
       .open<CustomerDialogComponent, CustomerDialogData, Customer>(CustomerDialogComponent, {
