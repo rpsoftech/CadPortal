@@ -1,5 +1,14 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+} from '@angular/core';
 import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
@@ -28,6 +37,8 @@ import { saveBlob } from '../../shared/download';
 import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
 import { OrderAlloyMemory } from './order-alloy';
+import { OrderDraft, draftKey, dropDraft, keepDraft, readDraft } from './order-draft';
+import { AuthService } from '../../core/auth.service';
 
 type LineForm = FormGroup<{
   code: FormControl<string>;
@@ -90,6 +101,22 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
             >← {{ order()?.exhibition_name || 'Exhibition' }}</a
           >
         </p>
+      }
+      @if (otherDraft(); as d) {
+        <div class="draft" role="status">
+          <span
+            >An order you did not save{{ d.customer ? ' for ' + d.customer.name : '' }} from
+            {{ d.savedAt | date: 'HH:mm' }} is kept.</span
+          >
+          <button matButton type="button" (click)="bringBackDraft()">Bring it back</button>
+          <button matButton type="button" (click)="discardDraft()">Discard it</button>
+        </div>
+      }
+      @if (restoredAt(); as at) {
+        <div class="draft" role="status">
+          <span>Your order not saved yet from {{ at | date: 'HH:mm' }} is back.</span>
+          <button matButton type="button" (click)="startOver()">Start over</button>
+        </div>
       }
       <h1>
         @if (order(); as o) {
@@ -347,6 +374,16 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
       border-radius: 8px;
       transition: background-color 0.6s;
     }
+    .draft {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      padding: 6px 12px;
+      margin-bottom: 8px;
+      border-radius: 8px;
+      background: color-mix(in srgb, #0288d1 12%, transparent);
+    }
     .unsent {
       padding: 8px 12px;
       border-radius: 8px;
@@ -397,6 +434,14 @@ export class ExOrderComponent {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
+  /** When a new order is kept as a draft in this browser: until it is saved or staff start over. */
+  protected readonly restoredAt = signal(0);
+  /** A kept draft for another customer than the one this page was opened for, not brought back yet. */
+  protected readonly otherDraft = signal<OrderDraft | null>(null);
+  /** Drafts are kept for a new order only, once its exhibition and the staff login are known. */
+  private draftsOn = false;
+  private draftTimer: ReturnType<typeof setTimeout> | null = null;
   /** The order whose automatic slip send was looked at again already. */
   private refreshedFor = 0;
 
@@ -502,6 +547,112 @@ export class ExOrderComponent {
         this.api.customer(+cid).subscribe({ next: (c) => this.customer.set(c) });
       }
     });
+    // A new order not saved yet is kept in this browser as it is typed, so a sign-out, a reload or a phone
+    // that closes the page loses nothing; it comes back the next time this staff login opens a new order here.
+    effect(() => {
+      const key = this.draftKeyNow();
+      if (key) untracked(() => this.startDrafts(key));
+    });
+    effect(() => {
+      this.customer();
+      untracked(() => this.draftChanged());
+    });
+    this.form.valueChanges.subscribe(() => this.draftChanged());
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') this.keepDraftNow();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    inject(DestroyRef).onDestroy(() => {
+      document.removeEventListener('visibilitychange', onHide);
+      this.keepDraftNow();
+    });
+  }
+
+  private readonly draftKeyNow = computed(() => {
+    const uid = this.auth.user()?.id;
+    const eid = this.id() ? +this.id()! : 0;
+    return !this.orderId() && uid && eid ? draftKey(uid, eid) : '';
+  });
+
+  private startDrafts(key: string): void {
+    const d = readDraft(localStorage, key, Date.now());
+    const cid = this.customerParam();
+    if (d && cid && d.customer && d.customer.id !== +cid) {
+      // Opened for another customer: keep the old draft untouched until staff choose what to do with it.
+      this.otherDraft.set(d);
+      return;
+    }
+    if (d) this.restoreDraft(d);
+    this.draftsOn = true;
+  }
+
+  private restoreDraft(d: OrderDraft): void {
+    if (d.customer) this.customer.set(d.customer);
+    this.form.controls.notes.setValue(d.notes);
+    this.form.controls.sendWhatsApp.setValue(d.sendWhatsApp);
+    this.lines.clear();
+    for (const l of d.lines)
+      this.lines.push(
+        this.newLine({ design_code: l.code, size: l.size, pieces: l.pieces, purity: l.purity }),
+      );
+    if (this.lines.length === 0) this.lines.push(this.newLine());
+    const last = d.lines.at(-1)?.purity;
+    if (last) this.alloyMemory.reset(last);
+    this.lines.controls.forEach((_, i) => this.checkLock(i));
+    this.restoredAt.set(d.savedAt);
+  }
+
+  protected bringBackDraft(): void {
+    const d = this.otherDraft();
+    this.otherDraft.set(null);
+    if (d) this.restoreDraft(d);
+    this.draftsOn = true;
+  }
+
+  protected discardDraft(): void {
+    const key = this.draftKeyNow();
+    if (key) dropDraft(localStorage, key);
+    this.otherDraft.set(null);
+    this.draftsOn = true;
+    this.draftChanged();
+  }
+
+  /** Clears the brought-back order and forgets its draft. */
+  protected startOver(): void {
+    const key = this.draftKeyNow();
+    if (key) dropDraft(localStorage, key);
+    this.restoredAt.set(0);
+    if (!this.customerParam()) this.customer.set(null);
+    this.form.controls.notes.setValue('');
+    this.form.controls.sendWhatsApp.setValue(true);
+    this.lines.clear();
+    this.lines.push(this.newLine());
+    this.lockFor.set({});
+    this.alloyMemory.reset();
+  }
+
+  private draftChanged(): void {
+    if (!this.draftsOn) return;
+    if (this.draftTimer) clearTimeout(this.draftTimer);
+    this.draftTimer = setTimeout(() => this.keepDraftNow(), 400);
+  }
+
+  private keepDraftNow(): void {
+    if (this.draftTimer) clearTimeout(this.draftTimer);
+    this.draftTimer = null;
+    const key = this.draftKeyNow();
+    if (!this.draftsOn || !key) return;
+    keepDraft(
+      localStorage,
+      key,
+      {
+        customer: this.customer(),
+        notes: this.form.controls.notes.value,
+        sendWhatsApp: this.form.controls.sendWhatsApp.value,
+        lines: this.lines.getRawValue(),
+      },
+      Date.now(),
+    );
   }
 
   /** "22KY 13.550g, 18KY 11.116g": the gross weights stall staff may see. */
@@ -768,6 +919,10 @@ export class ExOrderComponent {
           this.apply(saved);
           return;
         }
+        // Saved: the draft has done its job.
+        this.draftsOn = false;
+        const key = this.draftKeyNow();
+        if (key) dropDraft(localStorage, key);
         // A new order's slip goes to the customer on WhatsApp straight away (or the note says why not).
         const sending = saved.auto_send === 'sending';
         this.snack.open(
