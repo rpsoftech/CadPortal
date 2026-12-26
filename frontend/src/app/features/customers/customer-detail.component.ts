@@ -1,3 +1,4 @@
+import { firstValueFrom } from 'rxjs';
 import { HttpEventType } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import { Component, inject, input, signal } from '@angular/core';
@@ -14,7 +15,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { toApiError } from '../../core/errors';
-import { shrinkImage } from '../../shared/image-shrink';
+import { CardCropData, CardCropDialogComponent } from '../../shared/card-crop-dialog.component';
 import { UPLOAD_IDLE, UploadView, uploadView } from '../../shared/upload-view';
 import {
   Customer,
@@ -340,8 +341,18 @@ export class CustomerDetailComponent {
     const file = input.files?.[0];
     input.value = ''; // the same photo can be picked again
     if (!file) return;
-    this.cardUpload.set({ busy: true, progress: null, label: 'Preparing the photo…', error: '' });
-    this.cardFile = await shrinkImage(file);
+    // Crop to the card first (photos carry a lot of table and background), which also makes it small.
+    const cropped = await firstValueFrom(
+      this.dialog
+        .open<CardCropDialogComponent, CardCropData, File>(CardCropDialogComponent, {
+          data: { file },
+          maxWidth: '95vw',
+          autoFocus: false,
+        })
+        .afterClosed(),
+    );
+    if (!cropped) return;
+    this.cardFile = cropped;
     this.sendCardPhoto(c);
   }
 
