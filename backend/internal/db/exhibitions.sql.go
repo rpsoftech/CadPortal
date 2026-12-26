@@ -201,6 +201,51 @@ func (q *Queries) CancelBulkBatch(ctx context.Context, batch string) (int64, err
 	return result.RowsAffected(), nil
 }
 
+const changeCustomerPhone = `-- name: ChangeCustomerPhone :one
+UPDATE customers SET country_code = $1, mobile = $2,
+    whatsapp_verified_at = NULL, whatsapp_status = 'unknown', staff_checked_by = NULL, staff_checked_at = NULL
+WHERE id = $3 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at, whatsapp_opt_out, whatsapp_status, whatsapp_checked_at, staff_checked_by, staff_checked_at, card_photo_key, card_photo_type
+`
+
+type ChangeCustomerPhoneParams struct {
+	CountryCode string `json:"country_code"`
+	Mobile      string `json:"mobile"`
+	ID          int64  `json:"id"`
+}
+
+// A corrected number has not been proven: it loses the WhatsApp check, the reachability seen on the old
+// number and the staff check against the visiting card, until they are done again for the new one.
+func (q *Queries) ChangeCustomerPhone(ctx context.Context, arg ChangeCustomerPhoneParams) (Customer, error) {
+	row := q.db.QueryRow(ctx, changeCustomerPhone, arg.CountryCode, arg.Mobile, arg.ID)
+	var i Customer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Mobile,
+		&i.City,
+		&i.ShopName,
+		&i.CustomerType,
+		&i.GstNumber,
+		&i.WhatsappConsent,
+		&i.ConsentAt,
+		&i.FirstExhibitionID,
+		&i.Source,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
+		&i.WhatsappOptOut,
+		&i.WhatsappStatus,
+		&i.WhatsappCheckedAt,
+		&i.StaffCheckedBy,
+		&i.StaffCheckedAt,
+		&i.CardPhotoKey,
+		&i.CardPhotoType,
+	)
+	return i, err
+}
+
 const createCustomer = `-- name: CreateCustomer :one
 INSERT INTO customers (name, country_code, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at,
                        first_exhibition_id, source, created_by)
@@ -2297,6 +2342,22 @@ func (q *Queries) SetVisitInterest(ctx context.Context, arg SetVisitInterestPara
 		&i.LastSeenAt,
 	)
 	return i, err
+}
+
+const skipQueuedForNumber = `-- name: SkipQueuedForNumber :exec
+UPDATE whatsapp_outbox SET status = 'skipped', error = 'the customer''s number was changed before it was sent'
+WHERE customer_id = $1 AND status = 'queued' AND $2::text = ANY (to_numbers)
+`
+
+type SkipQueuedForNumberParams struct {
+	CustomerID pgtype.Int8 `json:"customer_id"`
+	OldNumber  string      `json:"old_number"`
+}
+
+// Messages still waiting for a customer's old number are not sent to it once the number is corrected.
+func (q *Queries) SkipQueuedForNumber(ctx context.Context, arg SkipQueuedForNumberParams) error {
+	_, err := q.db.Exec(ctx, skipQueuedForNumber, arg.CustomerID, arg.OldNumber)
+	return err
 }
 
 const topExhibitionDesigns = `-- name: TopExhibitionDesigns :many

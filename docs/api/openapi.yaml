@@ -2445,7 +2445,7 @@ paths:
     get:
       tags: [Exhibitions]
       summary: "The customer saved for a number (stall roles)"
-      description: "For prefilling a returning customer. 404 when the number is not in the list."
+      description: "For prefilling a returning customer as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. 404 when the number is not in the list."
       parameters: [{name: country_code, in: query, schema: {type: string, example: "91"}}, {name: mobile, in: query, required: true, schema: {type: string}}]
       responses:
         "200":
@@ -2565,6 +2565,27 @@ paths:
             application/json:
               schema: {type: object, properties: {headings: {type: array, items: {type: string}}, guess: {type: object}, rows: {type: integer}, new: {type: integer}, updated: {type: integer}, problems: {type: array, items: {type: object, properties: {line: {type: integer}, message: {type: string}}}}, preview: {type: array, items: {type: object}}, committed: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/mobile:
+    put:
+      tags: [Exhibitions]
+      summary: "Correct a saved customer's mobile number (only the admin logins named in CUSTOMER_MOBILE_EDITORS)"
+      description: "Cleans the number like any other (India: 10 digits starting 6 to 9). 409 when it is another customer's number or a shop number. The new number counts as not checked: the WhatsApp check, WhatsApp status and staff check are cleared, messages still queued for the old number are skipped, and a remark records the change. The same number again changes nothing."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [mobile], properties: {country_code: {type: string, example: "91"}, mobile: {type: string}}}
+      responses:
+        "200":
+          description: The customer with the new number
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Customer"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/customers/{id}/opt-out:
     put:
       tags: [Exhibitions]

@@ -39,6 +39,9 @@ type H struct {
 	// IdleTimeoutMinutes is told to the web app (GET /auth/config), which signs the user out after this
 	// long without activity. 0 = never. The server does not enforce it: the token expiry does.
 	IdleTimeoutMinutes int
+	// MobileEditors are the sign-in emails (lower case) of the admins who may correct a customer's mobile
+	// number (CUSTOMER_MOBILE_EDITORS). Empty means nobody may.
+	MobileEditors []string
 	// MaxUploadBytes caps a single CAD upload (0 = DefaultMaxUploadBytes).
 	MaxUploadBytes int64
 	// LocalFiles, when set (development storage), serves signed download links.

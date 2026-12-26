@@ -92,6 +92,8 @@ export interface Customer {
   created_at: string;
   /** Only when adding: the mobile number was already in the list (the record was not changed). */
   existing?: boolean;
+  /** Only from the phone lookup: the number is one of this shop's other numbers, not its own. */
+  matched_contact?: { name: string; role: string };
 }
 
 export interface CustomerInput {
@@ -431,10 +433,17 @@ export class ExhibitionsApi {
   sendWhatsApp(id: number, again = false): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibition-orders/${id}/whatsapp`, { again });
   }
-  whatsappStatus(): Observable<{ enabled: boolean; staff_otp_required?: boolean }> {
-    return this.http.get<{ enabled: boolean; staff_otp_required?: boolean }>(
-      `${BASE}/whatsapp/status`,
-    );
+  whatsappStatus(): Observable<{
+    enabled: boolean;
+    staff_otp_required?: boolean;
+    /** This login may correct a saved customer's mobile number (named on the server). */
+    can_change_mobile?: boolean;
+  }> {
+    return this.http.get<{
+      enabled: boolean;
+      staff_otp_required?: boolean;
+      can_change_mobile?: boolean;
+    }>(`${BASE}/whatsapp/status`);
   }
   /** Queues an exhibition's welcome for a customer; again repeats one that already went. */
   sendWelcome(
@@ -603,6 +612,10 @@ export class ExhibitionsApi {
   }
   updateCustomer(id: number, body: CustomerInput): Observable<Customer> {
     return this.http.put<Customer>(`${BASE}/customers/${id}`, body);
+  }
+  /** Admin only: correct a saved customer's mobile number (it then counts as not checked). */
+  changeCustomerMobile(id: number, country_code: string, mobile: string): Observable<Customer> {
+    return this.http.put<Customer>(`${BASE}/customers/${id}/mobile`, { country_code, mobile });
   }
   addRemark(id: number, body: string, exhibitionId = 0): Observable<unknown> {
     return this.http.post(`${BASE}/customers/${id}/remarks`, { body, exhibition_id: exhibitionId });
