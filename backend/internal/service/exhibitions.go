@@ -681,6 +681,9 @@ type ExOrderInput struct {
 	Notes      string             `json:"notes"`
 	Status     string             `json:"status"` // on update: asked or dropped; empty keeps it
 	Lines      []ExOrderLineInput `json:"lines"`
+	// SendWhatsApp, on a new order, is the order form's "Send the slip on WhatsApp" switch: on unless
+	// staff turn it off (missing counts as on).
+	SendWhatsApp *bool `json:"send_whatsapp,omitempty"`
 }
 
 type ExOrderLine struct {
@@ -708,6 +711,9 @@ type ExOrderDetail struct {
 	CreatedAt      time.Time                         `json:"created_at"`
 	CreatedByName  string                            `json:"created_by_name"`
 	Messages       []db.ListOrderWhatsappMessagesRow `json:"messages"`
+	// AutoSend, on a newly made order only, says whether its slip is on its way on WhatsApp
+	// ("sending") or why not.
+	AutoSend string `json:"auto_send,omitempty"`
 }
 
 // UnknownDesignsError lists the codes of an order that match no design, so staff can fix them all at once.

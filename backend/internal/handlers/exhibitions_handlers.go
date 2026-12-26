@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
@@ -287,8 +289,35 @@ func (h *H) createExOrder(c *gin.Context) {
 	out, err := h.S.CreateExhibitionOrder(c, id, in, uid(c))
 	if err == nil {
 		auditNote(c, "exhibition_order", idStr(out.ID), out.Number)
+		// The slip goes to the customer right away, once per order; the order page's button resends it.
+		if in.SendWhatsApp != nil && !*in.SendWhatsApp {
+			out.AutoSend = "Send on WhatsApp was off, so the slip was not sent"
+		} else if ok, why := h.S.OrderAutoSend(c, out); ok {
+			out.AutoSend = "sending"
+			go h.autoSendOrder(out.ID, uid(c))
+		} else {
+			out.AutoSend = why
+		}
 	}
 	respond(c, http.StatusCreated, out, err)
+}
+
+// autoSendOrder sends a new order's slip on WhatsApp after the order is saved, so saving stays fast.
+// The send claims the order first, so it goes once; a failure is in the WhatsApp log and on the
+// order, and the order can then be sent from its page.
+func (h *H) autoSendOrder(id, by int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	d, err := h.S.GetExhibitionOrder(ctx, id)
+	if err == nil {
+		var pdf []byte
+		if pdf, err = h.slipPDF(ctx, d); err == nil {
+			_, err = h.S.SendExhibitionOrder(ctx, id, by, pdf, false)
+		}
+	}
+	if err != nil {
+		slog.Warn("order slip not sent on WhatsApp", "order", id, "error", err)
+	}
 }
 
 func (h *H) getExOrder(c *gin.Context) {
@@ -317,12 +346,12 @@ func (h *H) updateExOrder(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
-func (h *H) slipPDF(c *gin.Context, d service.ExOrderDetail) ([]byte, error) {
+func (h *H) slipPDF(ctx context.Context, d service.ExOrderDetail) ([]byte, error) {
 	photos := map[int64][]byte{}
 	for _, l := range d.Lines {
 		if l.DesignID != nil {
 			if _, done := photos[*l.DesignID]; !done {
-				photos[*l.DesignID] = h.S.DesignPhoto(c, *l.DesignID)
+				photos[*l.DesignID] = h.S.DesignPhoto(ctx, *l.DesignID)
 			}
 		}
 	}

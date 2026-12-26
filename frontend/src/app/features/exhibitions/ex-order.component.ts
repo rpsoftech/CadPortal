@@ -4,6 +4,7 @@ import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -42,6 +43,21 @@ type LineForm = FormGroup<{
  * be changed while asked, or dropped.
  */
 /**
+ * Why an order's slip has not gone to the customer on WhatsApp, for the note on the order page, or ""
+ * once it has been sent (or the order is dropped). Names the last failed try's reason when there is one.
+ */
+export function unsentReason(o: ExOrder | null, whatsAppOn: boolean): string {
+  if (!o || o.status === 'dropped' || o.whatsapp_sent_at) return '';
+  const failed = [...(o.messages ?? [])]
+    .reverse()
+    .find((m) => m.kind === 'order' && m.status === 'failed');
+  const how = whatsAppOn
+    ? 'Use Send on WhatsApp to send it.'
+    : 'WhatsApp sending is not set up on the Settings screen.';
+  return failed?.error ? `The last try failed: ${failed.error}. ${how}` : how;
+}
+
+/**
  * Where a scanned design goes on an order: the line that already has it (one more piece), else the
  * first empty line, else a new line (index -1). Codes match ignoring capitals and spaces round them.
  */
@@ -60,6 +76,7 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
     RouterLink,
     MatAutocompleteModule,
     MatButtonModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
     MatProgressBarModule,
@@ -227,9 +244,19 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
           <mat-label>Notes</mat-label>
           <textarea matInput formControlName="notes" rows="2"></textarea>
         </mat-form-field>
+        @if (!order()) {
+          <mat-checkbox formControlName="sendWhatsApp">
+            Send the order slip to the customer on WhatsApp when saved
+          </mat-checkbox>
+        }
 
         @if (error()) {
           <div class="error-box" role="alert">{{ error() }}</div>
+        }
+        @if (unsentNote(); as note) {
+          <div class="unsent" role="status">
+            <strong>Slip not sent on WhatsApp.</strong> {{ note }}
+          </div>
         }
         <div class="row actions">
           @if (!locked()) {
@@ -320,6 +347,12 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
       border-radius: 8px;
       transition: background-color 0.6s;
     }
+    .unsent {
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: color-mix(in srgb, #ed6c02 15%, transparent);
+      border: 1px solid color-mix(in srgb, #ed6c02 45%, transparent);
+    }
     .line.just-added {
       background: color-mix(in srgb, #2e7d32 18%, transparent);
     }
@@ -364,6 +397,8 @@ export class ExOrderComponent {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
+  /** The order whose automatic slip send was looked at again already. */
+  private refreshedFor = 0;
 
   /** /exhibitions/:id/orders/new */
   readonly id = input<string>();
@@ -384,6 +419,10 @@ export class ExOrderComponent {
   protected readonly justAdded = signal(-1);
   private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
   protected readonly locked = computed(() => this.order()?.status === 'dropped');
+  /** Why an order's slip has not gone to the customer yet, shown until a send succeeds. */
+  protected readonly unsentNote = computed(() =>
+    unsentReason(this.order(), !!this.whatsapp.value()?.enabled),
+  );
   protected readonly exhibitionIdNum = computed(
     () => this.order()?.exhibition_id ?? (this.id() ? +this.id()! : 0),
   );
@@ -394,6 +433,7 @@ export class ExOrderComponent {
   protected readonly form = new FormGroup({
     lines: new FormArray<LineForm>([this.newLine()]),
     notes: new FormControl('', { nonNullable: true }),
+    sendWhatsApp: new FormControl(true, { nonNullable: true }),
   });
   protected get lines(): FormArray<LineForm> {
     return this.form.controls.lines;
@@ -554,6 +594,18 @@ export class ExOrderComponent {
 
   private apply(o: ExOrder): void {
     this.order.set(o);
+    // A just-made order's slip is being sent: look again once, so the page shows "sent" or why not.
+    if (
+      !o.whatsapp_sent_at &&
+      !o.messages?.length &&
+      Date.now() - new Date(o.created_at).getTime() < 30_000 &&
+      this.refreshedFor !== o.id
+    ) {
+      this.refreshedFor = o.id;
+      setTimeout(() => {
+        if (this.order()?.id === o.id) this.load(o.id);
+      }, 5000);
+    }
     this.customer.set(o.customer);
     this.lines.clear();
     for (const l of o.lines) this.lines.push(this.newLine(l));
@@ -702,13 +754,30 @@ export class ExOrderComponent {
     const o = this.order();
     const req = o
       ? this.api.updateOrder(o.id, { notes, lines })
-      : this.api.createOrder(this.exhibitionIdNum(), { customer_id: c.id, notes, lines });
+      : this.api.createOrder(this.exhibitionIdNum(), {
+          customer_id: c.id,
+          notes,
+          lines,
+          send_whatsapp: this.form.controls.sendWhatsApp.value,
+        });
     req.subscribe({
       next: (saved) => {
         this.busy.set(false);
-        this.snack.open(o ? 'Saved' : `Order ${saved.number} saved`, 'OK', { duration: 3000 });
-        if (o) this.apply(saved);
-        else this.router.navigate(['/exhibition-orders', saved.id]);
+        if (o) {
+          this.snack.open('Saved', 'OK', { duration: 3000 });
+          this.apply(saved);
+          return;
+        }
+        // A new order's slip goes to the customer on WhatsApp straight away (or the note says why not).
+        const sending = saved.auto_send === 'sending';
+        this.snack.open(
+          sending
+            ? `Order ${saved.number} saved. The slip is on its way to the customer on WhatsApp.`
+            : `Order ${saved.number} saved.${saved.auto_send ? ' Note: ' + saved.auto_send + '.' : ''}`,
+          'OK',
+          { duration: sending ? 5000 : 10000 },
+        );
+        this.router.navigate(['/exhibition-orders', saved.id]);
       },
       error: async (e) => {
         this.error.set((await toApiError(e)).message);
