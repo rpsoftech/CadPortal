@@ -5,10 +5,12 @@
 //	bulkupload -csv designs.csv -photos ./photos -apply     # makes the changes
 //
 // CSV headings (any order, capitals do not matter): code, name, category, size, ref_weight_g,
-// ref_metal, and optionally locked_alloy (the one alloy the design is made in), tags and volume_mm3. A code that is already in the portal is not
-// changed except for its size and photos. Photos are named after the design code:
-// Ganesh-1-1.jpg, Ganesh-1-1_2.jpg, ... (JPEG, PNG, WebP; capitals do not matter). A photo whose
-// file name the design already has is skipped, so running it again is safe.
+// ref_metal, and optionally photo (the photo's file name, with or without .jpg), locked_alloy (the
+// one alloy the design is made in), tags and volume_mm3. A code that is already in the portal is not
+// changed except for its size and photos. A row's photos are those named in its photo column, or,
+// when that is empty, those named after its code: Ganesh-1-1.jpg, then Ganesh-1-1_2.jpg, ... (JPEG,
+// PNG, WebP; capitals do not matter). So a code can change without renaming the photo files. A photo
+// whose file name the design already has is skipped, so running it again is safe.
 //
 // It asks for the portal address, email and password (the password is not shown), or reads
 // CADPORTAL_URL, CADPORTAL_EMAIL and CADPORTAL_TOKEN. Nothing is saved.
@@ -57,6 +59,7 @@ type row struct {
 	RefMetal   string `json:"ref_metal"`
 	size       string
 	lock       string // locked_alloy: the one alloy the design is made in
+	photo      string // photo: the photo file name to use instead of the code (no extension)
 }
 
 type client struct {
@@ -113,12 +116,17 @@ func run(args []string, stdin io.Reader, out io.Writer) error {
 		}
 	}
 	files := map[string][]string{} // lower-case code -> photo paths, in name order
+	var allPhotos []string
 	var unmatchedFiles []string
 	if *photos != "" {
 		var err error
-		if files, err = readPhotos(*photos); err != nil {
+		if files, allPhotos, err = readPhotos(*photos); err != nil {
 			return err
 		}
+	}
+	files, missing := photosByCode(rows, files, allPhotos)
+	for _, m := range missing {
+		fmt.Fprintf(out, "  line %d (%s): no photo named %s in the folder\n", m.Line, m.Code, m.photo)
 	}
 	if *apply {
 		fmt.Fprintln(out, "Making changes.")
@@ -369,7 +377,7 @@ func readCSV(path string) ([]row, error) {
 		}
 		x := row{Line: line, Code: get("code"), Name: get("name"), Category: get("category"), Tags: get("tags"),
 			VolumeMM3: get("volume_mm3"), RefWeightG: get("ref_weight_g"), RefMetal: get("ref_metal"), size: get("size"),
-			lock: get("locked_alloy")}
+			lock: get("locked_alloy"), photo: photoBase(firstOf(get, "photo", "photo_file", "file_name", "image"))}
 		if strings.Join(rec, "") == "" {
 			continue
 		}
@@ -385,15 +393,104 @@ func readCSV(path string) ([]row, error) {
 	return rows, nil
 }
 
+// firstOf is the first of the named columns that has a value.
+func firstOf(get func(string) string, keys ...string) string {
+	for _, k := range keys {
+		if v := get(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// photoBase is a photo column's file name without its folder or extension: "photos/IMG_2041.JPG"
+// and "IMG_2041" both give "IMG_2041".
+func photoBase(v string) string {
+	v = strings.TrimSpace(filepath.Base(strings.ReplaceAll(v, "\\", "/")))
+	if v == "." || v == "/" {
+		return ""
+	}
+	if ext := filepath.Ext(v); photoExt.MatchString(ext) {
+		v = strings.TrimSuffix(v, ext)
+	}
+	return v
+}
+
+var photoExt = regexp.MustCompile(`(?i)^\.(jpe?g|png|webp)$`)
+
+// namedPhotos are the photos for a photo column value: the file with exactly that name, then the
+// same name with _2, _3 ... (IMG_2041.jpg, IMG_2041_2.jpg), in that order.
+func namedPhotos(all []string, name string) []string {
+	type photo struct {
+		path string
+		n    int
+	}
+	var ps []photo
+	for _, p := range all {
+		stem := strings.ToLower(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+		switch {
+		case stem == name:
+			ps = append(ps, photo{p, 0})
+		case strings.HasPrefix(stem, name+"_"):
+			if n, err := strconv.Atoi(stem[len(name)+1:]); err == nil {
+				ps = append(ps, photo{p, n})
+			}
+		}
+	}
+	sort.Slice(ps, func(i, j int) bool { return ps[i].n < ps[j].n })
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.path
+	}
+	return out
+}
+
+// photosByCode turns the folder's photos into photos per design code: a row with a photo column takes
+// the photos of that name; a row without one, the photos named after its code. Photos no row names
+// keep their own name as the code, as before. Rows naming a photo that is not in the folder are
+// returned.
+func photosByCode(rows []row, byName map[string][]string, all []string) (map[string][]string, []row) {
+	out := map[string][]string{}
+	taken := map[string]bool{} // photo paths a photo column claimed
+	var missing []row
+	for _, r := range rows {
+		if r.photo == "" {
+			continue
+		}
+		fs := namedPhotos(all, strings.ToLower(r.photo))
+		if len(fs) == 0 {
+			missing = append(missing, r)
+			continue
+		}
+		out[strings.ToLower(r.Code)] = fs
+		for _, f := range fs {
+			taken[f] = true
+		}
+	}
+	for name, fs := range byName {
+		var left []string
+		for _, f := range fs {
+			if !taken[f] {
+				left = append(left, f)
+			}
+		}
+		if _, has := out[name]; !has && len(left) > 0 {
+			out[name] = left
+		}
+	}
+	return out, missing
+}
+
 var photoName = regexp.MustCompile(`(?i)^(.+?)(?:_(\d+))?\.(jpe?g|png|webp)$`)
 
 // readPhotos groups the photos in a folder by the design code in their names: Ganesh-1-1.jpg,
 // then Ganesh-1-1_2.jpg, Ganesh-1-1_3.jpg.
-func readPhotos(dir string) (map[string][]string, error) {
+func readPhotos(dir string) (map[string][]string, []string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	var all []string
 	type photo struct {
 		path string
 		n    int
@@ -407,6 +504,7 @@ func readPhotos(dir string) (map[string][]string, error) {
 		if m == nil {
 			continue
 		}
+		all = append(all, filepath.Join(dir, e.Name()))
 		n, _ := strconv.Atoi(m[2])
 		key := strings.ToLower(m[1])
 		groups[key] = append(groups[key], photo{filepath.Join(dir, e.Name()), n})
@@ -418,7 +516,7 @@ func readPhotos(dir string) (map[string][]string, error) {
 			out[k] = append(out[k], p.path)
 		}
 	}
-	return out, nil
+	return out, all, nil
 }
 
 type design struct {
