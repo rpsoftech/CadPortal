@@ -11,6 +11,7 @@ import { ShopContactsComponent, WA_STATUS } from './shop-contacts.component';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
+import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { toApiError } from '../../core/errors';
 import {
   Customer,
@@ -117,6 +118,7 @@ import {
           <button matButton="outlined" (click)="like(c)" [disabled]="!likeCode.value.trim()">
             Add
           </button>
+          <button matButton="outlined" (click)="scanLike(c)">Scan a tag</button>
           <span class="spacer"></span>
           <button
             matButton="tonal"
@@ -303,7 +305,7 @@ export class CustomerDetailComponent {
     this.api.uploadCardPhoto(c.id, file).subscribe(this.done);
   }
 
-  like(c: CustomerDetail): void {
+  like(c: CustomerDetail, scanned = false): void {
     const code = this.likeCode.value.trim();
     if (!code) return;
     const exhibition = c.visits[0]?.exhibition_id ?? 0;
@@ -311,9 +313,29 @@ export class CustomerDetailComponent {
       next: () => {
         this.likeCode.setValue('');
         this.refresh();
+        if (scanned)
+          this.snack
+            .open(`${code} added to the liked designs`, 'Scan next', { duration: 6000 })
+            .onAction()
+            .subscribe(() => this.scanLike(c));
       },
       error: this.done.error,
     });
+  }
+
+  /** Scans a design tag with the camera and adds it to the liked list; the scanner closes on a read. */
+  scanLike(c: CustomerDetail): void {
+    this.dialog
+      .open<QrScanDialogComponent, QrScanData, string>(QrScanDialogComponent, {
+        data: { title: 'Scan a liked design' },
+        maxWidth: '95vw',
+      })
+      .afterClosed()
+      .subscribe((code) => {
+        if (!code) return;
+        this.likeCode.setValue(code);
+        this.like(c, true);
+      });
   }
 
   unlike(c: CustomerDetail, designId: number): void {
