@@ -3757,7 +3757,7 @@
               ],
               "query": []
             },
-            "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps.\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
+            "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps. The slip then goes to the customer on WhatsApp in the background, once; `auto_send` in the answer is `sending`, or why it was not sent (switched off with `send_whatsapp: false`, WhatsApp not set up, no mobile number, asked for no messages).\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
