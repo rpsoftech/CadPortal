@@ -43,6 +43,10 @@ server {
     # allowed for images and media only, never for scripts or connections.
     set $csp "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: ${MEDIA_ORIGINS}; media-src 'self' ${MEDIA_ORIGINS}; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
+    # The service worker's own policy (a worker follows the policy its script was served with): the page's,
+    # plus fetches of photos and video from the object store, which the worker makes for the page.
+    set $csp_worker "default-src 'self'; script-src 'self'; connect-src 'self' ${MEDIA_ORIGINS}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+
     root /usr/share/nginx/html;
     index index.html;
 
@@ -89,6 +93,16 @@ server {
     # API path: photos are served from /api/v1/local-files/.../name.jpg.
     location ^~ /api/ {
         include /etc/nginx/api-proxy.conf;
+    }
+
+    # The installed app's service worker and its file list must always be checked with the server, so a new
+    # deploy reaches every phone (they have no content hash in their names). The worker fetches photos and
+    # video from the object store on the page's behalf, so its own policy allows those addresses for fetches.
+    location ~ ^/(?:ngsw-worker\.js|safety-worker\.js|worker-basic\.min\.js|ngsw\.json|manifest\.webmanifest)$ {
+        try_files $uri =404;
+        set $csp $csp_worker;
+        add_header Cache-Control "no-cache";
+        include /etc/nginx/security-headers.conf;
     }
 
     # Build output has content hashes in its names, so it can be cached for a year.

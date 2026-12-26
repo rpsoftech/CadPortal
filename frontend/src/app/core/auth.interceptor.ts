@@ -13,7 +13,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   if (!req.url.startsWith('/api/')) return next(req);
 
   const token = auth.token();
-  const authed = token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
+  // API calls go straight to the server, never through the installed app's service worker (uploads,
+  // downloads and live data must not be held or replayed by it).
+  const headers: Record<string, string> = { 'ngsw-bypass': 'true' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const authed = req.clone({ setHeaders: headers });
   return next(authed).pipe(
     catchError((err: unknown) => {
       if (
