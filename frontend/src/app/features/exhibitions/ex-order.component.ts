@@ -41,6 +41,17 @@ type LineForm = FormGroup<{
  * and presses Enter), pieces and purity. A saved order prints its slip, is sent on WhatsApp once, can
  * be changed while asked, or dropped.
  */
+/**
+ * Where a scanned design goes on an order: the line that already has it (one more piece), else the
+ * first empty line, else a new line (index -1). Codes match ignoring capitals and spaces round them.
+ */
+export function scanTarget(codes: string[], code: string): { index: number; existing: boolean } {
+  const want = code.trim().toLowerCase();
+  const same = codes.findIndex((c) => c.trim().toLowerCase() === want);
+  if (same >= 0) return { index: same, existing: true };
+  return { index: codes.findIndex((c) => !c.trim()), existing: false };
+}
+
 @Component({
   selector: 'app-ex-order',
   imports: [
@@ -125,7 +136,12 @@ type LineForm = FormGroup<{
       <form [formGroup]="form" (ngSubmit)="save()">
         <div formArrayName="lines" class="lines">
           @for (g of lines.controls; track g; let i = $index) {
-            <div class="line" [formGroupName]="i">
+            <div
+              class="line"
+              [formGroupName]="i"
+              [id]="'line-' + i"
+              [class.just-added]="justAdded() === i"
+            >
               <mat-form-field appearance="outline" class="code">
                 <mat-label>Design code</mat-label>
                 <input
@@ -200,7 +216,7 @@ type LineForm = FormGroup<{
         @if (!locked()) {
           <button matButton type="button" (click)="addLine()">+ Add design</button>
           <button matButton="tonal" type="button" (click)="scanTags()">
-            Scan tags with camera
+            Scan a tag with the camera
           </button>
         }
         <p class="muted">
@@ -301,6 +317,11 @@ type LineForm = FormGroup<{
       gap: 8px;
       align-items: flex-start;
       flex-wrap: wrap;
+      border-radius: 8px;
+      transition: background-color 0.6s;
+    }
+    .line.just-added {
+      background: color-mix(in srgb, #2e7d32 18%, transparent);
     }
     .code {
       flex: 3 1 200px;
@@ -359,6 +380,9 @@ export class ExOrderComponent {
   protected readonly loading = signal(false);
   protected readonly error = signal('');
   protected readonly activeLine = signal(0);
+  /** The line a camera scan just filled, shown green for a moment. */
+  protected readonly justAdded = signal(-1);
+  private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
   protected readonly locked = computed(() => this.order()?.status === 'dropped');
   protected readonly exhibitionIdNum = computed(
     () => this.order()?.exhibition_id ?? (this.id() ? +this.id()! : 0),
@@ -589,26 +613,61 @@ export class ExOrderComponent {
     this.lockFor.set(next);
   }
 
-  /** Camera scanning: each tag read fills the first empty line (or a new one) and keeps scanning. */
+  /**
+   * Camera scanning: the scanner closes as soon as it reads a tag, the design goes on the order
+   * (a new line, or one more piece on its line if it is there already), the line flashes green and a
+   * note says what happened, with a button to scan the next tag.
+   */
   scanTags(): void {
-    this.dialog.open<QrScanDialogComponent, QrScanData>(QrScanDialogComponent, {
-      data: {
-        continuous: true,
-        title: 'Scan design tags',
-        onCode: (code) => this.addScanned(code),
-      },
-      maxWidth: '95vw',
-    });
+    this.dialog
+      .open<QrScanDialogComponent, QrScanData, string>(QrScanDialogComponent, {
+        data: { title: 'Scan a design tag' },
+        maxWidth: '95vw',
+      })
+      .afterClosed()
+      .subscribe((code) => {
+        if (!code) return;
+        const { line, pieces } = this.addScanned(code);
+        this.showAdded(line);
+        const what =
+          pieces > 1
+            ? `${code}: line ${line + 1} now has ${pieces} pieces`
+            : `${code} added on line ${line + 1}`;
+        this.snack
+          .open(what, 'Scan next', { duration: 6000 })
+          .onAction()
+          .subscribe(() => this.scanTags());
+      });
   }
 
-  private addScanned(code: string): void {
-    let i = this.lines.controls.findIndex((l) => !l.value.code?.trim());
+  /** Puts a scanned design on the order and says where: one more piece if it is on a line already. */
+  private addScanned(code: string): { line: number; pieces: number } {
+    const t = scanTarget(
+      this.lines.controls.map((l) => l.value.code ?? ''),
+      code,
+    );
+    if (t.existing) {
+      const ctl = this.lines.at(t.index).controls.pieces;
+      ctl.setValue((Number(ctl.value) || 0) + 1);
+      return { line: t.index, pieces: ctl.value };
+    }
+    let i = t.index;
     if (i < 0) {
       this.addLine(false);
       i = this.lines.length - 1;
     }
     this.lines.at(i).controls.code.setValue(code);
     this.checkLock(i);
+    return { line: i, pieces: 1 };
+  }
+
+  private showAdded(i: number): void {
+    this.justAdded.set(i);
+    if (this.justAddedTimer) clearTimeout(this.justAddedTimer);
+    this.justAddedTimer = setTimeout(() => this.justAdded.set(-1), 2500);
+    setTimeout(() =>
+      document.getElementById('line-' + i)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    );
   }
 
   /** A scanner types the code and presses Enter: move on to a fresh line instead of submitting. */
