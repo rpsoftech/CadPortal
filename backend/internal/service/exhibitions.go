@@ -1,11 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -33,6 +36,8 @@ const (
 const (
 	ExOrderAsked   = "asked"
 	ExOrderDropped = "dropped"
+	// ExOrderRequested is an order request a visitor sent from their design link, waiting for staff.
+	ExOrderRequested = "requested"
 )
 
 // FormatExhibitionOrderNumber builds EXO-0001; it grows past four digits rather than being cut.
@@ -905,6 +910,11 @@ type ExOrderLineInput struct {
 	Purity     string `json:"purity"`
 	// Size is the size asked for; empty takes the design's default size. Free text, for reference.
 	Size string `json:"size"`
+	// PhotoKey is a photo of the piece taken at the stall (from POST /exhibitions/:id/order-photos). With
+	// no design code, the line is the photo alone and waits for its design code (Keyur, Dec 27: designs
+	// not on the portal yet).
+	PhotoKey string `json:"photo_key,omitempty"`
+	Notes    string `json:"notes,omitempty"`
 }
 
 type ExOrderInput struct {
@@ -926,6 +936,12 @@ type ExOrderLine struct {
 	Purity     string  `json:"purity"`
 	Size       string  `json:"size"`
 	CoverURL   *string `json:"cover_url,omitempty"`
+	PhotoKey   string  `json:"photo_key,omitempty"`
+	PhotoURL   string  `json:"photo_url,omitempty"`
+	Notes      string  `json:"notes"`
+	// NeedsDesign marks a photo line with no design code yet: it must be matched to a design before the
+	// order goes to the factory.
+	NeedsDesign bool `json:"needs_design"`
 }
 
 type ExOrderDetail struct {
@@ -938,6 +954,8 @@ type ExOrderDetail struct {
 	Customer       db.Customer                       `json:"customer"`
 	Lines          []ExOrderLine                     `json:"lines"`
 	Pieces         int32                             `json:"pieces"`
+	NeedsDesign    int                               `json:"needs_design"` // photo lines without a design code
+	FromLink       bool                              `json:"from_link"`    // sent by the visitor from their design link
 	WhatsappSentAt *time.Time                        `json:"whatsapp_sent_at"`
 	CreatedAt      time.Time                         `json:"created_at"`
 	CreatedByName  string                            `json:"created_by_name"`
@@ -955,12 +973,17 @@ func (e *UnknownDesignsError) Error() string {
 }
 
 type resolvedLine struct {
-	designID               int64
-	code, name, pure, size string
-	pieces                 int32
+	designID                      int64 // 0 for a photo line with no design yet
+	code, name, pure, size, notes string
+	photoKey                      string
+	pieces                        int32
 }
 
-func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLineInput) ([]resolvedLine, error) {
+const maxLineNotes = 500
+
+// resolveExOrderLines checks an order's lines against the catalog. A photo must have been taken at the
+// order's exhibition.
+func resolveExOrderLines(ctx context.Context, q *db.Queries, exhibitionID int64, lines []ExOrderLineInput) ([]resolvedLine, error) {
 	if len(lines) == 0 {
 		return nil, invalid("an order needs at least one design")
 	}
@@ -976,13 +999,27 @@ func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLine
 		if err != nil {
 			return nil, invalid("line %d (%s): size is at most %d characters", i+1, code, maxSizeLen)
 		}
+		notes := strings.TrimSpace(l.Notes)
+		photo := strings.TrimSpace(l.PhotoKey)
 		switch {
-		case code == "":
-			return nil, invalid("line %d: design code is required", i+1)
+		case code == "" && photo == "":
+			return nil, invalid("line %d: a design code or a photo is required", i+1)
+		case utf8.RuneCountInString(notes) > maxLineNotes:
+			return nil, invalid("line %d: notes are at most %d characters", i+1, maxLineNotes)
 		case l.Pieces < 1 || l.Pieces > maxPieces:
 			return nil, invalid("line %d (%s): pieces must be 1 to %d", i+1, code, maxPieces)
 		case pure == "" || utf8.RuneCountInString(pure) > maxPurityLen:
 			return nil, invalid("line %d (%s): purity is required (at most %d characters)", i+1, code, maxPurityLen)
+		}
+		if photo != "" {
+			p, err := q.GetOrderPhoto(ctx, photo)
+			if err != nil || p.ExhibitionID != exhibitionID {
+				return nil, invalid("line %d: the photo was not found; take it again", i+1)
+			}
+		}
+		if code == "" {
+			out = append(out, resolvedLine{pure: pure, size: size, pieces: l.Pieces, photoKey: photo, notes: notes})
+			continue
 		}
 		d, err := q.FindDesignForOrder(ctx, code)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -998,7 +1035,7 @@ func resolveExOrderLines(ctx context.Context, q *db.Queries, lines []ExOrderLine
 		if d.LockedAlloy != "" && !strings.EqualFold(pure, d.LockedAlloy) {
 			return nil, invalid("line %d (%s): this design is made only in %s", i+1, d.Code, d.LockedAlloy)
 		}
-		out = append(out, resolvedLine{designID: d.ID, code: d.Code, name: d.Name, pure: pure, size: size, pieces: l.Pieces})
+		out = append(out, resolvedLine{designID: d.ID, code: d.Code, name: d.Name, pure: pure, size: size, pieces: l.Pieces, photoKey: photo, notes: notes})
 	}
 	if len(unknown) > 0 {
 		return nil, &UnknownDesignsError{Codes: unknown}
@@ -1012,8 +1049,9 @@ func writeExOrderLines(ctx context.Context, q *db.Queries, orderID int64, lines 
 	}
 	for i, l := range lines {
 		if err := q.AddExhibitionOrderLine(ctx, db.AddExhibitionOrderLineParams{
-			OrderID: orderID, Position: int32(i + 1), DesignID: pgtype.Int8{Int64: l.designID, Valid: true},
+			OrderID: orderID, Position: int32(i + 1), DesignID: pgtype.Int8{Int64: l.designID, Valid: l.designID > 0},
 			DesignCode: l.code, DesignName: l.name, Pieces: l.pieces, Purity: l.pure, Size: l.size,
+			PhotoKey: pgtype.Text{String: l.photoKey, Valid: l.photoKey != ""}, Notes: l.notes,
 		}); err != nil {
 			return err
 		}
@@ -1047,7 +1085,7 @@ func (s *Service) CreateExhibitionOrder(ctx context.Context, exhibitionID int64,
 			}
 			return err
 		}
-		lines, err := resolveExOrderLines(ctx, q, in.Lines)
+		lines, err := resolveExOrderLines(ctx, q, exhibitionID, in.Lines)
 		if err != nil {
 			return err
 		}
@@ -1089,16 +1127,17 @@ func (s *Service) UpdateExhibitionOrder(ctx context.Context, id int64, in ExOrde
 		}
 		status := o.Status
 		if in.Status != "" {
+			// Confirming a visitor's request makes it asked; nothing goes back to requested.
 			if in.Status != ExOrderAsked && in.Status != ExOrderDropped {
 				return invalid("status is asked or dropped")
 			}
 			status = in.Status
 		}
 		if in.Lines != nil {
-			if status != ExOrderAsked {
+			if status == ExOrderDropped {
 				return invalid("a dropped order's lines cannot be changed; set it back to asked first")
 			}
-			lines, err := resolveExOrderLines(ctx, q, in.Lines)
+			lines, err := resolveExOrderLines(ctx, q, o.ExhibitionID, in.Lines)
 			if err != nil {
 				return err
 			}
@@ -1134,7 +1173,7 @@ func (s *Service) GetExhibitionOrder(ctx context.Context, id int64) (ExOrderDeta
 	}
 	d := ExOrderDetail{
 		ID: o.ID, Number: o.Number, Status: o.Status, Notes: o.Notes, ExhibitionID: e.ID, ExhibitionName: e.Name,
-		Customer: c, Lines: make([]ExOrderLine, 0, len(rows)), CreatedAt: o.CreatedAt.Time,
+		Customer: c, Lines: make([]ExOrderLine, 0, len(rows)), CreatedAt: o.CreatedAt.Time, FromLink: o.LinkID.Valid,
 	}
 	if o.WhatsappSentAt.Valid {
 		t := o.WhatsappSentAt.Time
@@ -1149,10 +1188,24 @@ func (s *Service) GetExhibitionOrder(ctx context.Context, id int64) (ExOrderDeta
 		}
 	}
 	for _, r := range rows {
-		l := ExOrderLine{Position: r.Position, DesignCode: r.DesignCode, DesignName: r.DesignName, Pieces: r.Pieces, Purity: r.Purity, Size: r.Size}
+		l := ExOrderLine{
+			Position: r.Position, DesignCode: r.DesignCode, DesignName: r.DesignName, Pieces: r.Pieces, Purity: r.Purity,
+			Size: r.Size, Notes: r.Notes, NeedsDesign: r.DesignCode == "",
+		}
 		if r.DesignID.Valid {
 			id := r.DesignID.Int64
 			l.DesignID = &id
+		}
+		if r.PhotoKey.Valid {
+			l.PhotoKey = r.PhotoKey.String
+			if p, err := s.Q.GetOrderPhoto(ctx, r.PhotoKey.String); err == nil && s.Store != nil {
+				if u, err := s.Store.PresignView(ctx, p.Key, p.MediaType, MediaLinkTTL); err == nil {
+					l.PhotoURL = u
+				}
+			}
+		}
+		if l.NeedsDesign {
+			d.NeedsDesign++
 		}
 		d.Lines = append(d.Lines, l)
 		d.Pieces += r.Pieces
@@ -1417,4 +1470,64 @@ func (s *Service) SetDesignAlloyLock(ctx context.Context, designID int64, metalC
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ---------- Order photos ----------
+
+// OrderPhoto is a photo of a piece taken for an order line; Key goes in the line's photo_key.
+type OrderPhoto struct {
+	Key     string `json:"key"`
+	ViewURL string `json:"view_url"`
+}
+
+// AddOrderPhoto stores a photo (JPEG, PNG or WebP, at most 8 MB) of a piece for an order line at an
+// exhibition, for a design that is not on the portal yet.
+func (s *Service) AddOrderPhoto(ctx context.Context, exhibitionID int64, data []byte, uid int64) (OrderPhoto, error) {
+	if s.Store == nil {
+		return OrderPhoto{}, conflictf("file storage is not set up on this server")
+	}
+	if len(data) == 0 || len(data) > maxCardPhoto {
+		return OrderPhoto{}, invalid("the photo must be at most 8 MB")
+	}
+	ct := http.DetectContentType(data)
+	if ct != "image/jpeg" && ct != "image/png" && ct != "image/webp" {
+		return OrderPhoto{}, invalid("the photo must be a JPEG, PNG or WebP image")
+	}
+	if _, err := s.Q.GetExhibition(ctx, exhibitionID); err != nil {
+		return OrderPhoto{}, mapErr(err)
+	}
+	key := "ex-order-photos/" + randomHex(12)
+	if err := s.Store.PutMedia(ctx, key, ct, bytes.NewReader(data)); err != nil {
+		return OrderPhoto{}, err
+	}
+	if err := s.Q.AddOrderPhoto(ctx, db.AddOrderPhotoParams{
+		Key: key, MediaType: ct, ExhibitionID: exhibitionID, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+	}); err != nil {
+		_ = s.Store.Delete(ctx, key)
+		return OrderPhoto{}, mapErr(err)
+	}
+	out := OrderPhoto{Key: key}
+	out.ViewURL, _ = s.Store.PresignView(ctx, key, ct, MediaLinkTTL)
+	return out, nil
+}
+
+// OrderLinePhoto is a photo line's photo (JPEG) for the slip, or nil when it is not a JPEG or too big.
+func (s *Service) OrderLinePhoto(ctx context.Context, key string) []byte {
+	if s.Store == nil || key == "" {
+		return nil
+	}
+	p, err := s.Q.GetOrderPhoto(ctx, key)
+	if err != nil || p.MediaType != "image/jpeg" {
+		return nil
+	}
+	rc, err := s.Store.Get(ctx, key)
+	if err != nil {
+		return nil
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(io.LimitReader(rc, maxJobBagPhotoBytes+1))
+	if err != nil || len(b) == 0 || len(b) > maxJobBagPhotoBytes {
+		return nil
+	}
+	return b
 }

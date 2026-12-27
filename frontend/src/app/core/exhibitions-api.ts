@@ -196,6 +196,9 @@ export interface ExOrderLineInput {
   purity: string;
   /** Empty takes the design's default size. */
   size?: string;
+  /** A photo of the piece taken at the stall; with no design code the line waits for its code. */
+  photo_key?: string;
+  notes?: string;
 }
 
 export interface ExOrderLine extends ExOrderLineInput {
@@ -203,6 +206,54 @@ export interface ExOrderLine extends ExOrderLineInput {
   position: number;
   design_id: number | null;
   design_name: string;
+  photo_url?: string;
+  notes: string;
+  /** A photo item with no design code yet: it must be matched before the order goes to the factory. */
+  needs_design: boolean;
+}
+
+/** A design as the visitor sees it on their link: no prices or weights. */
+export interface PickDesign {
+  code: string;
+  name: string;
+  size: string;
+  category: string;
+  locked_alloy?: string;
+  photo_url?: string;
+}
+
+/** The visitor's design link page. */
+export interface PublicPick {
+  exhibition: string;
+  name: string;
+  expires_at: string;
+  alloys: string[];
+  designs: PickDesign[];
+  requests: number;
+  max_requests: number;
+}
+
+/** A photo of a piece taken for an order line. */
+export interface OrderPhoto {
+  key: string;
+  view_url: string;
+}
+
+/** A visitor's own link to pick designs (as staff see it). path is only there when it was just made. */
+export interface DesignLink {
+  id: number;
+  exhibition_id: number;
+  exhibition_name?: string;
+  category_ids: number[];
+  expires_at: string;
+  revoked_at?: string;
+  opened_at?: string;
+  opens: number;
+  requests: number;
+  active: boolean;
+  created_at: string;
+  path?: string;
+  url?: string;
 }
 
 export interface WhatsAppMessage {
@@ -215,10 +266,16 @@ export interface WhatsAppMessage {
   sent_by_name: string;
 }
 
+/** requested: sent by the visitor from their design link, waiting for staff to confirm. */
+export type ExOrderStatus = 'asked' | 'dropped' | 'requested';
+
 export interface ExOrder {
   id: number;
   number: string;
-  status: 'asked' | 'dropped';
+  status: ExOrderStatus;
+  /** Photo lines still without a design code. */
+  needs_design: number;
+  from_link: boolean;
   notes: string;
   exhibition_id: number;
   exhibition_name: string;
@@ -236,7 +293,8 @@ export interface ExOrder {
 export interface ExOrderRow {
   id: number;
   number: string;
-  status: 'asked' | 'dropped';
+  status: ExOrderStatus;
+  needs_design: number;
   notes: string;
   customer_id: number;
   customer_name: string;
@@ -454,6 +512,24 @@ export class ExhibitionsApi {
     return this.http.get(`${BASE}/exhibitions/${id}/visitor-poster.pdf`, { responseType: 'blob' });
   }
   /** The pictures reception can show at this exhibition: its own, then the defaults. */
+  /** A photo of a piece for an order line, for a design not on the portal yet. */
+  addOrderPhoto(exhibitionId: number, file: Blob): Observable<OrderPhoto> {
+    return this.http.post<OrderPhoto>(`${BASE}/exhibitions/${exhibitionId}/order-photos`, file, {
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    });
+  }
+  designLinks(customerId: number): Observable<DesignLink[]> {
+    return this.http.get<DesignLink[]>(`${BASE}/customers/${customerId}/design-links`);
+  }
+  makeDesignLink(
+    customerId: number,
+    body: { exhibition_id: number; category_ids: number[]; days: number },
+  ): Observable<DesignLink> {
+    return this.http.post<DesignLink>(`${BASE}/customers/${customerId}/design-links`, body);
+  }
+  revokeDesignLink(id: number): Observable<DesignLink> {
+    return this.http.post<DesignLink>(`${BASE}/design-links/${id}/revoke`, {});
+  }
   stallAssets(id: number): Observable<StallAsset[]> {
     return this.http.get<StallAsset[]>(`${BASE}/exhibitions/${id}/stall-assets`);
   }
@@ -764,6 +840,19 @@ export class ExhibitionsApi {
     let params = new HttpParams().set('country_code', country_code).set('mobile', mobile);
     if (exhibitionId > 0) params = params.set('exhibition_id', exhibitionId);
     return this.http.get<Customer>(`${BASE}/customers/lookup`, { params });
+  }
+  /** A visitor's own design link (no login). */
+  publicPick(token: string): Observable<PublicPick> {
+    return this.http.get<PublicPick>(`${BASE}/public/pick/${encodeURIComponent(token)}`);
+  }
+  sendPickOrder(
+    token: string,
+    body: { notes: string; lines: { design_code: string; pieces: number; purity: string }[] },
+  ): Observable<{ number: string; pieces: number }> {
+    return this.http.post<{ number: string; pieces: number }>(
+      `${BASE}/public/pick/${encodeURIComponent(token)}/order`,
+      body,
+    );
   }
   publicVisit(token: string): Observable<PublicExhibition> {
     return this.http.get<PublicExhibition>(`${BASE}/public/visit/${encodeURIComponent(token)}`);

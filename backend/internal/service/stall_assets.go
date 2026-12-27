@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -23,10 +24,14 @@ type StallAsset struct {
 	ViewURL      string `json:"view_url"`
 }
 
+// StallAssetLinkTTL is how long a stall picture's link stays the same: the pictures are QR codes and
+// banners shown again and again, so the phone keeps them for this long instead of fetching them each time.
+const StallAssetLinkTTL = 12 * time.Hour
+
 func (s *Service) stallAssetView(ctx context.Context, a db.StallAsset) StallAsset {
 	v := StallAsset{ID: a.ID, ExhibitionID: a.ExhibitionID.Int64, Title: a.Title, Default: !a.ExhibitionID.Valid}
 	if s.Store != nil {
-		if u, err := s.Store.PresignView(ctx, a.MediaKey, a.MediaType, MediaLinkTTL); err == nil {
+		if u, err := s.Store.PresignView(ctx, a.MediaKey, a.MediaType, StallAssetLinkTTL); err == nil {
 			v.ViewURL = u
 		}
 	}

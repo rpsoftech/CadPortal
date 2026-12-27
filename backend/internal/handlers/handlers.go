@@ -943,7 +943,7 @@ func (h *H) serveLocalFile(c *gin.Context) {
 		// A photo or video shown in the page: plain bytes, with range support for video.
 		hd.Set("Content-Type", ct)
 		hd.Set("Content-Disposition", "inline")
-		hd.Set("Cache-Control", "private, max-age=3600")
+		hd.Set("Cache-Control", "private, max-age=7200, immutable") // the link stays the same for a window
 	} else {
 		hd.Set("Content-Type", "application/octet-stream")
 		hd.Set("Content-Encoding", "gzip")

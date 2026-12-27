@@ -2290,6 +2290,66 @@ paths:
             application/pdf:
               schema: {type: string, format: binary}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/order-photos:
+    post:
+      tags: [Exhibitions]
+      summary: "Take a photo of a piece for an order line (stall roles)"
+      description: "For a design not on the portal yet. The body is the photo (JPEG, PNG or WebP, at most 8 MB). Put `key` in a line's `photo_key`, with pieces, purity and notes; the line waits for its design code."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          image/*:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {key: {type: string}, view_url: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/customers/{id}/design-links:
+    get:
+      tags: [Exhibitions]
+      summary: "A customer's latest design links (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/DesignLink"}}
+    post:
+      tags: [Exhibitions]
+      summary: "Make a customer's own design link (stall roles)"
+      description: "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [exhibition_id, category_ids], properties: {exhibition_id: {type: integer, format: int64}, category_ids: {type: array, items: {type: integer, format: int64}}, days: {type: integer, minimum: 1, maximum: 30}}}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DesignLink"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/design-links/{id}/revoke:
+    post:
+      tags: [Exhibitions]
+      summary: "Turn a design link off for good (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DesignLink"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibition-orders/{id}:
     get:
       tags: [Exhibitions]
@@ -2922,6 +2982,52 @@ paths:
             application/json:
               schema: {type: object, properties: {otp_proof: {type: string, description: "Send with the form or the new customer; works once, for 30 minutes"}, known: {type: object, nullable: true, description: "Visitor form only: the details saved for this number", properties: {name: {type: string}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/public/pick/{token}:
+    get:
+      tags: [Exhibitions]
+      summary: "A visitor's design link (no login)"
+      description: "The designs to pick from and the alloys. An expired, turned off or unknown link answers 404 with one message for all three."
+      security: []
+      parameters: [{name: token, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exhibition: {type: string}
+                  name: {type: string}
+                  expires_at: {type: string, format: date-time}
+                  alloys: {type: array, items: {type: string}}
+                  requests: {type: integer}
+                  max_requests: {type: integer}
+                  designs: {type: array, items: {type: object, properties: {code: {type: string}, name: {type: string}, size: {type: string}, category: {type: string}, locked_alloy: {type: string}, photo_url: {type: string}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {description: Too many requests}
+  /api/v1/public/pick/{token}/order:
+    post:
+      tags: [Exhibitions]
+      summary: "Send the visitor's cart as an order request (no login)"
+      description: "Becomes an exhibition order with status `requested`, for staff to confirm. Only designs on the link, and alloys from the list; at most 5 requests per link."
+      security: []
+      parameters: [{name: token, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {notes: {type: string, maxLength: 500}, lines: {type: array, items: {type: object, required: [design_code, pieces, purity], properties: {design_code: {type: string}, pieces: {type: integer, minimum: 1}, purity: {type: string}}}}}}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {number: {type: string}, pieces: {type: integer}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {description: Too many requests}
   /api/v1/public/visit/{token}:
     get:
       tags: [Exhibitions]
@@ -3938,23 +4044,27 @@ components:
       properties:
         customer_id: {type: integer, format: int64}
         notes: {type: string}
-        status: {type: string, enum: [asked, dropped], description: "PUT only"}
+        status: {type: string, enum: [asked, dropped], description: "PUT only. asked also confirms a visitor's request."}
         lines:
           type: array
           items:
             type: object
-            required: [design_code, pieces, purity]
+            required: [pieces, purity]
             properties:
-              design_code: {type: string, example: Lakshmiji-1-1}
+              design_code: {type: string, example: Lakshmiji-1-1, description: "Empty only with photo_key: a photo item waiting for its design code"}
               pieces: {type: integer, minimum: 1}
               purity: {type: string, example: "999"}
               size: {type: string, description: "Empty takes the design's default size"}
+              photo_key: {type: string, description: "A photo from POST /exhibitions/{id}/order-photos, of this exhibition"}
+              notes: {type: string, maxLength: 500}
     ExhibitionOrder:
       type: object
       properties:
         id: {type: integer, format: int64}
         number: {type: string, example: EXO-0001}
-        status: {type: string, enum: [asked, dropped]}
+        status: {type: string, enum: [asked, dropped, requested], description: "requested: sent by the visitor from their design link, waiting for staff to confirm"}
+        needs_design: {type: integer, description: "Photo lines still without a design code; such an order must be matched before it goes to the factory"}
+        from_link: {type: boolean}
         notes: {type: string}
         exhibition_id: {type: integer, format: int64}
         exhibition_name: {type: string}
@@ -3972,4 +4082,25 @@ components:
               design_name: {type: string}
               pieces: {type: integer}
               purity: {type: string}
+              size: {type: string}
+              photo_key: {type: string}
+              photo_url: {type: string}
+              notes: {type: string}
+              needs_design: {type: boolean}
         messages: {type: array, items: {type: object}}
+    DesignLink:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        exhibition_id: {type: integer, format: int64}
+        exhibition_name: {type: string}
+        category_ids: {type: array, items: {type: integer, format: int64}}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time, nullable: true}
+        opened_at: {type: string, format: date-time, nullable: true}
+        opens: {type: integer}
+        requests: {type: integer}
+        active: {type: boolean}
+        created_at: {type: string, format: date-time}
+        path: {type: string, description: "/pick/<token>, only in the answer that makes the link"}
+        url: {type: string, description: "The same with the public base address, when it is set"}
