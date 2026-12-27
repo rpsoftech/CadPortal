@@ -117,19 +117,25 @@ a {
   .head .spacer {
     display: none;
   }
+  // The whole filter bar sticks, not the search row inside it: a sticky element only sticks inside its
+  // parent, and the folded form is barely taller than the search row, so the row scrolled away with it.
+  // With the panel open the bar scrolls normally, so a long panel can still be read to its end.
   .filters {
     display: block;
     margin-bottom: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: var(--mat-sys-surface);
+  }
+  .filters.panel-open {
+    position: static;
   }
   .search-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    position: sticky;
-    top: 0;
-    z-index: 4;
     padding: 8px 0;
-    background: var(--mat-sys-surface);
   }
   .search {
     flex: 1;
@@ -189,7 +195,7 @@ a {
 }
 // Landscape phones are short: a sticky search row would eat a fifth of the screen.
 @media (max-width: 900px) and (max-height: 500px) {
-  .search-row,
+  .filters,
   .panel-actions {
     position: static;
   }
