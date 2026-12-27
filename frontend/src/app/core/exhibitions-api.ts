@@ -330,29 +330,18 @@ export interface ExhibitionMessages {
   effective_contact_numbers: string;
   contact_card: boolean;
   contact_card_file: string;
-  chat_on: boolean;
-  chat_extra_days: number;
-  chat: ChatWording;
-  effective_chat: ChatWording;
-  chat_code: string;
-  chat_hello: string;
   preview_otp: string;
   preview_welcome: string;
   placeholders: Placeholder[];
 }
 
-/** A WhatsApp chat question and the detail its answer fills. */
-export interface ChatQuestion {
-  field: ChatField;
-  text: string;
-}
-
-export type ChatField = 'name' | 'shop' | 'city';
-
-/** The chat's questions in the order they are asked, then its closing line. */
-export interface ChatWording {
-  questions: ChatQuestion[];
-  done: string;
+/** An exhibition's WhatsApp chat: the code its chat QR carries, the message it pre-types, its bot flow. */
+export interface ExhibitionChat {
+  code: string;
+  hello: string;
+  flow_id: number;
+  on: boolean;
+  bot_on: boolean;
 }
 
 export interface TopDesign {
@@ -672,13 +661,20 @@ export class ExhibitionsApi {
   exhibitionMessages(id: number): Observable<ExhibitionMessages> {
     return this.http.get<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`);
   }
+  exhibitionChat(id: number): Observable<ExhibitionChat> {
+    return this.http.get<ExhibitionChat>(`/api/v1/exhibitions/${id}/chat`);
+  }
+
+  makeExhibitionChat(id: number): Observable<ExhibitionChat> {
+    return this.http.post<ExhibitionChat>(`/api/v1/exhibitions/${id}/chat`, {});
+  }
+
   updateExhibitionMessages(
     id: number,
     body: Pick<
       ExhibitionMessages,
       'otp_template' | 'welcome_template' | 'contact_name' | 'contact_numbers' | 'contact_card'
-    > &
-      Partial<Pick<ExhibitionMessages, 'chat_on' | 'chat_extra_days' | 'chat'>>,
+    >,
   ): Observable<ExhibitionMessages> {
     return this.http.put<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`, body);
   }

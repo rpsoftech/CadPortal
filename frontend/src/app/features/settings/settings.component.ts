@@ -11,8 +11,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { toApiError } from '../../core/errors';
-import { ChatWording, ExhibitionsApi, WhatsAppTestResult } from '../../core/exhibitions-api';
-import { ChatQuestionsEditorComponent } from '../../shared/chat-questions-editor.component';
+import { ExhibitionsApi, WhatsAppTestResult } from '../../core/exhibitions-api';
 
 const KIND_LABELS: Record<string, string> = {
   otp: 'Code',
@@ -21,9 +20,6 @@ const KIND_LABELS: Record<string, string> = {
   order: 'Order slip',
   liked_designs: 'Liked designs',
   top_designs: 'Top designs',
-  bulk: 'Message to many',
-  chat: 'Chat question',
-  auto_reply: 'Auto-reply',
 };
 
 export interface PortalSettings {
@@ -41,20 +37,11 @@ export interface PortalSettings {
   public_base_url: string;
   env_whatsapp: boolean;
   env_public_base_url: string;
-  inbound_secret_set: boolean;
-  inbound_secret_last4: string;
-  chat: ChatWording;
-  built_in_chat: ChatWording;
-  auto_reply_on: boolean;
-  auto_reply_wait_seconds: number;
-  auto_reply_template: string;
-  built_in_auto_reply: string;
 }
 
 /**
- * Admin settings that change without a server restart: the WhatsApp HTTP API 2 server and token, the
- * secret for incoming messages, the default chat questions, the auto-reply, and the portal's public
- * address for visitor QR links. The token is stored encrypted and never shown again.
+ * Admin settings that change without a server restart: the WhatsApp HTTP API 2 server and token, and the
+ * portal's public address for visitor QR links. The token is stored encrypted and never shown again.
  * Each exhibition keeps its own name, dates, visitor form and group link on its own page.
  */
 @Component({
@@ -68,7 +55,6 @@ export interface PortalSettings {
     MatFormFieldModule,
     MatInputModule,
     MatProgressBarModule,
-    ChatQuestionsEditorComponent,
   ],
   template: `
     <div class="page narrow">
@@ -166,83 +152,6 @@ export interface PortalSettings {
             <mat-hint
               >Welcome messages, contact cards and design lists go one at a time. Default
               20.</mat-hint
-            >
-          </mat-form-field>
-
-          <h2>Incoming WhatsApp messages</h2>
-          <p class="muted">
-            Your WhatsApp server sends each message to and from the stall number to
-            <span class="mono">{{ inboundUrl(s) }}</span> with this secret in the
-            <span class="mono">X-Webhook-Secret</span> header. No secret: incoming messages are off.
-          </p>
-          <mat-form-field appearance="outline">
-            <mat-label>Secret for incoming messages</mat-label>
-            <input
-              matInput
-              [type]="secretShown() ? 'text' : 'password'"
-              [formControl]="inboundSecret"
-              autocomplete="new-password"
-            />
-            <mat-hint>
-              @if (s.inbound_secret_set) {
-                A secret is saved (ends {{ s.inbound_secret_last4 }}). Type a new one to replace it.
-              } @else {
-                16 to 200 characters. Give the same secret to your WhatsApp server.
-              }
-            </mat-hint>
-          </mat-form-field>
-          <div class="row wrap">
-            <button matButton type="button" (click)="newSecret()">Make a new secret</button>
-            @if (s.inbound_secret_set) {
-              <button matButton type="button" (click)="clearSecret()">
-                Remove the secret (turns incoming messages off)
-              </button>
-            }
-          </div>
-          @if (secretShown()) {
-            <p class="note" role="status">
-              Copy this secret to your WhatsApp server now, then save. It is not shown again.
-            </p>
-          }
-
-          <h3>Default chat questions</h3>
-          <p class="muted small">
-            Asked after the welcome when a visitor sends the chat QR's message, only for details the
-            portal is missing. An exhibition can have its own list on its WhatsApp messages tab.
-          </p>
-          <app-chat-questions-editor
-            [value]="chat()"
-            [fallback]="s.built_in_chat"
-            (changed)="chat.set($event)"
-          />
-
-          <h3>Auto-reply</h3>
-          <p class="muted small">
-            For any other message to the stall number, outside an exhibition's chat. If nobody
-            answers it from the stall number within the wait, this goes once. At most one a day to
-            the same number; never to a number that replied STOP, and never to groups.
-          </p>
-          <mat-checkbox [formControl]="autoOn">Send the auto-reply</mat-checkbox>
-          <mat-form-field appearance="outline">
-            <mat-label>Wait before the auto-reply (seconds)</mat-label>
-            <input matInput type="number" min="10" max="86400" [formControl]="autoWait" />
-            <mat-hint
-              >{{ waitText(autoWait.value) }}. 10 seconds to 24 hours; default 5 minutes.</mat-hint
-            >
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Auto-reply</mat-label>
-            <textarea
-              matInput
-              rows="3"
-              [formControl]="autoText"
-              [placeholder]="s.built_in_auto_reply"
-            ></textarea>
-            <mat-hint
-              >Empty uses the wording shown in the box. {{ '{' }}customer_name{{
-                '}'
-              }}
-              works.</mat-hint
             >
           </mat-form-field>
 
@@ -408,12 +317,6 @@ export class SettingsComponent {
   protected readonly cardNumbers = new FormControl('', { nonNullable: true });
   protected readonly interval = new FormControl(20, { nonNullable: true });
   protected readonly staffOtp = new FormControl(false, { nonNullable: true });
-  protected readonly inboundSecret = new FormControl('', { nonNullable: true });
-  protected readonly secretShown = signal(false);
-  protected readonly chat = signal<ChatWording>({ questions: [], done: '' });
-  protected readonly autoOn = new FormControl(false, { nonNullable: true });
-  protected readonly autoWait = new FormControl(300, { nonNullable: true });
-  protected readonly autoText = new FormControl('', { nonNullable: true });
   private readonly api = inject(ExhibitionsApi);
   protected readonly testCc = new FormControl('91', { nonNullable: true });
   protected readonly testMobile = new FormControl('', { nonNullable: true });
@@ -448,15 +351,9 @@ export class SettingsComponent {
     this.cardNumbers.setValue(s.contact_numbers);
     this.interval.setValue(s.send_interval_seconds);
     this.staffOtp.setValue(s.staff_otp_required);
-    this.inboundSecret.setValue('');
-    this.secretShown.set(false);
-    this.chat.set({ questions: s.chat?.questions ?? [], done: s.chat?.done ?? '' });
-    this.autoOn.setValue(s.auto_reply_on);
-    this.autoWait.setValue(s.auto_reply_wait_seconds);
-    this.autoText.setValue(s.auto_reply_template);
   }
 
-  private put(body: Record<string, unknown>): void {
+  private put(body: Record<string, string | number | boolean>): void {
     this.busy.set(true);
     this.error.set('');
     this.http.put<PortalSettings>('/api/v1/settings', body).subscribe({
@@ -474,7 +371,7 @@ export class SettingsComponent {
   }
 
   save(): void {
-    const body: Record<string, unknown> = {
+    const body: Record<string, string | number | boolean> = {
       whatsapp_api_url: this.waUrl.value.trim(),
       public_base_url: this.baseUrl.value.trim(),
       otp_template: this.otp.value,
@@ -483,13 +380,8 @@ export class SettingsComponent {
       contact_numbers: this.cardNumbers.value,
       send_interval_seconds: Number(this.interval.value) || 0,
       staff_otp_required: this.staffOtp.value,
-      chat: this.chat(),
-      auto_reply_on: this.autoOn.value,
-      auto_reply_wait_seconds: Number(this.autoWait.value) || 0,
-      auto_reply_template: this.autoText.value,
     };
     if (this.waToken.value.trim()) body['whatsapp_api_token'] = this.waToken.value.trim();
-    if (this.inboundSecret.value.trim()) body['inbound_secret'] = this.inboundSecret.value.trim();
     this.put(body);
   }
 
@@ -521,37 +413,6 @@ export class SettingsComponent {
         this.testing.set(false);
       },
     });
-  }
-
-  protected inboundUrl(s: PortalSettings): string {
-    const base = (s.public_base_url || s.env_public_base_url || location.origin).replace(
-      /\/+$/,
-      '',
-    );
-    return base + '/api/v1/public/whatsapp/inbound';
-  }
-
-  protected waitText(seconds: number): string {
-    const n = Number(seconds) || 0;
-    if (n < 60) return `${n} seconds`;
-    const m = Math.floor(n / 60);
-    const r = n % 60;
-    return r ? `${m} min ${r} s` : `${m} minute${m === 1 ? '' : 's'}`;
-  }
-
-  /** A random 32-character secret, shown once so it can be copied to the WhatsApp server. */
-  protected newSecret(): void {
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    const b64 = btoa(String.fromCharCode(...bytes))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_');
-    this.inboundSecret.setValue(b64);
-    this.secretShown.set(true);
-  }
-
-  clearSecret(): void {
-    this.put({ inbound_secret: '' });
   }
 
   clearToken(): void {

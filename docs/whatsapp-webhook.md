@@ -1,35 +1,40 @@
 # WhatsApp messages: what the portal needs from the WhatsApp server
 
-Each WhatsApp message **to** the stall number, and each message the stall number **sends by hand**
-(Keyur or staff typing on the phone), goes to the portal as one HTTPS request. The portal uses them for
-two things:
+The portal's WhatsApp chat bot answers visitors who write to the stall number first. It needs three
+calls from the WhatsApp server and one thing in the answer to every send.
 
-- **The exhibition chat.** A visitor scans the stall's chat QR, which opens WhatsApp with a message like
-  `Hi, I visited GGJS Surat (EXH4)` already typed. The portal answers with the welcome and the contact
-  card, then asks only what it is missing: name, shop and city, one question at a time.
-- **The auto-reply.** Any other message that nobody answers from the stall number within a wait
-  (5 minutes unless changed) gets one short auto-reply. A reply by hand before then means no auto-reply.
+- **Incoming:** every message **to** the stall number.
+- **Outgoing:** every message the stall number **sends by hand** (Keyur or staff typing on the phone).
+  A reply by hand pauses the bot in that chat and cancels a waiting auto-reply.
+- **Status:** sent, delivered and read for the messages the portal sends.
+- **The message id in each send's answer**, so a status can be matched to the message it is about.
 
-Every reply the portal sends goes through its send queue, one message at a time with the usual gap,
-using the same WhatsApp HTTP API 2 address and token as today.
+Every message the portal sends goes through its send queue, one at a time with the usual gap, using the
+same WhatsApp HTTP API 2 address and token as today.
 
-## The request
+The bot is its own module (`backend/chatbot`, its own tables named `chatbot_*`). The portal reaches it
+only through a small adapter, so it can be moved to another app as it is.
 
-- **Method and address:** `POST https://<portal address>/api/v1/public/whatsapp/inbound`
-  (staging: `https://cadportal-staging.goldenoakjewels.in/api/v1/public/whatsapp/inbound`)
-- **Headers:**
-  - `Content-Type: application/json`
-  - `X-Webhook-Secret: <the secret>`. The admin makes the secret on the portal's Settings screen
-    (Incoming WhatsApp messages, "Make a new secret") and gives the same one to the WhatsApp server.
-    The portal stores it hidden, like the API token.
-- **Body:** one message per request.
+## The three calls
 
-A message to the stall number:
+| Call | Address |
+|---|---|
+| Incoming | `POST https://<portal address>/api/v1/public/whatsapp/incoming` |
+| Outgoing | `POST https://<portal address>/api/v1/public/whatsapp/outgoing` |
+| Status | `POST https://<portal address>/api/v1/public/whatsapp/status` |
+
+Staging: `https://cadportal-staging.goldenoakjewels.in/api/v1/public/whatsapp/...`
+
+- **Headers:** `Content-Type: application/json` and `X-Webhook-Secret: <the secret>`. The admin makes
+  the secret on the portal's Chat bot screen (Settings tab, "Make a new secret"), copies it to the
+  WhatsApp server and saves. The portal keeps only a hash of it. No secret saved means the bot is off.
+- **Body:** one message or one status per request.
+
+A message to the stall number (incoming):
 
 ```json
 {
   "message_id": "3EB0C767D26A1D2F8E8A",
-  "direction": "in",
   "from": "919876543210",
   "name": "Mehta Jewellers",
   "text": "Hi, I visited GGJS Surat (EXH4)",
@@ -37,67 +42,90 @@ A message to the stall number:
 }
 ```
 
-A message the stall number sent by hand:
+A message the stall number sent by hand (outgoing):
 
 ```json
 {
   "message_id": "3EB0C767D26A1D2F8E8B",
-  "direction": "out",
   "to": "919876543210",
   "text": "Yes, we have it in 999 silver",
   "timestamp": 1798349460
 }
 ```
 
+A status (status):
+
+```json
+{ "message_id": "3EB0C767D26A1D2F8E8C", "status": "read", "timestamp": 1798349520 }
+```
+
 | Field | Needed | What it is |
 |---|---|---|
-| `message_id` | yes | WhatsApp's own id of the message. A message sent twice with the same id is handled once. |
-| `direction` | no | `in` (the default) for a message to the stall number, `out` for one the stall number sent. `incoming` and `outgoing` also work. |
-| `from` | for `in` | The sender's number with its country code (`919876543210`). A `+`, spaces or `@s.whatsapp.net` after it are also accepted. |
-| `to` | for `out` | The receiver's number, in the same form. |
-| `text` | yes | The message text. Empty for a picture or a voice note. |
-| `name` | no | The sender's WhatsApp profile name, if the server has it. |
-| `timestamp` | no | When it was sent: Unix seconds, or a time like `2026-12-27T09:30:00+05:30`. |
+| `message_id` | yes | WhatsApp's own id of the message. The same id sent twice is handled once. |
+| `from` | incoming | The sender's number with its country code (`919876543210`). A `+`, spaces or `@s.whatsapp.net` are also accepted. |
+| `to` | outgoing | The receiver's number, in the same form. |
+| `text` | incoming, outgoing | The message text. Empty for a picture or a voice note. |
+| `name` | no | The sender's WhatsApp profile name. |
+| `status` | status | `sent`, `delivered` or `read` (`server_ack`, `delivery_ack`, `received`, `played` and `seen` also work). A status never moves back. |
+| `timestamp` | no | Unix seconds, or a time like `2026-12-27T09:30:00+05:30`. |
 
-The portal leaves alone anything from or to a group (`@g.us`), a status update (`status@broadcast`)
-or a channel (`@newsletter`), so the server may send them or leave them out.
+The bot leaves alone anything from or to a group (`@g.us`), a status update (`status@broadcast`) or a
+channel (`@newsletter`), so the server may send them or leave them out.
 
-**Messages the portal itself sends** (welcome, chat questions, order slips) need not come back as
-`out`. If the server sends them anyway, that is fine.
+The portal's own messages coming back as outgoing are fine: it knows them by their message id, or by the
+same text to the same number within 15 minutes, and does not take them as a reply by hand.
+
+## The message id in the send answer
+
+For a status to mean anything, the answer to each send call (`send_message`, `send_media_url`,
+`send_media_64`) must carry the id of the WhatsApp message it made. The portal reads it from the
+per-number result as a plain string, or as `message_id`, `messageId`, `id` or `key.id`. Without it,
+sends still work, but read follow-ups never fire.
 
 ## The answer
 
-- `200` with `{"ok": true, "handled": "..."}` once the message is taken. Also `200` (with
-  `"handled": "duplicate"`) for a message id the portal already had, so the server does not send it again.
-- `401` for a missing or wrong secret, `429` after too many wrong secrets from one address,
-  `400` for a body the portal cannot read, `503` when no secret is saved (incoming messages are off).
+- `200` with `{"ok": true, "handled": "..."}` once the call is taken. Also `200` with
+  `"handled": "duplicate"` for a message id already handled.
+- `401` for a missing or wrong secret, `429` after too many wrong secrets from one address, `400` for a
+  body the portal cannot read, `503` when no secret is saved.
 - Anything else (a time-out, a 5xx) can be sent again with the same `message_id`.
 
-The portal answers within a second or two: it only records the message and queues the replies.
+`handled` says what the bot did: `started`, `answer`, `asked`, `done`, `handoff`, `paused`, `opted_out`,
+`auto_reply`, `ignored`, `outgoing`, `own`, `updated`, `unknown` or `duplicate`.
 
-`handled` says what the portal did: `started` (chat begun), `welcomed` (a saved customer, nothing to
-ask), `already_welcomed`, `answer` (a chat answer saved), `done` (the last answer), `opted_out`,
-`auto_reply` (an auto-reply is waiting), `outgoing`, `ignored` or `duplicate`.
+## What the bot does with an incoming message
 
-## What the portal does with an incoming message
+1. **STOP** (or `UNSUBSCRIBE`) marks the number as asking for no messages, until they write a flow's code
+   again.
+2. **A chat waiting for a person** (handed off, or taken over by a reply by hand) stays quiet until staff
+   hand it back on the Chat bot screen.
+3. **A running chat** takes the message as the answer to the question it waits on.
+4. **A new chat** starts when the message holds a flow's code (like `EXH4`) or matches its pattern, while
+   the flow is on, from 00:00 on its first day to 23:59 on its last day (India time) plus 0 to 30 extra
+   days. A flow that is off still runs for its test numbers.
+5. **Anything else** may get the auto-reply (off by default): one after the wait (default 5 minutes)
+   unless someone answers from the stall number first, at most once a day per number, never after STOP.
 
-1. **STOP.** A text that is just `STOP` (or `UNSUBSCRIBE`) marks the number as asking for no messages.
-   Nothing more goes to it until they write again with the chat QR.
-2. **The exhibition chat.** Only a message that holds an exhibition's code (`EXH4`), while that
-   exhibition's chat is switched on, from 00:00 on its first day to 23:59 on its last day (India time)
-   plus any extra days set for late scans. Then the portal:
-   - saves the sender as a customer if the number is new (their WhatsApp name, or "Visitor"), marks
-     the number as on WhatsApp with their consent (they wrote first), and counts today's visit;
-   - queues the welcome and the contact card, once per exhibition;
-   - asks the exhibition's questions in order, skipping any detail it already has. A saved customer
-     often gets the welcome alone. Each answer saves into the customer, then the next question goes;
-     after the last one, the closing line.
-   - Anyone who stops halfway shows as "details missing" on the exhibition's visitor list, for staff
-     to fill from the visiting card.
-3. **Anything else** (no code, or outside the dates): left as an ordinary chat. If the auto-reply is
-   switched on, one goes after the wait unless the stall number answers first, at most once a day per
-   number, and never to a number that sent STOP.
+## Flows
 
-The questions, the closing line and the auto-reply are editable: defaults on the Settings screen, and
-each exhibition can have its own questions on its WhatsApp messages tab, where its switch, extra days,
-code and the chat QR's first message are too.
+A flow is a set of steps and the links between them, edited on the Chat bot screen:
+
+- **Send a message**, **Ask a question** (keep the answer, save it to the portal, skip when already
+  known, check it with a pattern, numbered choices, a time limit, one follow-up after the question is
+  read, delivered or sent and not answered).
+- **If / else** on the message, an answer, a variable or a portal detail (equals, contains, pattern,
+  empty).
+- **Check in the portal** (known customer, missing details, visited before) and **Do in the portal**
+  (count the visit, send the welcome and contact card).
+- **Fetch from a web API**: GET or POST to an allowed host only, with a sealed secret in a header, at most
+  10 seconds. Values from the JSON answer are kept by path, such as `data.items[*].url`; an empty path
+  keeps the whole answer (a plain list of picture addresses).
+- **Send pictures** from a kept list, at most 30 at a time, one per send through the queue.
+- **Set a variable**, or add to one, for paging loops (page 1, 2, 3 until the list comes back empty).
+- **Hand to a person**: pauses the chat and messages up to 5 staff numbers. A keyword pattern on the
+  flow, too many wrong answers or a reply by hand do the same.
+- **End the chat**. A chat quiet for the flow's idle time gets one nudge, then ends.
+
+Each step a chat takes is logged, so the screen shows how many reached each step and which way they went.
+Buttons are not sent yet: the WhatsApp server has no send-with-buttons call, so choices go as numbered
+lines.

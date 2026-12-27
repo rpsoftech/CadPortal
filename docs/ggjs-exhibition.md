@@ -76,17 +76,20 @@ Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up t
 - **S3_KEY_PREFIX** (commit 6c78b27): optional env var that keeps an installation's files in one folder of a shared bucket, e.g. `S3_KEY_PREFIX=test/`. Empty by default, so staging and production are unchanged. Keys in the database stay without the folder; set it before the first upload and never change it. A bad value stops the API at start.
 - **Checks:** all 9 GitHub checks pass on 6c78b27 (Go tests, sqlc, vulncheck, Angular build and tests, Playwright, backup and multi-instance stacks). A smoke run against a fake WhatsApp server worked (OTP, welcome and vcf through the queue, batched contacts with per-number results, import, backup slip PDF).
 
-## WhatsApp chat and auto-reply (Dec 27, for the Jan 1 exhibition)
-- His number was blocked on Dec 26 because people who got messages had not saved it, so visitors now write first: the stall's chat QR opens WhatsApp with `Hi, I visited <exhibition> (EXH<id>)` typed. His WhatsApp server posts every message to and from the stall number to `POST /api/v1/public/whatsapp/inbound` with `X-Webhook-Secret`. Full format: docs/whatsapp-webhook.md.
-- Migration 000034: whatsapp_inbound (every message, by message id, in or out), whatsapp_chats (the question each chat waits on), whatsapp_autoreply (replies waiting for their time), and per exhibition chat_on, chat_extra_days, chat_questions, chat_done_template.
-- The chat answers only a message with an exhibition's code, while its switch is on, from 00:00 on the first day to 23:59 on the last day (India time) plus 0 to 30 extra days. It welcomes, sends the card, then asks only missing name, shop and city in the exhibition's order (Settings default, then built in). A saved customer gets the welcome alone. A first message marks the number as on WhatsApp with consent. STOP opts out. A visitor with name "Visitor" or no shop or city shows "details missing" on the visitor list.
-- Auto-reply (Settings, off by default): any other incoming message, if nobody answers from the stall number within the wait (default 5 minutes, 10 seconds to 24 hours), gets one auto-reply. At most one a day per number, never after STOP, never to groups. The send loop queues due ones before each send.
+## WhatsApp chat bot (Dec 27, draft PR 171, not merged until he tests it after this exhibition)
+- His number was blocked on Dec 26 because people who got messages had not saved it, so visitors now write first: the stall's chat link or QR opens WhatsApp with `Hi, I visited <exhibition> (EXH<id>)` typed. The exhibition's WhatsApp messages tab shows the code, the first message and the link (to the first contact card number).
+- Three webhooks with one `X-Webhook-Secret`: `POST /api/v1/public/whatsapp/incoming`, `/outgoing` (messages typed on the stall phone) and `/status` (sent, delivered, read). Every send keeps WhatsApp's message id. Full format: docs/whatsapp-webhook.md.
+- Separate module, his words: "plug and play... we don't want any dependable tables". Code in backend/chatbot, its own tables (chatbot_*) and own migrations table (chatbot_schema_migrations); no foreign keys to the portal. The portal plugs in through an adapter (internal/service/bot_host.go) that gives flows the customer fields, checks and actions, and queues the bot's messages in the portal's send queue. Portal migration 000034 only adds the queue's bot reference, picture lists and message ids.
+- Screens: Chat bot in the admin menu (flows, chats waiting for a person, settings) and a step editor per flow. The drag-and-drop canvas and the live view come later on the same flow format (steps keep x and y; every step taken is logged in chatbot_steps).
+- Each exhibition gets a flow from its messages tab ("Make the chat flow", switched off): count the visit and send the welcome and card, ask only missing name, shop and city, then thank them. Its dates follow the exhibition's. A visitor with name "Visitor" or no shop or city shows "details missing" on the visitor list.
+- Auto-reply (off by default): a message outside any flow that nobody answers from the stall number within the wait (default 5 minutes) gets one auto-reply, at most once a day per number, never after STOP or to groups.
 
 ## Known gaps
 - Import takes CSV only, so save the sheet as CSV.
 - The .vcf contact card is untested on the real API.
 - A welcome to staff-added contacts says they visited "now".
-- Staff-entered numbers still get the welcome as a first message (the cold-message risk that blocked the number on Dec 26); the chat QR avoids it only for visitors who scan.
+- Staff-entered numbers still get the welcome as a first message (the cold-message risk that blocked the number on Dec 26); the chat link avoids it only for visitors who write first.
+- Chat bot: choices go as numbered lines until his WhatsApp server has a send-with-buttons call; read follow-ups need message ids in his server's send answer and the status webhook.
 - Top designs is a screen, with no day-end WhatsApp to the team. The liked list has no photos.
 
 ## Deploy

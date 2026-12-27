@@ -175,6 +175,20 @@ export const routes: Routes = [
           import('./features/whatsapp/bulk-message.component').then((m) => m.BulkMessageComponent),
       },
       {
+        path: 'chatbot',
+        title: 'Chat bot',
+        canActivate: [roleGuard('admin')],
+        loadComponent: () =>
+          import('./chatbot/chatbot-page.component').then((m) => m.ChatbotPageComponent),
+      },
+      {
+        path: 'chatbot/flows/:id',
+        title: 'Chat flow',
+        canActivate: [roleGuard('admin')],
+        loadComponent: () =>
+          import('./chatbot/flow-editor.component').then((m) => m.FlowEditorComponent),
+      },
+      {
         path: 'settings',
         title: 'Settings',
         canActivate: [roleGuard('admin')],
