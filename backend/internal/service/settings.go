@@ -32,6 +32,15 @@ const (
 	settingContactNums   = "contact_numbers"
 	settingSendInterval  = "send_interval_seconds"
 	settingStaffOTP      = "staff_otp_required"
+	// The shared secret the WhatsApp server sends with each incoming message (stored encrypted).
+	settingInboundSecret = "whatsapp_inbound_secret"
+	// The WhatsApp chat's default questions (JSON list) and closing line.
+	settingChatQuestions = "chat_questions"
+	settingChatDone      = "chat_done_template"
+	// The auto-reply to a message nobody answered in time (Keyur, Dec 27), outside the exhibition chat.
+	settingAutoReplyOn   = "auto_reply_on"
+	settingAutoReplyWait = "auto_reply_wait_seconds"
+	settingAutoReplyText = "auto_reply_template"
 )
 
 // SettingsView is what the Settings screen shows. The token itself is never in it.
@@ -53,9 +62,21 @@ type SettingsView struct {
 	SendIntervalSeconds int    `json:"send_interval_seconds"`
 	// StaffOTPRequired: staff must check a new customer's number with a WhatsApp code; off lets
 	// them save without it, marked as not checked.
-	StaffOTPRequired bool              `json:"staff_otp_required"`
-	BuiltIn          MessageTemplates  `json:"built_in"`
-	Placeholders     []PlaceholderHelp `json:"placeholders"`
+	StaffOTPRequired bool `json:"staff_otp_required"`
+	// Incoming WhatsApp messages: whether a secret is set (never the secret), its last 4 characters,
+	// and the WhatsApp chat's default questions and closing line (empty uses BuiltInChat).
+	InboundSecretSet  bool        `json:"inbound_secret_set"`
+	InboundSecretLast string      `json:"inbound_secret_last4"`
+	Chat              ChatWording `json:"chat"`
+	BuiltInChat       ChatWording `json:"built_in_chat"`
+	// The auto-reply: on or off, how long to wait for a person to answer, and its wording (empty uses
+	// BuiltInAutoReply).
+	AutoReplyOn          bool              `json:"auto_reply_on"`
+	AutoReplyWaitSeconds int               `json:"auto_reply_wait_seconds"`
+	AutoReplyTemplate    string            `json:"auto_reply_template"`
+	BuiltInAutoReply     string            `json:"built_in_auto_reply"`
+	BuiltIn              MessageTemplates  `json:"built_in"`
+	Placeholders         []PlaceholderHelp `json:"placeholders"`
 }
 
 // SettingsInput changes settings. A nil field is left as it is; an empty string clears it.
@@ -64,12 +85,17 @@ type SettingsInput struct {
 	WhatsAppToken *string `json:"whatsapp_api_token"`
 	PublicBaseURL *string `json:"public_base_url"`
 
-	OTPTemplate         *string `json:"otp_template"`
-	WelcomeTemplate     *string `json:"welcome_template"`
-	ContactName         *string `json:"contact_name"`
-	ContactNumbers      *string `json:"contact_numbers"`
-	SendIntervalSeconds *int    `json:"send_interval_seconds"`
-	StaffOTPRequired    *bool   `json:"staff_otp_required"`
+	OTPTemplate          *string      `json:"otp_template"`
+	WelcomeTemplate      *string      `json:"welcome_template"`
+	ContactName          *string      `json:"contact_name"`
+	ContactNumbers       *string      `json:"contact_numbers"`
+	SendIntervalSeconds  *int         `json:"send_interval_seconds"`
+	StaffOTPRequired     *bool        `json:"staff_otp_required"`
+	InboundSecret        *string      `json:"inbound_secret"`
+	Chat                 *ChatWording `json:"chat"`
+	AutoReplyOn          *bool        `json:"auto_reply_on"`
+	AutoReplyWaitSeconds *int         `json:"auto_reply_wait_seconds"`
+	AutoReplyTemplate    *string      `json:"auto_reply_template"`
 }
 
 type settings struct {
@@ -77,6 +103,11 @@ type settings struct {
 	otpTemplate, welcome, contactName, contactNum string
 	sendInterval                                  int // seconds; 0 means the default
 	staffOTP                                      bool
+	inboundSecret                                 string
+	chat                                          ChatWording
+	autoReplyOn                                   bool
+	autoReplyWait                                 int // seconds; 0 means the default
+	autoReplyText                                 string
 }
 
 func (s *Service) loadSettings(ctx context.Context) (settings, error) {
@@ -107,6 +138,20 @@ func (s *Service) loadSettings(ctx context.Context) (settings, error) {
 			fmt.Sscan(r.Value, &st.sendInterval)
 		case settingStaffOTP:
 			st.staffOTP = r.Value == "true"
+		case settingInboundSecret:
+			if sec, err := s.openSecret(r.Value); err == nil {
+				st.inboundSecret = sec
+			}
+		case settingChatQuestions:
+			st.chat.Questions = parseChatQuestions([]byte(r.Value))
+		case settingChatDone:
+			st.chat.Done = r.Value
+		case settingAutoReplyOn:
+			st.autoReplyOn = r.Value == "true"
+		case settingAutoReplyWait:
+			fmt.Sscan(r.Value, &st.autoReplyWait)
+		case settingAutoReplyText:
+			st.autoReplyText = r.Value
 		}
 	}
 	return st, nil
@@ -123,9 +168,15 @@ func (s *Service) GetSettings(ctx context.Context) (SettingsView, error) {
 		OTPTemplate: st.otpTemplate, WelcomeTemplate: st.welcome, ContactName: st.contactName,
 		ContactNumbers: st.contactNum, SendIntervalSeconds: st.interval(), StaffOTPRequired: st.staffOTP,
 		BuiltIn: builtInTemplates, Placeholders: placeholderHelp,
+		InboundSecretSet: st.inboundSecret != "", Chat: st.chatView(), BuiltInChat: builtInChat,
+		AutoReplyOn: st.autoReplyOn, AutoReplyWaitSeconds: st.autoReplyWaitSeconds(), AutoReplyTemplate: st.autoReplyText,
+		BuiltInAutoReply: builtInAutoReply,
 	}
 	if n := len(st.waToken); n > 0 {
 		v.WhatsAppTokenLast = st.waToken[max(0, n-4):]
+	}
+	if n := len(st.inboundSecret); n > 0 {
+		v.InboundSecretLast = st.inboundSecret[max(0, n-4):]
 	}
 	return v, nil
 }
@@ -228,6 +279,69 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 				return err
 			}
 		}
+		if in.InboundSecret != nil {
+			sec := strings.TrimSpace(*in.InboundSecret)
+			if sec != "" && (len(sec) < 16 || len(sec) > 200) {
+				return invalid("the incoming-message secret must be 16 to 200 characters")
+			}
+			sealed := ""
+			if sec != "" {
+				var err error
+				if sealed, err = s.sealSecret(sec); err != nil {
+					return err
+				}
+			}
+			if err := set(q, settingInboundSecret, sealed); err != nil {
+				return err
+			}
+		}
+		if in.Chat != nil {
+			w, err := checkChatWording(*in.Chat)
+			if err != nil {
+				return err
+			}
+			qs := ""
+			if len(w.Questions) > 0 {
+				qs = string(encodeChatQuestions(w.Questions))
+			}
+			if err := set(q, settingChatQuestions, qs); err != nil {
+				return err
+			}
+			if err := set(q, settingChatDone, w.Done); err != nil {
+				return err
+			}
+		}
+		if in.AutoReplyOn != nil {
+			v := ""
+			if *in.AutoReplyOn {
+				v = "true"
+			}
+			if err := set(q, settingAutoReplyOn, v); err != nil {
+				return err
+			}
+		}
+		if in.AutoReplyWaitSeconds != nil {
+			n := *in.AutoReplyWaitSeconds
+			if n != 0 && (n < minAutoReplyWait || n > maxAutoReplyWait) {
+				return invalid("the auto-reply can wait 10 seconds to 24 hours (%d to %d seconds)", minAutoReplyWait, maxAutoReplyWait)
+			}
+			v := ""
+			if n != 0 && n != defaultAutoReplyWait {
+				v = fmt.Sprint(n)
+			}
+			if err := set(q, settingAutoReplyWait, v); err != nil {
+				return err
+			}
+		}
+		if in.AutoReplyTemplate != nil {
+			v, err := checkTemplate("auto-reply", *in.AutoReplyTemplate, 1000, false)
+			if err != nil {
+				return err
+			}
+			if err := set(q, settingAutoReplyText, v); err != nil {
+				return err
+			}
+		}
 		if in.WhatsAppToken != nil {
 			tok := strings.TrimSpace(*in.WhatsAppToken)
 			if len(tok) > 500 {
@@ -325,4 +439,28 @@ func (st settings) interval() int {
 		return defaultSendInterval
 	}
 	return st.sendInterval
+}
+
+// chatView is the Settings chat wording as saved: an empty list and line mean the built-in wording.
+func (st settings) chatView() ChatWording {
+	w := st.chat
+	if w.Questions == nil {
+		w.Questions = []ChatQuestion{}
+	}
+	return w
+}
+
+// The auto-reply's wait: 5 minutes unless changed (Keyur, Dec 27: 60 minutes is too long, and it must
+// be changeable).
+const (
+	defaultAutoReplyWait = 300
+	minAutoReplyWait     = 10
+	maxAutoReplyWait     = 24 * 60 * 60
+)
+
+func (st settings) autoReplyWaitSeconds() int {
+	if st.autoReplyWait < minAutoReplyWait || st.autoReplyWait > maxAutoReplyWait {
+		return defaultAutoReplyWait
+	}
+	return st.autoReplyWait
 }

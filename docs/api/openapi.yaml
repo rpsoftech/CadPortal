@@ -2041,7 +2041,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, properties: {otp_template: {type: string, description: "Must hold {otp}; empty uses the Settings default"}, welcome_template: {type: string}, contact_name: {type: string}, contact_numbers: {type: string, example: "+91 98765 43210, +91 98765 43211"}, contact_card: {type: boolean, description: "Send the contact card after the welcome; left out keeps it as it is"}}}
+            schema: {type: object, properties: {otp_template: {type: string, description: "Must hold {otp}; empty uses the Settings default"}, welcome_template: {type: string}, contact_name: {type: string}, contact_numbers: {type: string, example: "+91 98765 43210, +91 98765 43211"}, contact_card: {type: boolean, description: "Send the contact card after the welcome; left out keeps it as it is"}, chat_on: {type: boolean, description: "Answer the chat QR's messages (those with this exhibition's code EXH<id>); left out keeps it"}, chat_extra_days: {type: integer, minimum: 0, maximum: 30, description: "Days after the last day the chat still answers"}, chat: {$ref: "#/components/schemas/ChatWording"}}}
       responses:
         "200":
           description: OK
@@ -2554,6 +2554,11 @@ paths:
                 contact_numbers: {type: string}
                 send_interval_seconds: {type: integer, description: "0 resets to the default (20)"}
                 staff_otp_required: {type: boolean, description: "Staff must check a new customer's number with a WhatsApp code (no save without it)"}
+                inbound_secret: {type: string, writeOnly: true, description: "The X-Webhook-Secret for incoming WhatsApp messages, 16 to 200 characters; empty turns incoming messages off. Stored encrypted."}
+                chat: {$ref: "#/components/schemas/ChatWording"}
+                auto_reply_on: {type: boolean}
+                auto_reply_wait_seconds: {type: integer, description: "10 to 86400; 0 resets to the default (300, 5 minutes)"}
+                auto_reply_template: {type: string, description: "Empty uses the built-in wording"}
       responses:
         "200":
           description: OK
@@ -2911,6 +2916,28 @@ paths:
             application/json:
               schema: {type: object, properties: {otp_proof: {type: string, description: "Send with the form or the new customer; works once, for 30 minutes"}, known: {type: object, nullable: true, description: "Visitor form only: the details saved for this number", properties: {name: {type: string}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/public/whatsapp/inbound:
+    post:
+      tags: [Exhibitions]
+      summary: "A message to or from the stall's WhatsApp number (no login; for the WhatsApp server)"
+      description: "Checked with the X-Webhook-Secret header (Settings). An incoming message with an exhibition's code (EXH<id>) while that exhibition's chat is on and within its dates starts the chat: welcome and contact card, then only the missing name, shop and city. An answer to an open chat saves into the customer. STOP opts the number out. Any other message, if the auto-reply is on, gets one auto-reply after the wait unless the stall number answers first. An outgoing message (direction out) cancels a waiting auto-reply. Groups are ignored. A message_id seen before answers duplicate."
+      security: []
+      parameters: [{name: X-Webhook-Secret, in: header, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [message_id], properties: {message_id: {type: string, maxLength: 200}, direction: {type: string, enum: [in, out], default: in}, from: {type: string, example: "919876543210", description: "Sender of an incoming message, with its country code; @s.whatsapp.net is allowed"}, to: {type: string, description: "Receiver of an outgoing message"}, name: {type: string, description: "The sender's WhatsApp name"}, text: {type: string}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, handled: {type: string, enum: [started, welcomed, already_welcomed, answer, done, opted_out, ignored, auto_reply, outgoing, duplicate]}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {description: "Missing or wrong secret"}
+        "429": {description: "Too many wrong secrets from this address"}
+        "503": {description: "No secret saved: incoming messages are off"}
   /api/v1/public/visit/{token}:
     get:
       tags: [Exhibitions]
@@ -3891,6 +3918,20 @@ components:
         staff_otp_required: {type: boolean}
         built_in: {type: object}
         placeholders: {type: array, items: {type: object}}
+        inbound_secret_set: {type: boolean, description: "A secret for incoming WhatsApp messages is saved (never the secret itself)"}
+        inbound_secret_last4: {type: string}
+        chat: {$ref: "#/components/schemas/ChatWording"}
+        built_in_chat: {$ref: "#/components/schemas/ChatWording"}
+        auto_reply_on: {type: boolean}
+        auto_reply_wait_seconds: {type: integer}
+        auto_reply_template: {type: string}
+        built_in_auto_reply: {type: string}
+    ChatWording:
+      type: object
+      description: "The WhatsApp chat's questions in the order they are asked, each filling one detail, then the closing line. An empty list uses the default."
+      properties:
+        questions: {type: array, items: {type: object, required: [field, text], properties: {field: {type: string, enum: [name, shop, city]}, text: {type: string, maxLength: 1000}}}}
+        done: {type: string, maxLength: 1000}
     CustomerInput:
       type: object
       required: [name, mobile]

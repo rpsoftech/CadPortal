@@ -83,6 +83,9 @@ WHERE v.customer_id = $1 ORDER BY v.first_seen_at DESC;
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
        (c.card_photo_key <> '')::boolean AS has_card_photo,
+       -- Still missing what reception fills from the visiting card ('Visitor' is the name a WhatsApp
+       -- chat gives a sender whose WhatsApp name is not known).
+       (c.name = 'Visitor' OR c.shop_name = '' OR c.city = '')::boolean AS details_missing,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -223,6 +226,8 @@ WHERE id = @id RETURNING *;
 -- name: UpdateExhibitionMessages :one
 UPDATE exhibitions SET otp_template = @otp_template, welcome_template = @welcome_template,
     contact_name = @contact_name, contact_numbers = @contact_numbers,
+    chat_on = @chat_on, chat_extra_days = @chat_extra_days, chat_questions = @chat_questions,
+    chat_done_template = @chat_done_template,
     contact_card = COALESCE(sqlc.narg(contact_card)::boolean, contact_card)
 WHERE id = @id RETURNING *;
 
@@ -473,3 +478,54 @@ SELECT * FROM stall_assets
 WHERE (sqlc.arg(only_defaults)::boolean AND exhibition_id IS NULL)
    OR (NOT sqlc.arg(only_defaults)::boolean AND (exhibition_id = sqlc.arg(exhibition_id)::bigint OR exhibition_id IS NULL))
 ORDER BY exhibition_id IS NULL, id;
+
+-- name: RecordInbound :one
+-- A message to or from the stall number; no row when its message id was seen before.
+INSERT INTO whatsapp_inbound (message_id, direction, number, sender_name, body, sent_at)
+VALUES (@message_id, @direction, @number, @sender_name, @body, @sent_at)
+ON CONFLICT (message_id) DO NOTHING
+RETURNING id;
+
+-- name: SetInboundResult :exec
+UPDATE whatsapp_inbound SET customer_id = @customer_id, exhibition_id = @exhibition_id, handled = @handled WHERE id = @id;
+
+-- name: GetOpenChat :one
+SELECT * FROM whatsapp_chats WHERE customer_id = $1 AND updated_at > now() - interval '3 days';
+
+-- name: SetChatStep :exec
+INSERT INTO whatsapp_chats (customer_id, exhibition_id, step) VALUES (@customer_id, @exhibition_id, @step)
+ON CONFLICT (customer_id) DO UPDATE SET exhibition_id = EXCLUDED.exhibition_id, step = EXCLUDED.step, updated_at = now();
+
+-- name: EndChat :exec
+DELETE FROM whatsapp_chats WHERE customer_id = $1;
+
+-- name: SetCustomerChatAnswer :one
+-- One answer from the visitor's chat: only the field asked for changes.
+UPDATE customers SET
+    name = CASE WHEN @field::text = 'name' THEN @value::text ELSE name END,
+    shop_name = CASE WHEN @field::text = 'shop' THEN @value::text ELSE shop_name END,
+    city = CASE WHEN @field::text = 'city' THEN @value::text ELSE city END
+WHERE id = @id RETURNING *;
+
+-- name: PlanAutoReply :exec
+-- An auto-reply for a number that wrote: the first unanswered message sets the time, later ones wait with it.
+INSERT INTO whatsapp_autoreply (number, since, due_at) VALUES (@number, @since, @due_at)
+ON CONFLICT (number) DO NOTHING;
+
+-- name: CancelAutoReply :exec
+DELETE FROM whatsapp_autoreply WHERE number = $1;
+
+-- name: TakeDueAutoReplies :many
+-- The auto-replies whose time has come, taken off the list in one go (a second server sees none).
+DELETE FROM whatsapp_autoreply WHERE due_at <= now() RETURNING *;
+
+-- name: AutoReplySentSince :one
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind = 'auto_reply' AND @number::text = ANY (to_numbers)
+               AND created_at > @since)::boolean;
+
+-- name: AnsweredSince :one
+-- The stall number wrote to this number after the given time: by hand, or a queued message the portal sent.
+SELECT (EXISTS (SELECT 1 FROM whatsapp_inbound WHERE direction = 'out' AND number = @number::text AND received_at > @since)
+     OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE @number::text = ANY (to_numbers) AND created_at > @since
+                AND status IN ('queued', 'sent')))::boolean;
+

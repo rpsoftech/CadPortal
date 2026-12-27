@@ -3504,7 +3504,7 @@
             "description": "An unknown {tag} is refused. The welcome and the contact card (.vcf) go once per visitor, through the send queue.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"+91 98765 43210, +91 98765 43211\",\n  \"contact_card\": false\n}",
+              "raw": "{\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"+91 98765 43210, +91 98765 43211\",\n  \"contact_card\": false,\n  \"chat_on\": false,\n  \"chat_extra_days\": 1,\n  \"chat\": {\n    \"questions\": [\n      {\n        \"field\": \"name\",\n        \"text\": \"\"\n      }\n    ],\n    \"done\": \"\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4402,7 +4402,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"inbound_secret\": \"\",\n  \"chat\": {\n    \"questions\": [\n      {\n        \"field\": \"name\",\n        \"text\": \"\"\n      }\n    ],\n    \"done\": \"\"\n  },\n  \"auto_reply_on\": false,\n  \"auto_reply_wait_seconds\": 1,\n  \"auto_reply_template\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5153,6 +5153,46 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"country_code\": \"\",\n  \"mobile\": \"\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A message to or from the stall's WhatsApp number (no login; for the WhatsApp server)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/whatsapp/inbound",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "whatsapp",
+                "inbound"
+              ],
+              "query": []
+            },
+            "description": "Checked with the X-Webhook-Secret header (Settings). An incoming message with an exhibition's code (EXH<id>) while that exhibition's chat is on and within its dates starts the chat: welcome and contact card, then only the missing name, shop and city. An answer to an open chat saves into the customer. STOP opts the number out. Any other message, if the auto-reply is on, gets one auto-reply after the wait unless the stall number answers first. An outgoing message (direction out) cancels a waiting auto-reply. Groups are ignored. A message_id seen before answers duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: incoming messages are off",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message_id\": \"\",\n  \"direction\": \"in\",\n  \"from\": \"919876543210\",\n  \"to\": \"\",\n  \"name\": \"\",\n  \"text\": \"\",\n  \"timestamp\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"

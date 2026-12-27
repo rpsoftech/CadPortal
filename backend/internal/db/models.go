@@ -206,6 +206,10 @@ type Exhibition struct {
 	ContactCard      bool               `json:"contact_card"`
 	ContactVcf       []byte             `json:"contact_vcf"`
 	ContactVcfName   string             `json:"contact_vcf_name"`
+	ChatOn           bool               `json:"chat_on"`
+	ChatExtraDays    int32              `json:"chat_extra_days"`
+	ChatQuestions    []byte             `json:"chat_questions"`
+	ChatDoneTemplate string             `json:"chat_done_template"`
 }
 
 type ExhibitionOrder struct {
@@ -460,6 +464,33 @@ type WeightRecalcJob struct {
 	EnqueuedAt pgtype.Timestamptz `json:"enqueued_at"`
 	StartedAt  pgtype.Timestamptz `json:"started_at"`
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+type WhatsappAutoreply struct {
+	Number string             `json:"number"`
+	Since  pgtype.Timestamptz `json:"since"`
+	DueAt  pgtype.Timestamptz `json:"due_at"`
+}
+
+type WhatsappChat struct {
+	CustomerID   int64              `json:"customer_id"`
+	ExhibitionID int64              `json:"exhibition_id"`
+	Step         string             `json:"step"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WhatsappInbound struct {
+	ID           int64              `json:"id"`
+	MessageID    string             `json:"message_id"`
+	Direction    string             `json:"direction"`
+	Number       string             `json:"number"`
+	SenderName   string             `json:"sender_name"`
+	Body         string             `json:"body"`
+	SentAt       pgtype.Timestamptz `json:"sent_at"`
+	ReceivedAt   pgtype.Timestamptz `json:"received_at"`
+	CustomerID   pgtype.Int8        `json:"customer_id"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	Handled      string             `json:"handled"`
 }
 
 type WhatsappMessage struct {

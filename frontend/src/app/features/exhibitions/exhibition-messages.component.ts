@@ -8,11 +8,14 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { toApiError } from '../../core/errors';
-import { ExhibitionMessages, ExhibitionsApi } from '../../core/exhibitions-api';
+import { ChatWording, ExhibitionMessages, ExhibitionsApi } from '../../core/exhibitions-api';
+import { ChatQuestionsEditorComponent } from '../../shared/chat-questions-editor.component';
+import { chatLink } from '../../shared/chat-questions';
 import { Observable } from 'rxjs';
 
 /**
- * An exhibition's WhatsApp wording: the OTP message, the welcome after a visit and the contact card.
+ * An exhibition's WhatsApp wording: the OTP message, the welcome after a visit, the contact card and the
+ * chat that answers the stall's chat QR.
  * Empty boxes use the default from Settings. Admins edit; everyone sees what goes out.
  */
 @Component({
@@ -24,6 +27,7 @@ import { Observable } from 'rxjs';
     MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
+    ChatQuestionsEditorComponent,
   ],
   template: `
     @if (m.value(); as v) {
@@ -91,6 +95,49 @@ import { Observable } from 'rxjs';
             {{ '{' }}contact_name{{ '}' }} {{ '{' }}contact_numbers{{ '}' }} in the welcome instead.
             Settings has a button to send yourself a test card.
           </p>
+
+          <h3>WhatsApp chat</h3>
+          <p class="muted small">
+            A visitor who scans the chat QR sends the message below. The portal answers with the
+            welcome and the card, then asks only the details it is missing, one at a time. It
+            answers only messages with this exhibition's code {{ v.chat_code }}, from 00:00 on the
+            first day to 23:59 on the last day (India time), plus any extra days. A saved customer
+            gets the welcome alone. Reply STOP stops all messages to that number.
+          </p>
+          <mat-checkbox [formControl]="chatOn">Answer the chat QR's messages</mat-checkbox>
+          <mat-form-field appearance="outline" class="short">
+            <mat-label>Extra days after the last day</mat-label>
+            <input
+              matInput
+              type="number"
+              min="0"
+              max="30"
+              [formControl]="chatExtra"
+              [readonly]="!canEdit()"
+            />
+            <mat-hint>For visitors who scan late. 0 to 30.</mat-hint>
+          </mat-form-field>
+          <app-chat-questions-editor
+            [value]="chat()"
+            [fallback]="v.effective_chat"
+            [readonly]="!canEdit()"
+            (changed)="chat.set($event)"
+          />
+          <div class="hello">
+            <span class="muted small">The chat QR's first message:</span>
+            <pre class="preview" aria-label="The chat QR's first message">{{ v.chat_hello }}</pre>
+            @if (link(v); as l) {
+              <span class="muted small">Its link, with the first contact card number:</span>
+              <span class="mono small link">{{ l }}</span>
+              <div class="row">
+                <button matButton type="button" (click)="copy(l)">Copy the link</button>
+              </div>
+              <span class="muted small"
+                >Make a QR picture of this link and add it under Stall pictures. Check the number is
+                the stall's WhatsApp number.</span
+              >
+            }
+          </div>
           @if (busy()) {
             <mat-progress-bar mode="indeterminate" aria-label="Saving" />
           }
@@ -158,6 +205,17 @@ import { Observable } from 'rxjs';
     .tags {
       padding-left: 16px;
     }
+    .short {
+      max-width: 240px;
+    }
+    .hello {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .link {
+      word-break: break-all;
+    }
   `,
 })
 export class ExhibitionMessagesComponent {
@@ -172,6 +230,9 @@ export class ExhibitionMessagesComponent {
   protected readonly cardName = new FormControl('', { nonNullable: true });
   protected readonly cardNumbers = new FormControl('', { nonNullable: true });
   protected readonly sendCard = new FormControl(true, { nonNullable: true });
+  protected readonly chatOn = new FormControl(false, { nonNullable: true });
+  protected readonly chatExtra = new FormControl(0, { nonNullable: true });
+  protected readonly chat = signal<ChatWording>({ questions: [], done: '' });
   protected readonly m = rxResource({
     params: () => this.exhibitionId(),
     stream: ({ params }) => this.api.exhibitionMessages(params),
@@ -186,6 +247,11 @@ export class ExhibitionMessagesComponent {
       this.cardName.setValue(v.contact_name);
       this.cardNumbers.setValue(v.contact_numbers);
       this.sendCard.setValue(v.contact_card);
+      this.chatOn.setValue(v.chat_on);
+      this.chatExtra.setValue(v.chat_extra_days);
+      this.chat.set({ questions: v.chat.questions ?? [], done: v.chat.done });
+      if (this.canEdit()) this.chatOn.enable();
+      else this.chatOn.disable();
     });
   }
 
@@ -199,6 +265,9 @@ export class ExhibitionMessagesComponent {
         contact_name: this.cardName.value,
         contact_numbers: this.cardNumbers.value,
         contact_card: this.sendCard.value,
+        chat_on: this.chatOn.value,
+        chat_extra_days: Number(this.chatExtra.value) || 0,
+        chat: this.chat(),
       })
       .subscribe({
         next: (v) => {
@@ -211,6 +280,18 @@ export class ExhibitionMessagesComponent {
           this.busy.set(false);
         },
       });
+  }
+
+  protected link(v: ExhibitionMessages): string {
+    return chatLink(v.effective_contact_numbers.split(',')[0] ?? '', v.chat_hello);
+  }
+
+  protected copy(text: string): void {
+    navigator.clipboard?.writeText(text).then(
+      () => this.snack.open('Link copied', 'OK', { duration: 2000 }),
+      () =>
+        this.snack.open('Could not copy; select the link and copy it', 'OK', { duration: 4000 }),
+    );
   }
 
   uploadFile(ev: Event): void {

@@ -75,10 +75,17 @@ Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up t
 - **S3_KEY_PREFIX** (commit 6c78b27): optional env var that keeps an installation's files in one folder of a shared bucket, e.g. `S3_KEY_PREFIX=test/`. Empty by default, so staging and production are unchanged. Keys in the database stay without the folder; set it before the first upload and never change it. A bad value stops the API at start.
 - **Checks:** all 9 GitHub checks pass on 6c78b27 (Go tests, sqlc, vulncheck, Angular build and tests, Playwright, backup and multi-instance stacks). A smoke run against a fake WhatsApp server worked (OTP, welcome and vcf through the queue, batched contacts with per-number results, import, backup slip PDF).
 
+## WhatsApp chat and auto-reply (Dec 27, for the Jan 1 exhibition)
+- His number was blocked on Dec 26 because people who got messages had not saved it, so visitors now write first: the stall's chat QR opens WhatsApp with `Hi, I visited <exhibition> (EXH<id>)` typed. His WhatsApp server posts every message to and from the stall number to `POST /api/v1/public/whatsapp/inbound` with `X-Webhook-Secret`. Full format: docs/whatsapp-webhook.md.
+- Migration 000034: whatsapp_inbound (every message, by message id, in or out), whatsapp_chats (the question each chat waits on), whatsapp_autoreply (replies waiting for their time), and per exhibition chat_on, chat_extra_days, chat_questions, chat_done_template.
+- The chat answers only a message with an exhibition's code, while its switch is on, from 00:00 on the first day to 23:59 on the last day (India time) plus 0 to 30 extra days. It welcomes, sends the card, then asks only missing name, shop and city in the exhibition's order (Settings default, then built in). A saved customer gets the welcome alone. A first message marks the number as on WhatsApp with consent. STOP opts out. A visitor with name "Visitor" or no shop or city shows "details missing" on the visitor list.
+- Auto-reply (Settings, off by default): any other incoming message, if nobody answers from the stall number within the wait (default 5 minutes, 10 seconds to 24 hours), gets one auto-reply. At most one a day per number, never after STOP, never to groups. The send loop queues due ones before each send.
+
 ## Known gaps
 - Import takes CSV only, so save the sheet as CSV.
 - The .vcf contact card is untested on the real API.
 - A welcome to staff-added contacts says they visited "now".
+- Staff-entered numbers still get the welcome as a first message (the cold-message risk that blocked the number on Dec 26); the chat QR avoids it only for visitors who scan.
 - Top designs is a screen, with no day-end WhatsApp to the team. The liked list has no photos.
 
 ## Deploy

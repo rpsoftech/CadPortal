@@ -83,7 +83,7 @@ export interface Customer {
   customer_type: CustomerType;
   gst_number: string;
   whatsapp_consent: boolean;
-  source: 'staff' | 'visitor_form' | 'import';
+  source: 'staff' | 'visitor_form' | 'import' | 'whatsapp';
   /** When the number was last proven with a WhatsApp code; null when never. */
   whatsapp_verified_at: string | null;
   whatsapp_opt_out: boolean;
@@ -174,7 +174,7 @@ export interface CustomerInput {
 export interface Visitor {
   visit_id: number;
   interest: '' | 'interested' | 'not_interested';
-  visit_source: 'staff' | 'visitor_form';
+  visit_source: 'staff' | 'visitor_form' | 'whatsapp';
   first_seen_at: string;
   last_seen_at: string;
   id: number;
@@ -187,6 +187,8 @@ export interface Visitor {
   whatsapp_consent: boolean;
   /** A visiting card photo is saved. */
   has_card_photo: boolean;
+  /** Name, shop or city is still empty (a WhatsApp chat stopped halfway): staff fill it from the card. */
+  details_missing: boolean;
   orders: number;
 }
 
@@ -328,9 +330,29 @@ export interface ExhibitionMessages {
   effective_contact_numbers: string;
   contact_card: boolean;
   contact_card_file: string;
+  chat_on: boolean;
+  chat_extra_days: number;
+  chat: ChatWording;
+  effective_chat: ChatWording;
+  chat_code: string;
+  chat_hello: string;
   preview_otp: string;
   preview_welcome: string;
   placeholders: Placeholder[];
+}
+
+/** A WhatsApp chat question and the detail its answer fills. */
+export interface ChatQuestion {
+  field: ChatField;
+  text: string;
+}
+
+export type ChatField = 'name' | 'shop' | 'city';
+
+/** The chat's questions in the order they are asked, then its closing line. */
+export interface ChatWording {
+  questions: ChatQuestion[];
+  done: string;
 }
 
 export interface TopDesign {
@@ -655,7 +677,8 @@ export class ExhibitionsApi {
     body: Pick<
       ExhibitionMessages,
       'otp_template' | 'welcome_template' | 'contact_name' | 'contact_numbers' | 'contact_card'
-    >,
+    > &
+      Partial<Pick<ExhibitionMessages, 'chat_on' | 'chat_extra_days' | 'chat'>>,
   ): Observable<ExhibitionMessages> {
     return this.http.put<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`, body);
   }

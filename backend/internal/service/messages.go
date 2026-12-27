@@ -210,18 +210,26 @@ func (s *Service) effectiveTemplates(ctx context.Context, e db.Exhibition) (Mess
 // ExhibitionMessages is the wording and contact card of one exhibition: its own (empty uses the
 // default), what applies, and a preview with example values.
 type ExhibitionMessages struct {
-	OTPTemplate     string            `json:"otp_template"`
-	WelcomeTemplate string            `json:"welcome_template"`
-	ContactName     string            `json:"contact_name"`
-	ContactNumbers  string            `json:"contact_numbers"`
-	Effective       MessageTemplates  `json:"effective"`
-	EffectiveName   string            `json:"effective_contact_name"`
-	EffectiveNums   string            `json:"effective_contact_numbers"`
-	ContactCard     bool              `json:"contact_card"`      // whether the card follows the welcome
-	ContactFile     string            `json:"contact_card_file"` // the exhibition's own .vcf, if uploaded
-	PreviewOTP      string            `json:"preview_otp"`
-	PreviewWelcome  string            `json:"preview_welcome"`
-	Placeholders    []PlaceholderHelp `json:"placeholders"`
+	OTPTemplate     string           `json:"otp_template"`
+	WelcomeTemplate string           `json:"welcome_template"`
+	ContactName     string           `json:"contact_name"`
+	ContactNumbers  string           `json:"contact_numbers"`
+	Effective       MessageTemplates `json:"effective"`
+	EffectiveName   string           `json:"effective_contact_name"`
+	EffectiveNums   string           `json:"effective_contact_numbers"`
+	ContactCard     bool             `json:"contact_card"`      // whether the card follows the welcome
+	ContactFile     string           `json:"contact_card_file"` // the exhibition's own .vcf, if uploaded
+	// The WhatsApp chat: on or off, the extra days after the last day, the exhibition's own wording (an
+	// empty list uses the default), what applies, its code, and the text its chat QR's link pre-types.
+	ChatOn         bool              `json:"chat_on"`
+	ChatExtraDays  int32             `json:"chat_extra_days"`
+	Chat           ChatWording       `json:"chat"`
+	EffectiveChat  ChatWording       `json:"effective_chat"`
+	ChatCode       string            `json:"chat_code"`
+	ChatHello      string            `json:"chat_hello"`
+	PreviewOTP     string            `json:"preview_otp"`
+	PreviewWelcome string            `json:"preview_welcome"`
+	Placeholders   []PlaceholderHelp `json:"placeholders"`
 }
 
 func (s *Service) messagesView(ctx context.Context, e db.Exhibition) ExhibitionMessages {
@@ -232,6 +240,8 @@ func (s *Service) messagesView(ctx context.Context, e db.Exhibition) ExhibitionM
 	return ExhibitionMessages{
 		OTPTemplate: e.OtpTemplate, WelcomeTemplate: e.WelcomeTemplate, ContactName: e.ContactName, ContactNumbers: e.ContactNumbers,
 		Effective: t, EffectiveName: name, EffectiveNums: nums, ContactCard: e.ContactCard, ContactFile: e.ContactVcfName,
+		ChatOn: e.ChatOn, ChatExtraDays: e.ChatExtraDays, Chat: exhibitionChat(e), EffectiveChat: s.effectiveChat(ctx, e),
+		ChatCode: ChatCode(e.ID), ChatHello: ChatHello(e),
 		PreviewOTP: s.render(t.OTP, ex), PreviewWelcome: s.render(t.Welcome, ex), Placeholders: placeholderHelp,
 	}
 }
@@ -250,6 +260,10 @@ type ExhibitionMessagesInput struct {
 	ContactName     string `json:"contact_name"`
 	ContactNumbers  string `json:"contact_numbers"`
 	ContactCard     *bool  `json:"contact_card"` // nil keeps it as it is
+	// The chat: nil keeps each as it is.
+	ChatOn        *bool        `json:"chat_on"`
+	ChatExtraDays *int32       `json:"chat_extra_days"`
+	Chat          *ChatWording `json:"chat"`
 }
 
 func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in ExhibitionMessagesInput) (ExhibitionMessages, error) {
@@ -269,9 +283,29 @@ func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in Exh
 	if err != nil {
 		return ExhibitionMessages{}, err
 	}
+	cur, err := s.Q.GetExhibition(ctx, id)
+	if err != nil {
+		return ExhibitionMessages{}, mapErr(err)
+	}
+	chat, on, extra := exhibitionChat(cur), cur.ChatOn, cur.ChatExtraDays
+	if in.Chat != nil {
+		if chat, err = checkChatWording(*in.Chat); err != nil {
+			return ExhibitionMessages{}, err
+		}
+	}
+	if in.ChatOn != nil {
+		on = *in.ChatOn
+	}
+	if in.ChatExtraDays != nil {
+		if *in.ChatExtraDays < 0 || *in.ChatExtraDays > 30 {
+			return ExhibitionMessages{}, invalid("the chat can stay on 0 to 30 days after the last day")
+		}
+		extra = *in.ChatExtraDays
+	}
 	e, err := s.Q.UpdateExhibitionMessages(ctx, db.UpdateExhibitionMessagesParams{
 		ID: id, OtpTemplate: otp, WelcomeTemplate: welcome, ContactName: name, ContactNumbers: nums,
 		ContactCard: optBool(in.ContactCard),
+		ChatOn:      on, ChatExtraDays: extra, ChatQuestions: encodeChatQuestions(chat.Questions), ChatDoneTemplate: chat.Done,
 	})
 	if err != nil {
 		return ExhibitionMessages{}, mapErr(err)
@@ -518,6 +552,9 @@ func anyTrue(m map[string]bool) bool {
 // until ctx ends. main starts it once.
 func (s *Service) RunSendQueue(ctx context.Context, logf func(string, ...any)) {
 	for {
+		if _, err := s.QueueDueAutoReplies(ctx, time.Now()); err != nil && logf != nil {
+			logf("whatsapp auto-reply: %v", err)
+		}
 		sent, err := s.SendNextQueued(ctx)
 		if err != nil && logf != nil {
 			logf("whatsapp queue: %v", err)
