@@ -210,25 +210,15 @@ func (s *Service) effectiveTemplates(ctx context.Context, e db.Exhibition) (Mess
 // ExhibitionMessages is the wording and contact card of one exhibition: its own (empty uses the
 // default), what applies, and a preview with example values.
 type ExhibitionMessages struct {
-	OTPTemplate     string           `json:"otp_template"`
-	WelcomeTemplate string           `json:"welcome_template"`
-	ContactName     string           `json:"contact_name"`
-	ContactNumbers  string           `json:"contact_numbers"`
-	Effective       MessageTemplates `json:"effective"`
-	EffectiveName   string           `json:"effective_contact_name"`
-	EffectiveNums   string           `json:"effective_contact_numbers"`
-	ContactCard     bool             `json:"contact_card"`      // whether the card follows the welcome
-	ContactFile     string           `json:"contact_card_file"` // the exhibition's own .vcf, if uploaded
-	// The WhatsApp chat: on or off, the extra days after the last day, the exhibition's own wording (an
-	// empty list uses the default), what applies, its code, and the text its chat QR's link pre-types.
-	ChatOn          bool              `json:"chat_on"`
-	ChatExtraDays   int32             `json:"chat_extra_days"`
-	Chat            ChatWording       `json:"chat"`
-	EffectiveChat   ChatWording       `json:"effective_chat"`
-	ChatCode        string            `json:"chat_code"`
-	FollowUp        FollowUp          `json:"follow_up"`
-	BuiltInFollowUp string            `json:"built_in_follow_up"`
-	ChatHello       string            `json:"chat_hello"`
+	OTPTemplate     string            `json:"otp_template"`
+	WelcomeTemplate string            `json:"welcome_template"`
+	ContactName     string            `json:"contact_name"`
+	ContactNumbers  string            `json:"contact_numbers"`
+	Effective       MessageTemplates  `json:"effective"`
+	EffectiveName   string            `json:"effective_contact_name"`
+	EffectiveNums   string            `json:"effective_contact_numbers"`
+	ContactCard     bool              `json:"contact_card"`      // whether the card follows the welcome
+	ContactFile     string            `json:"contact_card_file"` // the exhibition's own .vcf, if uploaded
 	PreviewOTP      string            `json:"preview_otp"`
 	PreviewWelcome  string            `json:"preview_welcome"`
 	Placeholders    []PlaceholderHelp `json:"placeholders"`
@@ -242,8 +232,6 @@ func (s *Service) messagesView(ctx context.Context, e db.Exhibition) ExhibitionM
 	return ExhibitionMessages{
 		OTPTemplate: e.OtpTemplate, WelcomeTemplate: e.WelcomeTemplate, ContactName: e.ContactName, ContactNumbers: e.ContactNumbers,
 		Effective: t, EffectiveName: name, EffectiveNums: nums, ContactCard: e.ContactCard, ContactFile: e.ContactVcfName,
-		ChatOn: e.ChatOn, ChatExtraDays: e.ChatExtraDays, Chat: exhibitionChat(e), EffectiveChat: s.effectiveChat(ctx, e),
-		ChatCode: ChatCode(e.ID), ChatHello: ChatHello(e), FollowUp: exhibitionFollowUp(e), BuiltInFollowUp: builtInFollowUp,
 		PreviewOTP: s.render(t.OTP, ex), PreviewWelcome: s.render(t.Welcome, ex), Placeholders: placeholderHelp,
 	}
 }
@@ -262,11 +250,6 @@ type ExhibitionMessagesInput struct {
 	ContactName     string `json:"contact_name"`
 	ContactNumbers  string `json:"contact_numbers"`
 	ContactCard     *bool  `json:"contact_card"` // nil keeps it as it is
-	// The chat: nil keeps each as it is.
-	ChatOn        *bool        `json:"chat_on"`
-	ChatExtraDays *int32       `json:"chat_extra_days"`
-	Chat          *ChatWording `json:"chat"`
-	FollowUp      *FollowUp    `json:"follow_up"`
 }
 
 func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in ExhibitionMessagesInput) (ExhibitionMessages, error) {
@@ -286,35 +269,9 @@ func (s *Service) UpdateExhibitionMessages(ctx context.Context, id int64, in Exh
 	if err != nil {
 		return ExhibitionMessages{}, err
 	}
-	cur, err := s.Q.GetExhibition(ctx, id)
-	if err != nil {
-		return ExhibitionMessages{}, mapErr(err)
-	}
-	chat, on, extra, fu := exhibitionChat(cur), cur.ChatOn, cur.ChatExtraDays, exhibitionFollowUp(cur)
-	if in.FollowUp != nil {
-		if fu, err = checkFollowUp(*in.FollowUp); err != nil {
-			return ExhibitionMessages{}, err
-		}
-	}
-	if in.Chat != nil {
-		if chat, err = checkChatWording(*in.Chat); err != nil {
-			return ExhibitionMessages{}, err
-		}
-	}
-	if in.ChatOn != nil {
-		on = *in.ChatOn
-	}
-	if in.ChatExtraDays != nil {
-		if *in.ChatExtraDays < 0 || *in.ChatExtraDays > 30 {
-			return ExhibitionMessages{}, invalid("the chat can stay on 0 to 30 days after the last day")
-		}
-		extra = *in.ChatExtraDays
-	}
 	e, err := s.Q.UpdateExhibitionMessages(ctx, db.UpdateExhibitionMessagesParams{
 		ID: id, OtpTemplate: otp, WelcomeTemplate: welcome, ContactName: name, ContactNumbers: nums,
 		ContactCard: optBool(in.ContactCard),
-		ChatOn:      on, ChatExtraDays: extra, ChatQuestions: encodeChatQuestions(chat.Questions), ChatDoneTemplate: chat.Done,
-		FollowupOn: fu.On, FollowupTrigger: fu.Trigger, FollowupWaitMinutes: fu.WaitMinutes, FollowupTemplate: fu.Template,
 	})
 	if err != nil {
 		return ExhibitionMessages{}, mapErr(err)
@@ -457,15 +414,18 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 		id                       int64
 		customerID, exhibitionID pgtype.Int8
 		kind, body, fileName     string
+		botRef                   string
+		mediaURLs                []string
 		to                       []string
 		fileData                 []byte
 		optedOut                 bool
 	)
 	err = tx.QueryRow(ctx, `SELECT o.id, o.customer_id, o.exhibition_id, o.kind, o.to_numbers, o.body, o.file_name, o.file_data,
+		       o.bot_ref, o.media_urls,
 		       COALESCE(c.whatsapp_opt_out, false)
 		FROM whatsapp_outbox o LEFT JOIN customers c ON c.id = o.customer_id
 		WHERE o.status = 'queued' ORDER BY o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).
-		Scan(&id, &customerID, &exhibitionID, &kind, &to, &body, &fileName, &fileData, &optedOut)
+		Scan(&id, &customerID, &exhibitionID, &kind, &to, &body, &fileName, &fileData, &botRef, &mediaURLs, &optedOut)
 	if err == pgx.ErrNoRows {
 		return false, nil
 	}
@@ -496,21 +456,7 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 		}
 		return true, tx.Commit(ctx)
 	}
-	var (
-		res whatsapp.Results
-		ids whatsapp.IDs
-	)
-	idSend, withIDs := sender.(idSender)
-	switch {
-	case fileName != "" && withIDs:
-		res, ids, err = idSend.SendDocumentIDs(ctx, to, fileName, fileData, body)
-	case fileName != "":
-		res, err = sender.SendDocument(ctx, to, fileName, fileData, body)
-	case withIDs:
-		res, ids, err = idSend.SendTextIDs(ctx, to, body)
-	default:
-		res, err = sender.SendText(ctx, to, body)
-	}
+	res, ids, err := s.sendQueued(ctx, sender, to, body, fileName, fileData, mediaURLs)
 	status, errText := "sent", ""
 	results := map[string]bool{}
 	if err != nil {
@@ -542,13 +488,28 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 		if ok, found := results[whatsapp.Digits(n)]; found {
 			st = map[bool]string{true: "sent", false: "failed"}[ok]
 		}
+		logBody := body + fileLabel(fileName)
+		if len(mediaURLs) > 0 {
+			logBody = strings.TrimSpace(body + "\n" + strings.Join(mediaURLs, "\n"))
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO whatsapp_messages (customer_id, exhibition_id, kind, to_number, body, status, error, wa_message_id)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			customerID, exhibitionID, logKind, whatsapp.Digits(n), body+fileLabel(fileName), st, errText, ids[whatsapp.Digits(n)]); err != nil {
+			customerID, exhibitionID, logKind, whatsapp.Digits(n), logBody, st, errText, ids[whatsapp.Digits(n)]); err != nil {
 			return false, err
 		}
 	}
-	return true, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	// The chat bot matches later statuses (delivered, read) to its message by this id.
+	if botRef != "" && s.Bot != nil && len(to) > 0 {
+		if waID := ids[whatsapp.Digits(to[0])]; waID != "" {
+			if err := s.Bot.MessageSent(ctx, botRef, waID); err != nil {
+				return true, err
+			}
+		}
+	}
+	return true, nil
 }
 
 func fileLabel(name string) string {
@@ -567,22 +528,63 @@ func anyTrue(m map[string]bool) bool {
 	return false
 }
 
-// idSender is a sender whose answer gives each sent message's WhatsApp id, so the status webhook can
-// say later whether it was delivered or read.
+// idSender is a sender whose answer gives each sent message's WhatsApp id, and that can send a picture
+// by its web address (the WhatsApp HTTP API 2 client).
 type idSender interface {
 	SendTextIDs(ctx context.Context, to []string, msg string) (whatsapp.Results, whatsapp.IDs, error)
 	SendDocumentIDs(ctx context.Context, to []string, fileName string, data []byte, caption string) (whatsapp.Results, whatsapp.IDs, error)
+	SendMediaURLIDs(ctx context.Context, to []string, fileURL, caption string) (whatsapp.Results, whatsapp.IDs, error)
+}
+
+// sendQueued sends one queued message: a file, pictures by address (one call each, the caption with the
+// first; the ids are the first picture's), or text.
+func (s *Service) sendQueued(ctx context.Context, sender WhatsAppSender, to []string, body, fileName string, fileData []byte, mediaURLs []string) (whatsapp.Results, whatsapp.IDs, error) {
+	ids, withIDs := sender.(idSender)
+	switch {
+	case len(mediaURLs) > 0:
+		if !withIDs {
+			return nil, nil, errors.New("this WhatsApp sender cannot send pictures by address")
+		}
+		var first whatsapp.Results
+		var firstIDs whatsapp.IDs
+		for i, u := range mediaURLs {
+			caption := ""
+			if i == 0 {
+				caption = body
+			}
+			res, got, err := ids.SendMediaURLIDs(ctx, to, u, caption)
+			if err != nil {
+				if i == 0 {
+					return nil, nil, err
+				}
+				return nil, firstIDs, fmt.Errorf("sent %d of %d pictures: %w", i, len(mediaURLs), err)
+			}
+			if i == 0 {
+				first, firstIDs = res, got
+			}
+		}
+		return first, firstIDs, nil
+	case fileName != "" && withIDs:
+		return ids.SendDocumentIDs(ctx, to, fileName, fileData, body)
+	case fileName != "":
+		res, err := sender.SendDocument(ctx, to, fileName, fileData, body)
+		return res, nil, err
+	case withIDs:
+		return ids.SendTextIDs(ctx, to, body)
+	default:
+		res, err := sender.SendText(ctx, to, body)
+		return res, nil, err
+	}
 }
 
 // RunSendQueue sends queued WhatsApp messages one at a time, with the Settings pause between them,
 // until ctx ends. main starts it once.
 func (s *Service) RunSendQueue(ctx context.Context, logf func(string, ...any)) {
 	for {
-		if _, err := s.QueueDueAutoReplies(ctx, time.Now()); err != nil && logf != nil {
-			logf("whatsapp auto-reply: %v", err)
-		}
-		if _, err := s.QueueDueFollowUps(ctx, time.Now()); err != nil && logf != nil {
-			logf("whatsapp follow-up: %v", err)
+		if s.Bot != nil {
+			if _, err := s.Bot.RunDue(ctx, time.Now()); err != nil && logf != nil {
+				logf("chat bot: %v", err)
+			}
 		}
 		sent, err := s.SendNextQueued(ctx)
 		if err != nil && logf != nil {

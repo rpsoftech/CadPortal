@@ -83,8 +83,7 @@ WHERE v.customer_id = $1 ORDER BY v.first_seen_at DESC;
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
        (c.card_photo_key <> '')::boolean AS has_card_photo,
-       -- Still missing what reception fills from the visiting card ('Visitor' is the name a WhatsApp
-       -- chat gives a sender whose WhatsApp name is not known).
+       -- Name, shop or city still to fill (a WhatsApp chat stopped halfway): staff fill it from the card.
        (c.name = 'Visitor' OR c.shop_name = '' OR c.city = '')::boolean AS details_missing,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
@@ -226,10 +225,6 @@ WHERE id = @id RETURNING *;
 -- name: UpdateExhibitionMessages :one
 UPDATE exhibitions SET otp_template = @otp_template, welcome_template = @welcome_template,
     contact_name = @contact_name, contact_numbers = @contact_numbers,
-    chat_on = @chat_on, chat_extra_days = @chat_extra_days, chat_questions = @chat_questions,
-    chat_done_template = @chat_done_template,
-    followup_on = @followup_on, followup_trigger = @followup_trigger,
-    followup_wait_minutes = @followup_wait_minutes, followup_template = @followup_template,
     contact_card = COALESCE(sqlc.narg(contact_card)::boolean, contact_card)
 WHERE id = @id RETURNING *;
 
@@ -237,6 +232,24 @@ WHERE id = @id RETURNING *;
 INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, file_name, file_data, created_by)
 VALUES (@customer_id, @exhibition_id, @kind, @to_numbers::text[], @body, @file_name, @file_data, @created_by)
 RETURNING id;
+
+-- name: QueueBotMessage :one
+-- A message of the chat bot module: text, or pictures by their addresses with a caption.
+INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, bot_ref, media_urls)
+VALUES (@customer_id, @exhibition_id, 'chat', ARRAY[@to_number::text], @body, @bot_ref, @media_urls::text[])
+RETURNING id;
+
+-- name: PortalSentTo :one
+-- The portal (not the bot) queued or sent a message to this number since the given time.
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind <> 'chat' AND @number::text = ANY (to_numbers)
+               AND created_at > @since AND status IN ('queued', 'sent'))::boolean;
+
+-- name: PortalOwnMessage :one
+-- A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
+-- or the same text queued to that number in the last 15 minutes.
+SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = @wa_message_id::text AND wa_message_id <> '')
+     OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE @number::text = ANY (to_numbers)
+                AND btrim(body) = btrim(@body::text) AND created_at > now() - interval '15 minutes'))::boolean;
 
 -- name: ListCustomerOutbox :many
 SELECT id, kind, to_numbers, body, file_name, status, results, error, created_at, sent_at
@@ -481,56 +494,6 @@ WHERE (sqlc.arg(only_defaults)::boolean AND exhibition_id IS NULL)
    OR (NOT sqlc.arg(only_defaults)::boolean AND (exhibition_id = sqlc.arg(exhibition_id)::bigint OR exhibition_id IS NULL))
 ORDER BY exhibition_id IS NULL, id;
 
--- name: RecordInbound :one
--- A message to or from the stall number; no row when its message id was seen before.
-INSERT INTO whatsapp_inbound (message_id, direction, number, sender_name, body, sent_at)
-VALUES (@message_id, @direction, @number, @sender_name, @body, @sent_at)
-ON CONFLICT (message_id) DO NOTHING
-RETURNING id;
-
--- name: SetInboundResult :exec
-UPDATE whatsapp_inbound SET customer_id = @customer_id, exhibition_id = @exhibition_id, handled = @handled WHERE id = @id;
-
--- name: GetOpenChat :one
-SELECT * FROM whatsapp_chats WHERE customer_id = $1 AND updated_at > now() - interval '3 days';
-
--- name: SetChatStep :exec
-INSERT INTO whatsapp_chats (customer_id, exhibition_id, step) VALUES (@customer_id, @exhibition_id, @step)
-ON CONFLICT (customer_id) DO UPDATE SET exhibition_id = EXCLUDED.exhibition_id, step = EXCLUDED.step, updated_at = now();
-
--- name: EndChat :exec
-DELETE FROM whatsapp_chats WHERE customer_id = $1;
-
--- name: SetCustomerChatAnswer :one
--- One answer from the visitor's chat: only the field asked for changes.
-UPDATE customers SET
-    name = CASE WHEN @field::text = 'name' THEN @value::text ELSE name END,
-    shop_name = CASE WHEN @field::text = 'shop' THEN @value::text ELSE shop_name END,
-    city = CASE WHEN @field::text = 'city' THEN @value::text ELSE city END
-WHERE id = @id RETURNING *;
-
--- name: PlanAutoReply :exec
--- An auto-reply for a number that wrote: the first unanswered message sets the time, later ones wait with it.
-INSERT INTO whatsapp_autoreply (number, since, due_at) VALUES (@number, @since, @due_at)
-ON CONFLICT (number) DO NOTHING;
-
--- name: CancelAutoReply :exec
-DELETE FROM whatsapp_autoreply WHERE number = $1;
-
--- name: TakeDueAutoReplies :many
--- The auto-replies whose time has come, taken off the list in one go (a second server sees none).
-DELETE FROM whatsapp_autoreply WHERE due_at <= now() RETURNING *;
-
--- name: AutoReplySentSince :one
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind = 'auto_reply' AND @number::text = ANY (to_numbers)
-               AND created_at > @since)::boolean;
-
--- name: AnsweredSince :one
--- The stall number wrote to this number after the given time: by hand, or a queued message the portal sent.
-SELECT (EXISTS (SELECT 1 FROM whatsapp_inbound WHERE direction = 'out' AND number = @number::text AND received_at > @since)
-     OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE @number::text = ANY (to_numbers) AND created_at > @since
-                AND status IN ('queued', 'sent')))::boolean;
-
 -- name: CustomerCities :many
 -- The cities already typed for customers, for the city field's suggestions: spaces trimmed, one row per
 -- city whatever its capitals, spelled the way it was typed most often, most used first.
@@ -543,39 +506,11 @@ SELECT city, uses FROM (
 ORDER BY uses DESC, city
 LIMIT sqlc.arg(lim);
 
--- name: SetMessageDelivery :one
--- A status from the WhatsApp server for a message the portal sent. A status never goes back (a late
--- "delivered" after "read" changes nothing). No row when the id is not one of the portal's messages.
-UPDATE whatsapp_messages SET
-    delivery = CASE
-        WHEN @status::text = 'read' THEN 'read'
-        WHEN @status::text = 'delivered' AND delivery IN ('', 'sent') THEN 'delivered'
-        WHEN @status::text = 'sent' AND delivery = '' THEN 'sent'
-        ELSE delivery END,
-    delivered_at = CASE WHEN @status::text IN ('delivered', 'read') THEN COALESCE(delivered_at, @at::timestamptz) ELSE delivered_at END,
-    read_at = CASE WHEN @status::text = 'read' THEN COALESCE(read_at, @at::timestamptz) ELSE read_at END
-WHERE id = (SELECT id FROM whatsapp_messages WHERE wa_message_id = @wa_message_id::text AND wa_message_id <> ''
-            ORDER BY id DESC LIMIT 1)
-RETURNING id, customer_id, exhibition_id, kind, to_number;
-
--- name: PlanFollowUp :exec
--- The wait starts again from the latest question read; one waiting follow-up per visitor and exhibition.
-INSERT INTO whatsapp_followups (exhibition_id, customer_id, since, due_at)
-VALUES (@exhibition_id, @customer_id, @since, @due_at)
-ON CONFLICT (exhibition_id, customer_id) DO UPDATE SET since = EXCLUDED.since, due_at = EXCLUDED.due_at;
-
--- name: CancelFollowUps :exec
-DELETE FROM whatsapp_followups WHERE customer_id = $1;
-
--- name: TakeDueFollowUps :many
-DELETE FROM whatsapp_followups WHERE due_at <= now() RETURNING *;
-
--- name: FollowUpSent :one
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind = 'follow_up' AND customer_id = @customer_id
-               AND exhibition_id = @exhibition_id::bigint)::boolean;
-
--- name: WroteSince :one
--- The visitor wrote to the stall number after the given time.
-SELECT EXISTS (SELECT 1 FROM whatsapp_inbound WHERE direction = 'in' AND customer_id = @customer_id
-               AND received_at > @since)::boolean;
+-- name: SetCustomerChatField :one
+-- One answer from the WhatsApp chat: only the field asked for changes.
+UPDATE customers SET
+    name = CASE WHEN @field::text = 'name' THEN @value::text ELSE name END,
+    shop_name = CASE WHEN @field::text = 'shop' THEN @value::text ELSE shop_name END,
+    city = CASE WHEN @field::text = 'city' THEN @value::text ELSE city END
+WHERE id = @id RETURNING *;
 

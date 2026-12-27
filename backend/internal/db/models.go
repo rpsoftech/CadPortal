@@ -188,32 +188,24 @@ type DesignTag struct {
 }
 
 type Exhibition struct {
-	ID                  int64              `json:"id"`
-	Name                string             `json:"name"`
-	Place               string             `json:"place"`
-	StartsOn            pgtype.Date        `json:"starts_on"`
-	EndsOn              pgtype.Date        `json:"ends_on"`
-	AnnouncementLink    string             `json:"announcement_link"`
-	VisitorToken        string             `json:"visitor_token"`
-	FormOpen            bool               `json:"form_open"`
-	CreatedBy           pgtype.Int8        `json:"created_by"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	OtpTemplate         string             `json:"otp_template"`
-	WelcomeTemplate     string             `json:"welcome_template"`
-	ContactName         string             `json:"contact_name"`
-	ContactNumbers      string             `json:"contact_numbers"`
-	ContactCard         bool               `json:"contact_card"`
-	ContactVcf          []byte             `json:"contact_vcf"`
-	ContactVcfName      string             `json:"contact_vcf_name"`
-	ChatOn              bool               `json:"chat_on"`
-	ChatExtraDays       int32              `json:"chat_extra_days"`
-	ChatQuestions       []byte             `json:"chat_questions"`
-	ChatDoneTemplate    string             `json:"chat_done_template"`
-	FollowupOn          bool               `json:"followup_on"`
-	FollowupTrigger     string             `json:"followup_trigger"`
-	FollowupWaitMinutes int32              `json:"followup_wait_minutes"`
-	FollowupTemplate    string             `json:"followup_template"`
+	ID               int64              `json:"id"`
+	Name             string             `json:"name"`
+	Place            string             `json:"place"`
+	StartsOn         pgtype.Date        `json:"starts_on"`
+	EndsOn           pgtype.Date        `json:"ends_on"`
+	AnnouncementLink string             `json:"announcement_link"`
+	VisitorToken     string             `json:"visitor_token"`
+	FormOpen         bool               `json:"form_open"`
+	CreatedBy        pgtype.Int8        `json:"created_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	OtpTemplate      string             `json:"otp_template"`
+	WelcomeTemplate  string             `json:"welcome_template"`
+	ContactName      string             `json:"contact_name"`
+	ContactNumbers   string             `json:"contact_numbers"`
+	ContactCard      bool               `json:"contact_card"`
+	ContactVcf       []byte             `json:"contact_vcf"`
+	ContactVcfName   string             `json:"contact_vcf_name"`
 }
 
 type ExhibitionOrder struct {
@@ -470,40 +462,6 @@ type WeightRecalcJob struct {
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
 }
 
-type WhatsappAutoreply struct {
-	Number string             `json:"number"`
-	Since  pgtype.Timestamptz `json:"since"`
-	DueAt  pgtype.Timestamptz `json:"due_at"`
-}
-
-type WhatsappChat struct {
-	CustomerID   int64              `json:"customer_id"`
-	ExhibitionID int64              `json:"exhibition_id"`
-	Step         string             `json:"step"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-}
-
-type WhatsappFollowup struct {
-	ExhibitionID int64              `json:"exhibition_id"`
-	CustomerID   int64              `json:"customer_id"`
-	Since        pgtype.Timestamptz `json:"since"`
-	DueAt        pgtype.Timestamptz `json:"due_at"`
-}
-
-type WhatsappInbound struct {
-	ID           int64              `json:"id"`
-	MessageID    string             `json:"message_id"`
-	Direction    string             `json:"direction"`
-	Number       string             `json:"number"`
-	SenderName   string             `json:"sender_name"`
-	Body         string             `json:"body"`
-	SentAt       pgtype.Timestamptz `json:"sent_at"`
-	ReceivedAt   pgtype.Timestamptz `json:"received_at"`
-	CustomerID   pgtype.Int8        `json:"customer_id"`
-	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
-	Handled      string             `json:"handled"`
-}
-
 type WhatsappMessage struct {
 	ID                int64              `json:"id"`
 	CustomerID        pgtype.Int8        `json:"customer_id"`
@@ -517,9 +475,6 @@ type WhatsappMessage struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	WaMessageID       string             `json:"wa_message_id"`
 	ExhibitionID      pgtype.Int8        `json:"exhibition_id"`
-	Delivery          string             `json:"delivery"`
-	DeliveredAt       pgtype.Timestamptz `json:"delivered_at"`
-	ReadAt            pgtype.Timestamptz `json:"read_at"`
 }
 
 type WhatsappOutbox struct {
@@ -538,4 +493,6 @@ type WhatsappOutbox struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	SentAt       pgtype.Timestamptz `json:"sent_at"`
 	Batch        string             `json:"batch"`
+	BotRef       string             `json:"bot_ref"`
+	MediaUrls    []string           `json:"media_urls"`
 }

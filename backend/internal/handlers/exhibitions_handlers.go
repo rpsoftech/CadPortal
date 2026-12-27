@@ -95,11 +95,61 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/public/visit/:token/otp", h.visitLimiter().middleware(), h.visitorSendOTP)
 	v1.POST("/public/visit/:token/otp/check", h.visitLimiter().middleware(), h.visitorCheckOTP)
 
-	// Keyur's WhatsApp server: messages to the stall number, messages it sent by hand, and the status of
-	// messages the portal sent. The secret header is the check.
-	v1.POST("/public/whatsapp/incoming", h.whatsappIncoming)
-	v1.POST("/public/whatsapp/outgoing", h.whatsappOutgoing)
-	v1.POST("/public/whatsapp/status", h.whatsappMessageStatus)
+	// The WhatsApp chat bot module: the WhatsApp server's webhooks (incoming, outgoing, status; the
+	// secret header is the check) and, for admins, the screens that build flows.
+	for _, p := range []string{"incoming", "outgoing", "status"} {
+		v1.POST("/public/whatsapp/"+p, h.botWebhooks)
+	}
+	for _, r := range []struct{ method, path string }{
+		{"GET", "/catalog"}, {"GET", "/settings"}, {"PUT", "/settings"}, {"PUT", "/secrets/:name"},
+		{"GET", "/flows"}, {"POST", "/flows"}, {"GET", "/flows/:id"}, {"PUT", "/flows/:id"}, {"DELETE", "/flows/:id"},
+		{"GET", "/flows/:id/conversations"}, {"GET", "/flows/:id/stats"}, {"GET", "/conversations"},
+		{"POST", "/conversations/:id/hand-back"},
+	} {
+		v1.Handle(r.method, "/chatbot"+r.path, admin, h.botAdmin)
+	}
+	v1.GET("/exhibitions/:id/chat", stall, h.getExhibitionChat)
+	v1.POST("/exhibitions/:id/chat", admin, h.makeExhibitionChat)
+}
+
+func (h *H) botWebhooks(c *gin.Context) {
+	if h.S.Bot == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "the chat bot is not set up on this server"})
+		return
+	}
+	http.StripPrefix("/api/v1/public/whatsapp", h.S.Bot.Webhooks()).ServeHTTP(c.Writer, c.Request)
+}
+
+func (h *H) botAdmin(c *gin.Context) {
+	if h.S.Bot == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "the chat bot is not set up on this server"})
+		return
+	}
+	if c.Request.Method != http.MethodGet {
+		auditNote(c, "chatbot", "", c.Request.Method+" "+strings.TrimPrefix(c.Request.URL.Path, "/api/v1/chatbot"))
+	}
+	http.StripPrefix("/api/v1/chatbot", h.S.Bot.Admin()).ServeHTTP(c.Writer, c.Request)
+}
+
+func (h *H) getExhibitionChat(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.GetExhibitionChat(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) makeExhibitionChat(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.MakeExhibitionFlow(c, id)
+	if err == nil {
+		auditNote(c, "exhibition", idStr(id), "chat flow")
+	}
+	respond(c, http.StatusOK, out, err)
 }
 
 // ---------- WhatsApp codes ----------

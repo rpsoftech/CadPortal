@@ -33,6 +33,11 @@ type Settings struct {
 	BuiltInAutoReply     string   `json:"built_in_auto_reply"`
 	APIHosts             []string `json:"api_hosts"`
 	Secrets              []string `json:"secrets"` // names only
+	// Staff numbers told when a chat is handed to a person, and what they are told ({number}, {name}
+	// and {reason} are filled in).
+	HandoffNumbers      []string `json:"handoff_numbers"`
+	HandoffAlert        string   `json:"handoff_alert"`
+	BuiltInHandoffAlert string   `json:"built_in_handoff_alert"`
 }
 
 // SettingsInput changes settings; nil leaves one as it is. An empty Secret turns the webhooks off.
@@ -42,9 +47,12 @@ type SettingsInput struct {
 	AutoReplyWaitSeconds *int      `json:"auto_reply_wait_seconds"`
 	AutoReplyText        *string   `json:"auto_reply_text"`
 	APIHosts             *[]string `json:"api_hosts"`
+	HandoffNumbers       *[]string `json:"handoff_numbers"`
+	HandoffAlert         *string   `json:"handoff_alert"`
 }
 
 const (
+	builtInHandoffAlert  = "A WhatsApp chat needs a person: +{number} {name}. {reason}"
 	builtInAutoReply     = "Thank you for your message. We will reply soon."
 	defaultAutoReplyWait = 300 // Keyur, Dec 27: 60 minutes is too long; changeable
 	minAutoReplyWait     = 10
@@ -63,6 +71,8 @@ type settingsRow struct {
 	autoWait                int
 	autoText                string
 	hosts                   []string
+	handoffNumbers          []string
+	handoffAlert            string
 }
 
 func loadSettings(ctx context.Context, q querier) (settingsRow, error) {
@@ -90,6 +100,10 @@ func loadSettings(ctx context.Context, q querier) (settingsRow, error) {
 			st.autoText = v
 		case "api_hosts":
 			_ = json.Unmarshal([]byte(v), &st.hosts)
+		case "handoff_numbers":
+			_ = json.Unmarshal([]byte(v), &st.handoffNumbers)
+		case "handoff_alert":
+			st.handoffAlert = v
 		}
 	}
 	return st, rows.Err()
@@ -140,10 +154,14 @@ func (e *Engine) GetSettings(ctx context.Context) (Settings, error) {
 	if hosts == nil {
 		hosts = []string{}
 	}
+	staff := st.handoffNumbers
+	if staff == nil {
+		staff = []string{}
+	}
 	return Settings{
 		SecretSet: st.secretHash != "", SecretLast4: st.secretLast4, AutoReplyOn: st.autoOn,
 		AutoReplyWaitSeconds: st.wait(), AutoReplyText: st.autoText, BuiltInAutoReply: builtInAutoReply,
-		APIHosts: hosts, Secrets: names,
+		APIHosts: hosts, Secrets: names, HandoffNumbers: staff, HandoffAlert: st.handoffAlert, BuiltInHandoffAlert: builtInHandoffAlert,
 	}, nil
 }
 
@@ -198,6 +216,39 @@ func (e *Engine) UpdateSettings(ctx context.Context, in SettingsInput) (Settings
 				}
 			}
 			if err := putSetting(ctx, tx, "auto_reply_text", t); err != nil {
+				return err
+			}
+		}
+		if in.HandoffNumbers != nil {
+			var nums []string
+			for _, n := range *in.HandoffNumbers {
+				if strings.TrimSpace(n) == "" {
+					continue
+				}
+				d, err := number(n)
+				if err != nil {
+					return invalidf("staff number %q: digits with the country code, such as 919876543210", n)
+				}
+				nums = append(nums, d)
+			}
+			if len(nums) > 5 {
+				return invalidf("at most 5 staff numbers")
+			}
+			v := ""
+			if len(nums) > 0 {
+				b, _ := json.Marshal(nums)
+				v = string(b)
+			}
+			if err := putSetting(ctx, tx, "handoff_numbers", v); err != nil {
+				return err
+			}
+		}
+		if in.HandoffAlert != nil {
+			t := strings.TrimSpace(*in.HandoffAlert)
+			if len([]rune(t)) > maxText {
+				return invalidf("the alert is at most %d characters", maxText)
+			}
+			if err := putSetting(ctx, tx, "handoff_alert", t); err != nil {
 				return err
 			}
 		}
@@ -532,10 +583,12 @@ type ConversationView struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 }
 
-// ListConversations answers a flow's latest 100 conversations.
-func (e *Engine) ListConversations(ctx context.Context, flowID int64) ([]ConversationView, error) {
+// ListConversations answers the latest 100 conversations of a flow (flowID 0: of every flow), only those
+// with the status given, if any (paused lists the chats waiting for a person).
+func (e *Engine) ListConversations(ctx context.Context, flowID int64, status string) ([]ConversationView, error) {
 	rows, err := e.pool().Query(ctx, `SELECT id, flow_id, number, status, node_id, vars, started_at, updated_at
-		FROM chatbot_conversations WHERE flow_id = $1 ORDER BY updated_at DESC LIMIT 100`, flowID)
+		FROM chatbot_conversations WHERE ($1 = 0 OR flow_id = $1) AND ($2 = '' OR status = $2)
+		ORDER BY updated_at DESC LIMIT 100`, flowID, status)
 	if err != nil {
 		return nil, err
 	}

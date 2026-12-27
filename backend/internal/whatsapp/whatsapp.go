@@ -133,6 +133,25 @@ func (c *Client) SendDocumentIDs(ctx context.Context, to []string, fileName stri
 	})
 }
 
+// SendMediaURLIDs sends one picture (or file) by its web address, with a caption, through the server's
+// send_media_url, and gives the sent message's id.
+func (c *Client) SendMediaURLIDs(ctx context.Context, to []string, fileURL, caption string) (Results, IDs, error) {
+	nums, err := recipients(to)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !strings.HasPrefix(fileURL, "https://") && !strings.HasPrefix(fileURL, "http://") {
+		return nil, nil, fmt.Errorf("%q is not a web address", fileURL)
+	}
+	return c.post(ctx, "/v1/send_media_url", nums, urlBody{To: nums, URL: fileURL, Msg: caption})
+}
+
+type urlBody struct {
+	To  []string `json:"to"`
+	URL string   `json:"url"`
+	Msg string   `json:"msg,omitempty"`
+}
+
 // receiptID finds a message id in one number's send receipt: a plain string, or an object with
 // message_id, messageId or id, or a key object holding id (as WhatsApp Web libraries answer).
 func receiptID(v any) string {

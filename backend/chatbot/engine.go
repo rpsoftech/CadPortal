@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +25,9 @@ type Engine struct {
 	Key  []byte
 	// HTTP calls API steps; nil uses a client that follows no redirects.
 	HTTP *http.Client
+
+	hooksOnce, adminOnce sync.Once
+	hooks, admin         http.Handler
 }
 
 func (e *Engine) pool() *pgxpool.Pool { return e.Pool }
@@ -803,6 +807,32 @@ func (r *run) handoff(text, reason string) error {
 	if r.e.Host != nil {
 		if err := r.e.Host.Handoff(r.ctx, r.tx, r.hostConv(), reason); err != nil {
 			return err
+		}
+		// Tell the staff numbers, if any are set.
+		st, err := loadSettings(r.ctx, r.tx)
+		if err != nil {
+			return err
+		}
+		alert := st.handoffAlert
+		if alert == "" {
+			alert = builtInHandoffAlert
+		}
+		name := r.contact.Fields["name"]
+		if name == "" {
+			name = r.sender
+		}
+		alert = strings.NewReplacer("{number}", r.number, "{name}", name, "{reason}", reason).Replace(alert)
+		for _, staff := range st.handoffNumbers {
+			if staff == r.number {
+				continue
+			}
+			ref, err := (&run{e: r.e, tx: r.tx, ctx: r.ctx, now: r.now, number: staff}).logMessage("message", "", alert)
+			if err != nil {
+				return err
+			}
+			if err := r.e.Host.Queue(r.ctx, r.tx, Conv{Number: staff}, alert, ref); err != nil {
+				return err
+			}
 		}
 	}
 	return r.finish()

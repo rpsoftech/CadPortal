@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
+	"github.com/rpsoftech/cad-portal/backend/chatbot"
 	"github.com/rpsoftech/cad-portal/backend/internal/db"
 	"github.com/rpsoftech/cad-portal/backend/internal/mailer"
 	"github.com/rpsoftech/cad-portal/backend/internal/storage"
@@ -105,6 +106,8 @@ type Service struct {
 	// WhatsApp sends exhibition order messages from the environment; the Settings screen's server and
 	// token win when set. Both unset turns sending off (the buttons say why).
 	WhatsApp WhatsAppSender
+	// Bot is the WhatsApp chat bot module, when it is set up; the portal is its host (bot_host.go).
+	Bot *chatbot.Engine
 	// SettingsKey encrypts secrets kept on the Settings screen (main sets it from JWT_SECRET).
 	SettingsKey []byte
 

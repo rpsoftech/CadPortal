@@ -121,7 +121,7 @@ CREATE TABLE chatbot_optouts (
 -- The module's settings: the webhook secret (only its SHA-256 and last 4 characters) and the auto-reply.
 CREATE TABLE chatbot_settings (
     key   text PRIMARY KEY CHECK (key IN ('secret_hash', 'secret_last4', 'auto_reply_on', 'auto_reply_wait_seconds',
-                                          'auto_reply_text', 'api_hosts')),
+                                          'auto_reply_text', 'api_hosts', 'handoff_numbers', 'handoff_alert')),
     value text NOT NULL
 );
 
