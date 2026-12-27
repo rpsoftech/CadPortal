@@ -144,6 +144,11 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
                           }}</a>
                           @if (o.status === 'dropped') {
                             <span class="muted"> (dropped)</span>
+                          } @else if (o.status === 'requested') {
+                            <span class="flag"> Request to confirm</span>
+                          }
+                          @if (o.needs_design) {
+                            <span class="flag"> {{ o.needs_design }} need a code</span>
                           }
                         </td>
                         <td data-label="Customer">
@@ -267,6 +272,10 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
     }
     .num {
       text-align: right;
+    }
+    .flag {
+      color: #b45309;
+      font-size: 0.85em;
     }
     .dropped {
       opacity: 0.6;

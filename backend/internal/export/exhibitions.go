@@ -77,10 +77,11 @@ func placePhotoAt(pdf *fpdf.Fpdf, jpg []byte, x, y, box float64) {
 }
 
 // RenderExOrderSlip draws one exhibition order: number, exhibition, customer, then a row per line
-// with the design photo, code and name, pieces and purity, and the total pieces. photos maps a
-// design id to its thumbnail (missing ones are left blank). qr is the text of the QR code (the
+// with its photo, code and name, pieces and purity, and the total pieces. photos maps a line's
+// position to its photo (missing ones are left blank). A photo line with no design code yet says so,
+// with its notes. qr is the text of the QR code (the
 // order number).
-func RenderExOrderSlip(d service.ExOrderDetail, photos map[int64][]byte, generated string) ([]byte, error) {
+func RenderExOrderSlip(d service.ExOrderDetail, photos map[int32][]byte, generated string) ([]byte, error) {
 	pdf, tr := newExPDF("Order "+d.Number, fmt.Sprintf("%s - %s - printed %s", d.Number, d.ExhibitionName, generated))
 	pdf.AddPage()
 	if err := placeQR(pdf, d.Number, d.Number, tr); err != nil {
@@ -139,14 +140,18 @@ func RenderExOrderSlip(d service.ExOrderDetail, photos map[int64][]byte, generat
 		pdf.SetFont("Helvetica", "", 10)
 		pdf.CellFormat(cols[0].w, slipRowH, strconv.Itoa(int(l.Position)), "1", 0, "R", false, 0, "")
 		pdf.CellFormat(cols[1].w, slipRowH, "", "1", 0, "C", false, 0, "")
-		if l.DesignID != nil {
-			placePhotoAt(pdf, photos[*l.DesignID], x+cols[0].w+1, y+1, slipPhotoMM)
-		}
+		placePhotoAt(pdf, photos[l.Position], x+cols[0].w+1, y+1, slipPhotoMM)
 		pdf.SetXY(x+cols[0].w+cols[1].w, y)
 		pdf.SetFont("Helvetica", "B", 11)
 		label := l.DesignCode
+		if l.NeedsDesign {
+			label = "Photo item, design code to follow"
+		}
 		if l.DesignName != "" {
 			label += "\n" + l.DesignName
+		}
+		if l.Notes != "" {
+			label += "\n" + clip(l.Notes, 70)
 		}
 		pdf.CellFormat(cols[2].w, slipRowH, "", "1", 0, "L", false, 0, "")
 		pdf.SetXY(x+cols[0].w+cols[1].w+1, y+slipRowH/2-5)
@@ -227,7 +232,11 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 	for _, k := range keys {
 		ensure(6, sumHeader)
 		pdf.SetFont("Helvetica", "", 10)
-		pdf.CellFormat(70, 6, tr(k.code), "1", 0, "L", false, 0, "")
+		name := k.code
+		if name == "" {
+			name = "Photo items (no code yet)"
+		}
+		pdf.CellFormat(70, 6, tr(name), "1", 0, "L", false, 0, "")
 		pdf.CellFormat(30, 6, tr(k.size), "1", 0, "L", false, 0, "")
 		pdf.CellFormat(40, 6, tr(k.purity), "1", 0, "L", false, 0, "")
 		pdf.CellFormat(40, 6, strconv.Itoa(int(byDesign[k])), "1", 1, "R", false, 0, "")
@@ -258,7 +267,11 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 		pdf.SetFont("Helvetica", "", 10)
 		for _, l := range o.Lines {
 			ensure(6, nil)
-			pdf.CellFormat(70, 6, tr(l.DesignCode+"  "+l.DesignName), "1", 0, "L", false, 0, "")
+			what := l.DesignCode + "  " + l.DesignName
+			if l.NeedsDesign {
+				what = "Photo item: " + clip(l.Notes, 40)
+			}
+			pdf.CellFormat(70, 6, tr(what), "1", 0, "L", false, 0, "")
 			pdf.CellFormat(30, 6, tr(l.Size), "1", 0, "L", false, 0, "")
 			pdf.CellFormat(40, 6, tr(l.Purity), "1", 0, "L", false, 0, "")
 			pdf.CellFormat(40, 6, strconv.Itoa(int(l.Pieces))+" pc", "1", 1, "R", false, 0, "")
@@ -407,4 +420,13 @@ func RenderBackupSlips(exhibition string, pages int) ([]byte, error) {
 		slip(152)
 	}
 	return output(pdf)
+}
+
+// clip shortens text to at most n characters, with an ellipsis when cut.
+func clip(text string, n int) string {
+	r := []rune(text)
+	if len(r) <= n {
+		return text
+	}
+	return string(r[:n-1]) + "…"
 }

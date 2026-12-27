@@ -1,7 +1,15 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  FormArray,
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  ValidationErrors,
+  Validators,
+} from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -25,6 +33,7 @@ import {
 } from '../../core/exhibitions-api';
 import { ApiService } from '../../core/api.service';
 import { saveBlob } from '../../shared/download';
+import { shrinkImage } from '../../shared/image-shrink';
 import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.component';
 import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
 import { OrderAlloyMemory } from './order-alloy';
@@ -34,7 +43,17 @@ type LineForm = FormGroup<{
   size: FormControl<string>;
   pieces: FormControl<number>;
   purity: FormControl<string>;
+  /** A photo of the piece, for a design not on the portal yet (Keyur, Dec 27). */
+  photoKey: FormControl<string>;
+  photoUrl: FormControl<string>;
+  notes: FormControl<string>;
 }>;
+
+/** A line is a design code, or a photo that waits for its code. */
+function codeOrPhoto(g: AbstractControl): ValidationErrors | null {
+  const v = (g as LineForm).getRawValue();
+  return v.code.trim() || v.photoKey ? null : { codeOrPhoto: true };
+}
 
 /**
  * Taking an order at the stall, and the order afterwards. A new order picks the customer (search by
@@ -47,7 +66,7 @@ type LineForm = FormGroup<{
  * once it has been sent (or the order is dropped). Names the last failed try's reason when there is one.
  */
 export function unsentReason(o: ExOrder | null, whatsAppOn: boolean): string {
-  if (!o || o.status === 'dropped' || o.whatsapp_sent_at) return '';
+  if (!o || o.status !== 'asked' || o.whatsapp_sent_at) return '';
   const failed = [...(o.messages ?? [])]
     .reverse()
     .find((m) => m.kind === 'order' && m.status === 'failed');
@@ -96,6 +115,8 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
           Order <span class="mono">{{ o.number }}</span>
           @if (o.status === 'dropped') {
             <span class="muted"> (dropped)</span>
+          } @else if (o.status === 'requested') {
+            <span class="muted"> (request from the customer's design link)</span>
           }
         } @else {
           New order
@@ -159,8 +180,17 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
               [id]="'line-' + i"
               [class.just-added]="justAdded() === i"
             >
+              @if (g.controls.photoUrl.value) {
+                <img
+                  class="thumb"
+                  [src]="g.controls.photoUrl.value"
+                  [alt]="'Photo of line ' + (i + 1)"
+                />
+              }
               <mat-form-field appearance="outline" class="code">
-                <mat-label>Design code</mat-label>
+                <mat-label>{{
+                  g.controls.photoKey.value ? 'Design code (add later)' : 'Design code'
+                }}</mat-label>
                 <input
                   matInput
                   formControlName="code"
@@ -217,6 +247,17 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
                   }
                 </mat-select>
               </mat-form-field>
+              @if (g.controls.photoKey.value) {
+                <mat-form-field appearance="outline" class="full">
+                  <mat-label>Notes about this piece</mat-label>
+                  <input matInput formControlName="notes" maxlength="500" autocomplete="off" />
+                  @if (!g.controls.code.value.trim()) {
+                    <mat-hint class="needs"
+                      >Needs a design code before it goes to the factory</mat-hint
+                    >
+                  }
+                </mat-form-field>
+              }
               <button
                 matIconButton
                 type="button"
@@ -232,6 +273,25 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
         </div>
         @if (!locked()) {
           <button matButton type="button" (click)="addLine()">+ Add design</button>
+          <!-- Not display:none: iPhone Safari will not open a picker for a hidden input. -->
+          <input
+            #photo
+            class="hidden-file"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            tabindex="-1"
+            aria-hidden="true"
+            (change)="addPhotoLine($event)"
+          />
+          <button
+            matButton
+            type="button"
+            (click)="photo.click()"
+            [disabled]="photoBusy() || !exhibitionIdNum()"
+          >
+            {{ photoBusy() ? 'Saving the photo…' : '+ Photo item (no design code yet)' }}
+          </button>
           <button matButton="tonal" type="button" (click)="scanTags()">
             Scan a tag with the camera
           </button>
@@ -252,6 +312,12 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
 
         @if (error()) {
           <div class="error-box" role="alert">{{ error() }}</div>
+        }
+        @if (needsDesign(); as n) {
+          <div class="unsent" role="status">
+            {{ n }} photo item{{ n === 1 ? ' needs' : 's need' }} a design code before this order
+            goes to the factory. Type the code on the line when the design is on the portal.
+          </div>
         }
         @if (unsentNote(); as note) {
           <div class="unsent" role="status">
@@ -278,7 +344,17 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
               rel="noopener noreferrer"
               >Open WhatsApp chat</a
             >
-            @if (o.status === 'asked') {
+            @if (o.status === 'requested') {
+              <button
+                matButton="filled"
+                type="button"
+                (click)="setStatus(o, 'asked')"
+                [disabled]="busy()"
+              >
+                Confirm the request
+              </button>
+            }
+            @if (o.status !== 'dropped') {
               <button matButton type="button" (click)="setStatus(o, 'dropped')" [disabled]="busy()">
                 Drop order
               </button>
@@ -374,6 +450,24 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
     .rm {
       margin-top: 8px;
     }
+    .thumb {
+      width: 56px;
+      height: 56px;
+      object-fit: cover;
+      border-radius: 6px;
+      margin-top: 4px;
+    }
+    .needs {
+      color: #b45309;
+    }
+    .hidden-file {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
     .full {
       width: 100%;
     }
@@ -419,7 +513,12 @@ export class ExOrderComponent {
   protected readonly justAdded = signal(-1);
   private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
   protected readonly locked = computed(() => this.order()?.status === 'dropped');
+  protected readonly photoBusy = signal(false);
   /** Why an order's slip has not gone to the customer yet, shown until a send succeeds. */
+  /** Photo lines that still wait for their design code. */
+  protected readonly needsDesign = computed(
+    () => (this.linesValue() ?? []).filter((l) => l.photoKey && !l.code?.trim()).length,
+  );
   protected readonly unsentNote = computed(() =>
     unsentReason(this.order(), !!this.whatsapp.value()?.enabled),
   );
@@ -528,7 +627,8 @@ export class ExOrderComponent {
     if (this.lockFor()[i]) return;
     this.alloyMemory.pick(alloy);
     this.lines.controls.forEach((l, j) => {
-      if (j !== i && !l.value.code?.trim() && !this.lockFor()[j]) l.controls.purity.setValue(alloy);
+      if (j !== i && !l.value.code?.trim() && !l.value.photoKey && !this.lockFor()[j])
+        l.controls.purity.setValue(alloy);
     });
   }
 
@@ -557,24 +657,69 @@ export class ExOrderComponent {
     });
   }
 
-  private newLine(l?: ExOrderLineInput): LineForm {
-    return new FormGroup({
-      code: new FormControl(l?.design_code ?? '', {
-        nonNullable: true,
-        validators: [Validators.required],
-      }),
-      size: new FormControl(l?.size ?? '', {
-        nonNullable: true,
-        validators: [Validators.maxLength(40)],
-      }),
-      pieces: new FormControl(l?.pieces ?? 1, {
-        nonNullable: true,
-        validators: [Validators.required, Validators.min(1)],
-      }),
-      purity: new FormControl(l?.purity || this.alloyMemory.current(), {
-        nonNullable: true,
-        validators: [Validators.required],
-      }),
+  private newLine(l?: ExOrderLineInput & { photo_url?: string }): LineForm {
+    return new FormGroup(
+      {
+        code: new FormControl(l?.design_code ?? '', { nonNullable: true }),
+        size: new FormControl(l?.size ?? '', {
+          nonNullable: true,
+          validators: [Validators.maxLength(40)],
+        }),
+        pieces: new FormControl(l?.pieces ?? 1, {
+          nonNullable: true,
+          validators: [Validators.required, Validators.min(1)],
+        }),
+        purity: new FormControl(l?.purity || this.alloyMemory.current(), {
+          nonNullable: true,
+          validators: [Validators.required],
+        }),
+        photoKey: new FormControl(l?.photo_key ?? '', { nonNullable: true }),
+        photoUrl: new FormControl(l?.photo_url ?? '', { nonNullable: true }),
+        notes: new FormControl(l?.notes ?? '', {
+          nonNullable: true,
+          validators: [Validators.maxLength(500)],
+        }),
+      },
+      { validators: codeOrPhoto },
+    );
+  }
+
+  /** Staff photographed a piece whose design is not on the portal yet: a new line with the photo. */
+  async addPhotoLine(ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const picked = input.files?.[0];
+    input.value = '';
+    if (!picked) return;
+    this.photoBusy.set(true);
+    this.error.set('');
+    // Always a JPEG (an iPhone's HEIC too), small enough for slow stall internet and the slip.
+    const file = await shrinkImage(picked, 1600, true);
+    if (file.type !== 'image/jpeg' && file.type !== 'image/png' && file.type !== 'image/webp') {
+      this.photoBusy.set(false);
+      this.error.set('That photo could not be read. Take it again, or pick a JPEG.');
+      return;
+    }
+    this.api.addOrderPhoto(this.exhibitionIdNum(), file).subscribe({
+      next: (p) => {
+        this.photoBusy.set(false);
+        const empty = this.lines.controls.findIndex(
+          (l) => !l.value.code?.trim() && !l.value.photoKey,
+        );
+        const line = this.newLine({
+          design_code: '',
+          pieces: 1,
+          purity: this.alloyMemory.current(),
+          size: '',
+          photo_key: p.key,
+          photo_url: p.view_url,
+        });
+        if (empty >= 0) this.lines.setControl(empty, line);
+        else this.lines.push(line);
+      },
+      error: async (e) => {
+        this.photoBusy.set(false);
+        this.error.set((await toApiError(e)).message);
+      },
     });
   }
 
@@ -698,7 +843,10 @@ export class ExOrderComponent {
   /** Puts a scanned design on the order and says where: one more piece if it is on a line already. */
   private addScanned(code: string): { line: number; pieces: number } {
     const t = scanTarget(
-      this.lines.controls.map((l) => l.value.code ?? ''),
+      // A photo line has no code but is not empty.
+      this.lines.controls.map((l) =>
+        l.value.photoKey && !l.value.code ? '\u0000photo' : (l.value.code ?? ''),
+      ),
       code,
     );
     if (t.existing) {
@@ -740,15 +888,16 @@ export class ExOrderComponent {
     // Empty trailing lines (left by a scanner) are ignored.
     const lines = this.lines
       .getRawValue()
-      .filter((l) => l.code.trim())
+      .filter((l) => l.code.trim() || l.photoKey)
       .map((l) => ({
         design_code: l.code.trim(),
         pieces: Number(l.pieces),
         purity: l.purity.trim(),
         size: l.size.trim(),
+        ...(l.photoKey ? { photo_key: l.photoKey, notes: l.notes.trim() } : {}),
       }));
     if (!lines.length) {
-      this.error.set('Add at least one design code.');
+      this.error.set('Add at least one design code or photo item.');
       return;
     }
     const notes = this.form.controls.notes.value.trim();
@@ -825,6 +974,7 @@ export class ExOrderComponent {
   }
 
   setStatus(o: ExOrder, status: 'asked' | 'dropped'): void {
+    // Confirming a request keeps the order as the visitor sent it; staff change lines with Save.
     this.busy.set(true);
     this.api.updateOrder(o.id, { notes: o.notes, status }).subscribe({
       next: (r) => {
