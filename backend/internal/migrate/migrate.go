@@ -11,6 +11,7 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/rpsoftech/cad-portal/backend/chatbot"
 	migrations "github.com/rpsoftech/cad-portal/backend/migrations"
 )
 
@@ -42,7 +43,11 @@ func Up(dbURL string) error {
 	}
 	// Closing the connection releases the lock, even if the unlock itself fails.
 	defer conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", lockKey) //nolint:errcheck
-	return up(dbURL)
+	if err := up(dbURL); err != nil {
+		return err
+	}
+	// The chat bot module keeps its own tables and its own version table.
+	return chatbot.Migrate(dbURL)
 }
 
 func up(dbURL string) error {
