@@ -485,6 +485,44 @@ func (q *Queries) CreateExhibitionOrder(ctx context.Context, arg CreateExhibitio
 	return i, err
 }
 
+const customerCities = `-- name: CustomerCities :many
+SELECT city, uses FROM (
+  SELECT DISTINCT ON (lower(city)) city, (sum(n) OVER (PARTITION BY lower(city)))::int AS uses
+  FROM (SELECT btrim(regexp_replace(city, '\s+', ' ', 'g')) AS city, count(*) AS n FROM customers
+        WHERE btrim(city) <> '' GROUP BY 1) g
+  ORDER BY lower(city), n DESC, city
+) t
+ORDER BY uses DESC, city
+LIMIT $1
+`
+
+type CustomerCitiesRow struct {
+	City string `json:"city"`
+	Uses int32  `json:"uses"`
+}
+
+// The cities already typed for customers, for the city field's suggestions: spaces trimmed, one row per
+// city whatever its capitals, spelled the way it was typed most often, most used first.
+func (q *Queries) CustomerCities(ctx context.Context, lim int32) ([]CustomerCitiesRow, error) {
+	rows, err := q.db.Query(ctx, customerCities, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomerCitiesRow
+	for rows.Next() {
+		var i CustomerCitiesRow
+		if err := rows.Scan(&i.City, &i.Uses); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const customerOrderSummaries = `-- name: CustomerOrderSummaries :many
 SELECT o.id, o.number, o.status, o.created_at, e.name AS exhibition_name,
        COALESCE((SELECT sum(l.pieces) FROM exhibition_order_lines l WHERE l.order_id = o.id), 0)::int AS pieces,

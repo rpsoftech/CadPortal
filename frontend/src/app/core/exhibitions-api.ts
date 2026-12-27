@@ -778,6 +778,10 @@ export class ExhibitionsApi {
       code,
     });
   }
+  /** Cities already saved on customers, most used first, for the city field's suggestions. */
+  customerCities(): Observable<string[]> {
+    return this.http.get<string[]>(`${BASE}/customers/cities`);
+  }
   /** The customer saved for this number, or a 404. With an exhibition, visited says whether they are marked. */
   lookupCustomer(country_code: string, mobile: string, exhibitionId = 0): Observable<Customer> {
     let params = new HttpParams().set('country_code', country_code).set('mobile', mobile);

@@ -529,3 +529,14 @@ SELECT (EXISTS (SELECT 1 FROM whatsapp_inbound WHERE direction = 'out' AND numbe
      OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE @number::text = ANY (to_numbers) AND created_at > @since
                 AND status IN ('queued', 'sent')))::boolean;
 
+-- name: CustomerCities :many
+-- The cities already typed for customers, for the city field's suggestions: spaces trimmed, one row per
+-- city whatever its capitals, spelled the way it was typed most often, most used first.
+SELECT city, uses FROM (
+  SELECT DISTINCT ON (lower(city)) city, (sum(n) OVER (PARTITION BY lower(city)))::int AS uses
+  FROM (SELECT btrim(regexp_replace(city, '\s+', ' ', 'g')) AS city, count(*) AS n FROM customers
+        WHERE btrim(city) <> '' GROUP BY 1) g
+  ORDER BY lower(city), n DESC, city
+) t
+ORDER BY uses DESC, city
+LIMIT sqlc.arg(lim);

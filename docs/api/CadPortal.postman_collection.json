@@ -4454,6 +4454,28 @@
           "response": []
         },
         {
+          "name": "Cities already saved on customers, for the city field's suggestions (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/cities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "cities"
+              ],
+              "query": []
+            },
+            "description": "Up to 500 cities, the most used first. Spellings that differ only in capitals or spaces count as one, shown the way they were typed most often.\n\nResponses: 200: OK"
+          },
+          "response": []
+        },
+        {
           "name": "Send a WhatsApp code to a customer at the stall (stall roles)",
           "request": {
             "method": "POST",

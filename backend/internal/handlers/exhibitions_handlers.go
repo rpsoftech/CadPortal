@@ -68,6 +68,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.GET("/stall/designs", stall, h.stallDesigns)
 	v1.GET("/customers", stall, h.listCustomers)
 	v1.GET("/customers/lookup", stall, h.lookupCustomer)
+	v1.GET("/customers/cities", stall, h.customerCities)
 	v1.POST("/customers/otp", stall, h.staffSendOTP)
 	v1.POST("/customers/otp/check", stall, h.staffCheckOTP)
 	v1.POST("/customers", stall, h.addCustomer)
@@ -151,6 +152,12 @@ func (h *H) lookupCustomer(c *gin.Context) {
 		eid = n
 	}
 	out, err := h.S.LookupVisitor(c, c.Query("country_code"), c.Query("mobile"), eid)
+	respond(c, http.StatusOK, out, err)
+}
+
+// customerCities lists the cities already saved on customers, for the city field's suggestions.
+func (h *H) customerCities(c *gin.Context) {
+	out, err := h.S.CustomerCities(c)
 	respond(c, http.StatusOK, out, err)
 }
 
