@@ -118,3 +118,29 @@ func TestBaseURLTakesAddressWithOrWithoutV1(t *testing.T) {
 		t.Errorf("New keeps one /v1: %+v", c)
 	}
 }
+
+// The send answer can carry each message's id, in any of the shapes WhatsApp servers use.
+func TestSendGivesMessageIDs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"911111111111": "ID-A", "912222222222": {"key": {"id": "ID-B"}},
+			"913333333333": {"message_id": "ID-C"}, "914444444444": true, "915555555555": false}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok")
+	res, ids, err := c.SendTextIDs(context.Background(), []string{"911111111111", "912222222222", "913333333333", "914444444444", "915555555555"}, "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := IDs{"911111111111": "ID-A", "912222222222": "ID-B", "913333333333": "ID-C"}
+	if len(ids) != len(want) {
+		t.Fatalf("ids: %v", ids)
+	}
+	for n, id := range want {
+		if ids[n] != id {
+			t.Errorf("%s: %q, want %q", n, ids[n], id)
+		}
+	}
+	if res["911111111111"] != nil || res["914444444444"] != nil || res["915555555555"] != ErrNotOnWhatsApp {
+		t.Errorf("results: %v", res)
+	}
+}

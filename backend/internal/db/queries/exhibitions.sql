@@ -228,6 +228,8 @@ UPDATE exhibitions SET otp_template = @otp_template, welcome_template = @welcome
     contact_name = @contact_name, contact_numbers = @contact_numbers,
     chat_on = @chat_on, chat_extra_days = @chat_extra_days, chat_questions = @chat_questions,
     chat_done_template = @chat_done_template,
+    followup_on = @followup_on, followup_trigger = @followup_trigger,
+    followup_wait_minutes = @followup_wait_minutes, followup_template = @followup_template,
     contact_card = COALESCE(sqlc.narg(contact_card)::boolean, contact_card)
 WHERE id = @id RETURNING *;
 
@@ -540,3 +542,40 @@ SELECT city, uses FROM (
 ) t
 ORDER BY uses DESC, city
 LIMIT sqlc.arg(lim);
+
+-- name: SetMessageDelivery :one
+-- A status from the WhatsApp server for a message the portal sent. A status never goes back (a late
+-- "delivered" after "read" changes nothing). No row when the id is not one of the portal's messages.
+UPDATE whatsapp_messages SET
+    delivery = CASE
+        WHEN @status::text = 'read' THEN 'read'
+        WHEN @status::text = 'delivered' AND delivery IN ('', 'sent') THEN 'delivered'
+        WHEN @status::text = 'sent' AND delivery = '' THEN 'sent'
+        ELSE delivery END,
+    delivered_at = CASE WHEN @status::text IN ('delivered', 'read') THEN COALESCE(delivered_at, @at::timestamptz) ELSE delivered_at END,
+    read_at = CASE WHEN @status::text = 'read' THEN COALESCE(read_at, @at::timestamptz) ELSE read_at END
+WHERE id = (SELECT id FROM whatsapp_messages WHERE wa_message_id = @wa_message_id::text AND wa_message_id <> ''
+            ORDER BY id DESC LIMIT 1)
+RETURNING id, customer_id, exhibition_id, kind, to_number;
+
+-- name: PlanFollowUp :exec
+-- The wait starts again from the latest question read; one waiting follow-up per visitor and exhibition.
+INSERT INTO whatsapp_followups (exhibition_id, customer_id, since, due_at)
+VALUES (@exhibition_id, @customer_id, @since, @due_at)
+ON CONFLICT (exhibition_id, customer_id) DO UPDATE SET since = EXCLUDED.since, due_at = EXCLUDED.due_at;
+
+-- name: CancelFollowUps :exec
+DELETE FROM whatsapp_followups WHERE customer_id = $1;
+
+-- name: TakeDueFollowUps :many
+DELETE FROM whatsapp_followups WHERE due_at <= now() RETURNING *;
+
+-- name: FollowUpSent :one
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind = 'follow_up' AND customer_id = @customer_id
+               AND exhibition_id = @exhibition_id::bigint)::boolean;
+
+-- name: WroteSince :one
+-- The visitor wrote to the stall number after the given time.
+SELECT EXISTS (SELECT 1 FROM whatsapp_inbound WHERE direction = 'in' AND customer_id = @customer_id
+               AND received_at > @since)::boolean;
+

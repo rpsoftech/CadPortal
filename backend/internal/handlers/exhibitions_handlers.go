@@ -95,9 +95,11 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/public/visit/:token/otp", h.visitLimiter().middleware(), h.visitorSendOTP)
 	v1.POST("/public/visit/:token/otp/check", h.visitLimiter().middleware(), h.visitorCheckOTP)
 
-	// Messages to and from the stall's WhatsApp number, from Keyur's WhatsApp server; the secret header
-	// is the check.
-	v1.POST("/public/whatsapp/inbound", h.whatsappInbound)
+	// Keyur's WhatsApp server: messages to the stall number, messages it sent by hand, and the status of
+	// messages the portal sent. The secret header is the check.
+	v1.POST("/public/whatsapp/incoming", h.whatsappIncoming)
+	v1.POST("/public/whatsapp/outgoing", h.whatsappOutgoing)
+	v1.POST("/public/whatsapp/status", h.whatsappMessageStatus)
 }
 
 // ---------- WhatsApp codes ----------

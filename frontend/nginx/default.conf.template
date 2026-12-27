@@ -86,7 +86,7 @@ server {
         include /etc/nginx/api-proxy.conf;
     }
 
-    location = /api/v1/public/whatsapp/inbound {
+    location ^~ /api/v1/public/whatsapp/ {
         limit_req zone=webhook burst=200 nodelay;
         limit_req_status 429;
         include /etc/nginx/api-proxy.conf;

@@ -32,6 +32,27 @@ CREATE TABLE whatsapp_autoreply (
     due_at     timestamptz NOT NULL
 );
 
+-- A follow-up waiting for a visitor who read (or got) the chat's question and has not answered
+-- (Keyur, Dec 27). It goes at due_at unless they write first; at most one per visitor per exhibition.
+CREATE TABLE whatsapp_followups (
+    exhibition_id bigint NOT NULL REFERENCES exhibitions (id) ON DELETE CASCADE,
+    customer_id   bigint NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    since         timestamptz NOT NULL,
+    due_at        timestamptz NOT NULL,
+    PRIMARY KEY (exhibition_id, customer_id)
+);
+CREATE INDEX whatsapp_followups_due_idx ON whatsapp_followups (due_at);
+
+-- Each sent message keeps WhatsApp's id of it, where the send answer gives one, and what the status
+-- webhook says of it since: sent, delivered, read.
+ALTER TABLE whatsapp_messages
+    ADD COLUMN wa_message_id text NOT NULL DEFAULT '' CHECK (length(wa_message_id) <= 200),
+    ADD COLUMN exhibition_id bigint REFERENCES exhibitions (id) ON DELETE SET NULL,
+    ADD COLUMN delivery      text NOT NULL DEFAULT '' CHECK (delivery IN ('', 'sent', 'delivered', 'read')),
+    ADD COLUMN delivered_at  timestamptz,
+    ADD COLUMN read_at       timestamptz;
+CREATE INDEX whatsapp_messages_wa_id_idx ON whatsapp_messages (wa_message_id) WHERE wa_message_id <> '';
+
 -- The question a visitor's chat waits on. One open chat per customer; it is removed when the last
 -- answer comes, and answers that come days later are left alone.
 CREATE TABLE whatsapp_chats (
@@ -49,7 +70,12 @@ ALTER TABLE exhibitions
     ADD COLUMN chat_on            boolean NOT NULL DEFAULT false,
     ADD COLUMN chat_extra_days    int NOT NULL DEFAULT 0 CHECK (chat_extra_days BETWEEN 0 AND 30),
     ADD COLUMN chat_questions     jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(chat_questions) = 'array'),
-    ADD COLUMN chat_done_template text NOT NULL DEFAULT '' CHECK (length(chat_done_template) <= 1000);
+    ADD COLUMN chat_done_template text NOT NULL DEFAULT '' CHECK (length(chat_done_template) <= 1000),
+    -- The follow-up: off or on, sent after the question was read or only delivered, the wait, its wording.
+    ADD COLUMN followup_on            boolean NOT NULL DEFAULT false,
+    ADD COLUMN followup_trigger       text NOT NULL DEFAULT 'read' CHECK (followup_trigger IN ('read', 'delivered')),
+    ADD COLUMN followup_wait_minutes  int NOT NULL DEFAULT 60 CHECK (followup_wait_minutes BETWEEN 5 AND 10080),
+    ADD COLUMN followup_template      text NOT NULL DEFAULT '' CHECK (length(followup_template) <= 1000);
 
 ALTER TABLE app_settings DROP CONSTRAINT app_settings_key_check;
 ALTER TABLE app_settings ADD CONSTRAINT app_settings_key_check CHECK (key IN (
@@ -66,7 +92,7 @@ ALTER TABLE exhibition_visits DROP CONSTRAINT exhibition_visits_source_check;
 ALTER TABLE exhibition_visits ADD CONSTRAINT exhibition_visits_source_check CHECK (source IN ('staff', 'visitor_form', 'whatsapp'));
 ALTER TABLE whatsapp_outbox DROP CONSTRAINT whatsapp_outbox_kind_check;
 ALTER TABLE whatsapp_outbox ADD CONSTRAINT whatsapp_outbox_kind_check
-    CHECK (kind IN ('greeting', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'chat', 'auto_reply'));
+    CHECK (kind IN ('greeting', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'chat', 'auto_reply', 'follow_up'));
 ALTER TABLE whatsapp_messages DROP CONSTRAINT whatsapp_messages_kind_check;
 ALTER TABLE whatsapp_messages ADD CONSTRAINT whatsapp_messages_kind_check
-    CHECK (kind IN ('order', 'greeting', 'otp', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'chat', 'auto_reply'));
+    CHECK (kind IN ('order', 'greeting', 'otp', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'chat', 'auto_reply', 'follow_up'));

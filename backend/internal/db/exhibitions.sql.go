@@ -280,6 +280,15 @@ func (q *Queries) CancelBulkBatch(ctx context.Context, batch string) (int64, err
 	return result.RowsAffected(), nil
 }
 
+const cancelFollowUps = `-- name: CancelFollowUps :exec
+DELETE FROM whatsapp_followups WHERE customer_id = $1
+`
+
+func (q *Queries) CancelFollowUps(ctx context.Context, customerID int64) error {
+	_, err := q.db.Exec(ctx, cancelFollowUps, customerID)
+	return err
+}
+
 const changeCustomerPhone = `-- name: ChangeCustomerPhone :one
 UPDATE customers SET country_code = $1, mobile = $2,
     whatsapp_verified_at = NULL, whatsapp_status = 'unknown', staff_checked_by = NULL, staff_checked_at = NULL
@@ -392,7 +401,7 @@ func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) 
 
 const createExhibition = `-- name: CreateExhibition :one
 INSERT INTO exhibitions (name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template, followup_on, followup_trigger, followup_wait_minutes, followup_template
 `
 
 type CreateExhibitionParams struct {
@@ -441,6 +450,10 @@ func (q *Queries) CreateExhibition(ctx context.Context, arg CreateExhibitionPara
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
@@ -760,6 +773,23 @@ func (q *Queries) FindDesignForOrder(ctx context.Context, lower string) (FindDes
 	return i, err
 }
 
+const followUpSent = `-- name: FollowUpSent :one
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind = 'follow_up' AND customer_id = $1
+               AND exhibition_id = $2::bigint)::boolean
+`
+
+type FollowUpSentParams struct {
+	CustomerID   pgtype.Int8 `json:"customer_id"`
+	ExhibitionID int64       `json:"exhibition_id"`
+}
+
+func (q *Queries) FollowUpSent(ctx context.Context, arg FollowUpSentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, followUpSent, arg.CustomerID, arg.ExhibitionID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getContactByPhone = `-- name: GetContactByPhone :one
 SELECT k.id, k.customer_id, k.name, k.role, k.country_code, k.mobile, k.whatsapp_status, k.whatsapp_checked_at, k.staff_checked_by, k.staff_checked_at, k.opted_out, k.created_by, k.created_at, c.name AS customer_name, c.shop_name AS customer_shop
 FROM customer_contacts k JOIN customers c ON c.id = k.customer_id
@@ -888,7 +918,7 @@ func (q *Queries) GetCustomerByPhone(ctx context.Context, arg GetCustomerByPhone
 }
 
 const getExhibition = `-- name: GetExhibition :one
-SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template FROM exhibitions WHERE id = $1
+SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template, followup_on, followup_trigger, followup_wait_minutes, followup_template FROM exhibitions WHERE id = $1
 `
 
 func (q *Queries) GetExhibition(ctx context.Context, id int64) (Exhibition, error) {
@@ -917,12 +947,16 @@ func (q *Queries) GetExhibition(ctx context.Context, id int64) (Exhibition, erro
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
 
 const getExhibitionByToken = `-- name: GetExhibitionByToken :one
-SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template FROM exhibitions WHERE visitor_token = $1
+SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template, followup_on, followup_trigger, followup_wait_minutes, followup_template FROM exhibitions WHERE visitor_token = $1
 `
 
 func (q *Queries) GetExhibitionByToken(ctx context.Context, visitorToken string) (Exhibition, error) {
@@ -951,6 +985,10 @@ func (q *Queries) GetExhibitionByToken(ctx context.Context, visitorToken string)
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
@@ -1054,7 +1092,7 @@ func (q *Queries) LastWelcome(ctx context.Context, arg LastWelcomeParams) (LastW
 }
 
 const latestCustomerExhibition = `-- name: LatestCustomerExhibition :one
-SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers, e.contact_card, e.contact_vcf, e.contact_vcf_name, e.chat_on, e.chat_extra_days, e.chat_questions, e.chat_done_template FROM exhibition_visits v JOIN exhibitions e ON e.id = v.exhibition_id
+SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers, e.contact_card, e.contact_vcf, e.contact_vcf_name, e.chat_on, e.chat_extra_days, e.chat_questions, e.chat_done_template, e.followup_on, e.followup_trigger, e.followup_wait_minutes, e.followup_template FROM exhibition_visits v JOIN exhibitions e ON e.id = v.exhibition_id
 WHERE v.customer_id = $1 ORDER BY v.last_seen_at DESC LIMIT 1
 `
 
@@ -1084,6 +1122,10 @@ func (q *Queries) LatestCustomerExhibition(ctx context.Context, customerID int64
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
@@ -1393,7 +1435,7 @@ func (q *Queries) ListCustomerVisits(ctx context.Context, customerID int64) ([]L
 }
 
 const listCustomerWhatsappMessages = `-- name: ListCustomerWhatsappMessages :many
-SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
+SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, m.wa_message_id, m.exhibition_id, m.delivery, m.delivered_at, m.read_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
 FROM whatsapp_messages m LEFT JOIN users u ON u.id = m.sent_by
 WHERE m.customer_id = $1 ORDER BY m.id DESC LIMIT 100
 `
@@ -1409,6 +1451,11 @@ type ListCustomerWhatsappMessagesRow struct {
 	Error             string             `json:"error"`
 	SentBy            pgtype.Int8        `json:"sent_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	WaMessageID       string             `json:"wa_message_id"`
+	ExhibitionID      pgtype.Int8        `json:"exhibition_id"`
+	Delivery          string             `json:"delivery"`
+	DeliveredAt       pgtype.Timestamptz `json:"delivered_at"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
 	SentByName        string             `json:"sent_by_name"`
 }
 
@@ -1432,6 +1479,11 @@ func (q *Queries) ListCustomerWhatsappMessages(ctx context.Context, customerID p
 			&i.Error,
 			&i.SentBy,
 			&i.CreatedAt,
+			&i.WaMessageID,
+			&i.ExhibitionID,
+			&i.Delivery,
+			&i.DeliveredAt,
+			&i.ReadAt,
 			&i.SentByName,
 		); err != nil {
 			return nil, err
@@ -1817,7 +1869,7 @@ func (q *Queries) ListExhibitionVisitors(ctx context.Context, exhibitionID int64
 }
 
 const listExhibitions = `-- name: ListExhibitions :many
-SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers, e.contact_card, e.contact_vcf, e.contact_vcf_name, e.chat_on, e.chat_extra_days, e.chat_questions, e.chat_done_template,
+SELECT e.id, e.name, e.place, e.starts_on, e.ends_on, e.announcement_link, e.visitor_token, e.form_open, e.created_by, e.created_at, e.updated_at, e.otp_template, e.welcome_template, e.contact_name, e.contact_numbers, e.contact_card, e.contact_vcf, e.contact_vcf_name, e.chat_on, e.chat_extra_days, e.chat_questions, e.chat_done_template, e.followup_on, e.followup_trigger, e.followup_wait_minutes, e.followup_template,
        (SELECT count(*) FROM exhibition_visits v WHERE v.exhibition_id = e.id)::int AS visitors,
        (SELECT count(*) FROM exhibition_orders o WHERE o.exhibition_id = e.id AND o.status <> 'dropped')::int AS orders
 FROM exhibitions e
@@ -1825,30 +1877,34 @@ ORDER BY e.starts_on DESC, e.id DESC
 `
 
 type ListExhibitionsRow struct {
-	ID               int64              `json:"id"`
-	Name             string             `json:"name"`
-	Place            string             `json:"place"`
-	StartsOn         pgtype.Date        `json:"starts_on"`
-	EndsOn           pgtype.Date        `json:"ends_on"`
-	AnnouncementLink string             `json:"announcement_link"`
-	VisitorToken     string             `json:"visitor_token"`
-	FormOpen         bool               `json:"form_open"`
-	CreatedBy        pgtype.Int8        `json:"created_by"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	OtpTemplate      string             `json:"otp_template"`
-	WelcomeTemplate  string             `json:"welcome_template"`
-	ContactName      string             `json:"contact_name"`
-	ContactNumbers   string             `json:"contact_numbers"`
-	ContactCard      bool               `json:"contact_card"`
-	ContactVcf       []byte             `json:"contact_vcf"`
-	ContactVcfName   string             `json:"contact_vcf_name"`
-	ChatOn           bool               `json:"chat_on"`
-	ChatExtraDays    int32              `json:"chat_extra_days"`
-	ChatQuestions    []byte             `json:"chat_questions"`
-	ChatDoneTemplate string             `json:"chat_done_template"`
-	Visitors         int32              `json:"visitors"`
-	Orders           int32              `json:"orders"`
+	ID                  int64              `json:"id"`
+	Name                string             `json:"name"`
+	Place               string             `json:"place"`
+	StartsOn            pgtype.Date        `json:"starts_on"`
+	EndsOn              pgtype.Date        `json:"ends_on"`
+	AnnouncementLink    string             `json:"announcement_link"`
+	VisitorToken        string             `json:"visitor_token"`
+	FormOpen            bool               `json:"form_open"`
+	CreatedBy           pgtype.Int8        `json:"created_by"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	OtpTemplate         string             `json:"otp_template"`
+	WelcomeTemplate     string             `json:"welcome_template"`
+	ContactName         string             `json:"contact_name"`
+	ContactNumbers      string             `json:"contact_numbers"`
+	ContactCard         bool               `json:"contact_card"`
+	ContactVcf          []byte             `json:"contact_vcf"`
+	ContactVcfName      string             `json:"contact_vcf_name"`
+	ChatOn              bool               `json:"chat_on"`
+	ChatExtraDays       int32              `json:"chat_extra_days"`
+	ChatQuestions       []byte             `json:"chat_questions"`
+	ChatDoneTemplate    string             `json:"chat_done_template"`
+	FollowupOn          bool               `json:"followup_on"`
+	FollowupTrigger     string             `json:"followup_trigger"`
+	FollowupWaitMinutes int32              `json:"followup_wait_minutes"`
+	FollowupTemplate    string             `json:"followup_template"`
+	Visitors            int32              `json:"visitors"`
+	Orders              int32              `json:"orders"`
 }
 
 func (q *Queries) ListExhibitions(ctx context.Context) ([]ListExhibitionsRow, error) {
@@ -1883,6 +1939,10 @@ func (q *Queries) ListExhibitions(ctx context.Context) ([]ListExhibitionsRow, er
 			&i.ChatExtraDays,
 			&i.ChatQuestions,
 			&i.ChatDoneTemplate,
+			&i.FollowupOn,
+			&i.FollowupTrigger,
+			&i.FollowupWaitMinutes,
+			&i.FollowupTemplate,
 			&i.Visitors,
 			&i.Orders,
 		); err != nil {
@@ -1939,7 +1999,7 @@ func (q *Queries) ListLikedDesigns(ctx context.Context, customerID int64) ([]Lis
 }
 
 const listOrderWhatsappMessages = `-- name: ListOrderWhatsappMessages :many
-SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
+SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, m.wa_message_id, m.exhibition_id, m.delivery, m.delivered_at, m.read_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
 FROM whatsapp_messages m LEFT JOIN users u ON u.id = m.sent_by
 WHERE m.exhibition_order_id = $1 ORDER BY m.id DESC
 `
@@ -1955,6 +2015,11 @@ type ListOrderWhatsappMessagesRow struct {
 	Error             string             `json:"error"`
 	SentBy            pgtype.Int8        `json:"sent_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	WaMessageID       string             `json:"wa_message_id"`
+	ExhibitionID      pgtype.Int8        `json:"exhibition_id"`
+	Delivery          string             `json:"delivery"`
+	DeliveredAt       pgtype.Timestamptz `json:"delivered_at"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
 	SentByName        string             `json:"sent_by_name"`
 }
 
@@ -1978,6 +2043,11 @@ func (q *Queries) ListOrderWhatsappMessages(ctx context.Context, exhibitionOrder
 			&i.Error,
 			&i.SentBy,
 			&i.CreatedAt,
+			&i.WaMessageID,
+			&i.ExhibitionID,
+			&i.Delivery,
+			&i.DeliveredAt,
+			&i.ReadAt,
 			&i.SentByName,
 		); err != nil {
 			return nil, err
@@ -2222,7 +2292,7 @@ func (q *Queries) ListWhatsappLog(ctx context.Context, arg ListWhatsappLogParams
 
 const logWhatsappMessage = `-- name: LogWhatsappMessage :one
 INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, created_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, created_at, wa_message_id, exhibition_id, delivery, delivered_at, read_at
 `
 
 type LogWhatsappMessageParams struct {
@@ -2259,6 +2329,11 @@ func (q *Queries) LogWhatsappMessage(ctx context.Context, arg LogWhatsappMessage
 		&i.Error,
 		&i.SentBy,
 		&i.CreatedAt,
+		&i.WaMessageID,
+		&i.ExhibitionID,
+		&i.Delivery,
+		&i.DeliveredAt,
+		&i.ReadAt,
 	)
 	return i, err
 }
@@ -2373,6 +2448,30 @@ type PlanAutoReplyParams struct {
 // An auto-reply for a number that wrote: the first unanswered message sets the time, later ones wait with it.
 func (q *Queries) PlanAutoReply(ctx context.Context, arg PlanAutoReplyParams) error {
 	_, err := q.db.Exec(ctx, planAutoReply, arg.Number, arg.Since, arg.DueAt)
+	return err
+}
+
+const planFollowUp = `-- name: PlanFollowUp :exec
+INSERT INTO whatsapp_followups (exhibition_id, customer_id, since, due_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (exhibition_id, customer_id) DO UPDATE SET since = EXCLUDED.since, due_at = EXCLUDED.due_at
+`
+
+type PlanFollowUpParams struct {
+	ExhibitionID int64              `json:"exhibition_id"`
+	CustomerID   int64              `json:"customer_id"`
+	Since        pgtype.Timestamptz `json:"since"`
+	DueAt        pgtype.Timestamptz `json:"due_at"`
+}
+
+// The wait starts again from the latest question read; one waiting follow-up per visitor and exhibition.
+func (q *Queries) PlanFollowUp(ctx context.Context, arg PlanFollowUpParams) error {
+	_, err := q.db.Exec(ctx, planFollowUp,
+		arg.ExhibitionID,
+		arg.CustomerID,
+		arg.Since,
+		arg.DueAt,
+	)
 	return err
 }
 
@@ -2721,7 +2820,7 @@ func (q *Queries) SetDesignAlloyLock(ctx context.Context, arg SetDesignAlloyLock
 }
 
 const setExhibitionContactVcf = `-- name: SetExhibitionContactVcf :one
-UPDATE exhibitions SET contact_vcf = $1, contact_vcf_name = $2 WHERE id = $3 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template
+UPDATE exhibitions SET contact_vcf = $1, contact_vcf_name = $2 WHERE id = $3 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template, followup_on, followup_trigger, followup_wait_minutes, followup_template
 `
 
 type SetExhibitionContactVcfParams struct {
@@ -2757,12 +2856,16 @@ func (q *Queries) SetExhibitionContactVcf(ctx context.Context, arg SetExhibition
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
 
 const setExhibitionToken = `-- name: SetExhibitionToken :one
-UPDATE exhibitions SET visitor_token = $2 WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template
+UPDATE exhibitions SET visitor_token = $2 WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template, followup_on, followup_trigger, followup_wait_minutes, followup_template
 `
 
 type SetExhibitionTokenParams struct {
@@ -2796,6 +2899,10 @@ func (q *Queries) SetExhibitionToken(ctx context.Context, arg SetExhibitionToken
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
@@ -2819,6 +2926,49 @@ func (q *Queries) SetInboundResult(ctx context.Context, arg SetInboundResultPara
 		arg.ID,
 	)
 	return err
+}
+
+const setMessageDelivery = `-- name: SetMessageDelivery :one
+UPDATE whatsapp_messages SET
+    delivery = CASE
+        WHEN $1::text = 'read' THEN 'read'
+        WHEN $1::text = 'delivered' AND delivery IN ('', 'sent') THEN 'delivered'
+        WHEN $1::text = 'sent' AND delivery = '' THEN 'sent'
+        ELSE delivery END,
+    delivered_at = CASE WHEN $1::text IN ('delivered', 'read') THEN COALESCE(delivered_at, $2::timestamptz) ELSE delivered_at END,
+    read_at = CASE WHEN $1::text = 'read' THEN COALESCE(read_at, $2::timestamptz) ELSE read_at END
+WHERE id = (SELECT id FROM whatsapp_messages WHERE wa_message_id = $3::text AND wa_message_id <> ''
+            ORDER BY id DESC LIMIT 1)
+RETURNING id, customer_id, exhibition_id, kind, to_number
+`
+
+type SetMessageDeliveryParams struct {
+	Status      string             `json:"status"`
+	At          pgtype.Timestamptz `json:"at"`
+	WaMessageID string             `json:"wa_message_id"`
+}
+
+type SetMessageDeliveryRow struct {
+	ID           int64       `json:"id"`
+	CustomerID   pgtype.Int8 `json:"customer_id"`
+	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+	Kind         string      `json:"kind"`
+	ToNumber     string      `json:"to_number"`
+}
+
+// A status from the WhatsApp server for a message the portal sent. A status never goes back (a late
+// "delivered" after "read" changes nothing). No row when the id is not one of the portal's messages.
+func (q *Queries) SetMessageDelivery(ctx context.Context, arg SetMessageDeliveryParams) (SetMessageDeliveryRow, error) {
+	row := q.db.QueryRow(ctx, setMessageDelivery, arg.Status, arg.At, arg.WaMessageID)
+	var i SetMessageDeliveryRow
+	err := row.Scan(
+		&i.ID,
+		&i.CustomerID,
+		&i.ExhibitionID,
+		&i.Kind,
+		&i.ToNumber,
+	)
+	return i, err
 }
 
 const setVisitInterest = `-- name: SetVisitInterest :one
@@ -2879,6 +3029,35 @@ func (q *Queries) TakeDueAutoReplies(ctx context.Context) ([]WhatsappAutoreply, 
 	for rows.Next() {
 		var i WhatsappAutoreply
 		if err := rows.Scan(&i.Number, &i.Since, &i.DueAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const takeDueFollowUps = `-- name: TakeDueFollowUps :many
+DELETE FROM whatsapp_followups WHERE due_at <= now() RETURNING exhibition_id, customer_id, since, due_at
+`
+
+func (q *Queries) TakeDueFollowUps(ctx context.Context) ([]WhatsappFollowup, error) {
+	rows, err := q.db.Query(ctx, takeDueFollowUps)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WhatsappFollowup
+	for rows.Next() {
+		var i WhatsappFollowup
+		if err := rows.Scan(
+			&i.ExhibitionID,
+			&i.CustomerID,
+			&i.Since,
+			&i.DueAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3161,7 +3340,7 @@ func (q *Queries) UpdateCustomerFromVisitor(ctx context.Context, arg UpdateCusto
 
 const updateExhibition = `-- name: UpdateExhibition :one
 UPDATE exhibitions SET name = $2, place = $3, starts_on = $4, ends_on = $5, announcement_link = $6, form_open = $7
-WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template
+WHERE id = $1 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template, followup_on, followup_trigger, followup_wait_minutes, followup_template
 `
 
 type UpdateExhibitionParams struct {
@@ -3208,6 +3387,10 @@ func (q *Queries) UpdateExhibition(ctx context.Context, arg UpdateExhibitionPara
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
@@ -3217,21 +3400,27 @@ UPDATE exhibitions SET otp_template = $1, welcome_template = $2,
     contact_name = $3, contact_numbers = $4,
     chat_on = $5, chat_extra_days = $6, chat_questions = $7,
     chat_done_template = $8,
-    contact_card = COALESCE($9::boolean, contact_card)
-WHERE id = $10 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template
+    followup_on = $9, followup_trigger = $10,
+    followup_wait_minutes = $11, followup_template = $12,
+    contact_card = COALESCE($13::boolean, contact_card)
+WHERE id = $14 RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name, chat_on, chat_extra_days, chat_questions, chat_done_template, followup_on, followup_trigger, followup_wait_minutes, followup_template
 `
 
 type UpdateExhibitionMessagesParams struct {
-	OtpTemplate      string      `json:"otp_template"`
-	WelcomeTemplate  string      `json:"welcome_template"`
-	ContactName      string      `json:"contact_name"`
-	ContactNumbers   string      `json:"contact_numbers"`
-	ChatOn           bool        `json:"chat_on"`
-	ChatExtraDays    int32       `json:"chat_extra_days"`
-	ChatQuestions    []byte      `json:"chat_questions"`
-	ChatDoneTemplate string      `json:"chat_done_template"`
-	ContactCard      pgtype.Bool `json:"contact_card"`
-	ID               int64       `json:"id"`
+	OtpTemplate         string      `json:"otp_template"`
+	WelcomeTemplate     string      `json:"welcome_template"`
+	ContactName         string      `json:"contact_name"`
+	ContactNumbers      string      `json:"contact_numbers"`
+	ChatOn              bool        `json:"chat_on"`
+	ChatExtraDays       int32       `json:"chat_extra_days"`
+	ChatQuestions       []byte      `json:"chat_questions"`
+	ChatDoneTemplate    string      `json:"chat_done_template"`
+	FollowupOn          bool        `json:"followup_on"`
+	FollowupTrigger     string      `json:"followup_trigger"`
+	FollowupWaitMinutes int32       `json:"followup_wait_minutes"`
+	FollowupTemplate    string      `json:"followup_template"`
+	ContactCard         pgtype.Bool `json:"contact_card"`
+	ID                  int64       `json:"id"`
 }
 
 func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibitionMessagesParams) (Exhibition, error) {
@@ -3244,6 +3433,10 @@ func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibi
 		arg.ChatExtraDays,
 		arg.ChatQuestions,
 		arg.ChatDoneTemplate,
+		arg.FollowupOn,
+		arg.FollowupTrigger,
+		arg.FollowupWaitMinutes,
+		arg.FollowupTemplate,
 		arg.ContactCard,
 		arg.ID,
 	)
@@ -3271,6 +3464,10 @@ func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibi
 		&i.ChatExtraDays,
 		&i.ChatQuestions,
 		&i.ChatDoneTemplate,
+		&i.FollowupOn,
+		&i.FollowupTrigger,
+		&i.FollowupWaitMinutes,
+		&i.FollowupTemplate,
 	)
 	return i, err
 }
@@ -3405,6 +3602,24 @@ type WelcomeQueuedParams struct {
 // A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
 func (q *Queries) WelcomeQueued(ctx context.Context, arg WelcomeQueuedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, welcomeQueued, arg.CustomerID, arg.ExhibitionID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const wroteSince = `-- name: WroteSince :one
+SELECT EXISTS (SELECT 1 FROM whatsapp_inbound WHERE direction = 'in' AND customer_id = $1
+               AND received_at > $2)::boolean
+`
+
+type WroteSinceParams struct {
+	CustomerID pgtype.Int8        `json:"customer_id"`
+	Since      pgtype.Timestamptz `json:"since"`
+}
+
+// The visitor wrote to the stall number after the given time.
+func (q *Queries) WroteSince(ctx context.Context, arg WroteSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wroteSince, arg.CustomerID, arg.Since)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

@@ -65,6 +65,10 @@ type mediaBody struct {
 // Results says, for each number a message went to, whether it was sent: nil means sent.
 type Results map[string]error
 
+// IDs holds, for each number a message was sent to, WhatsApp's id of that message, where the server's
+// answer gives one. The id lets a later status (delivered, read) be matched to the message.
+type IDs map[string]string
+
 // Digits makes one recipient the way the server wants it: the country code and number as digits
 // only, with no +, spaces, dashes or leading zeros ("+91 98765-43210" becomes "919876543210").
 func Digits(n string) string {
@@ -99,40 +103,73 @@ func recipients(to []string) ([]string, error) {
 
 // SendText sends one text message to every number in to, in one call to the server.
 func (c *Client) SendText(ctx context.Context, to []string, msg string) (Results, error) {
+	res, _, err := c.SendTextIDs(ctx, to, msg)
+	return res, err
+}
+
+// SendTextIDs is SendText that also gives each sent message's id.
+func (c *Client) SendTextIDs(ctx context.Context, to []string, msg string) (Results, IDs, error) {
 	nums, err := recipients(to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return c.post(ctx, "/v1/send_message", nums, textBody{To: nums, Msg: msg})
 }
 
 // SendDocument sends a file (the order slip PDF) with a caption to every number in to, in one call.
 func (c *Client) SendDocument(ctx context.Context, to []string, fileName string, data []byte, caption string) (Results, error) {
+	res, _, err := c.SendDocumentIDs(ctx, to, fileName, data, caption)
+	return res, err
+}
+
+// SendDocumentIDs is SendDocument that also gives each sent message's id.
+func (c *Client) SendDocumentIDs(ctx context.Context, to []string, fileName string, data []byte, caption string) (Results, IDs, error) {
 	nums, err := recipients(to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return c.post(ctx, "/v1/send_media_64", nums, mediaBody{
 		To: nums, Msg: caption, FileName: fileName, Base64: base64.StdEncoding.EncodeToString(data),
 	})
 }
 
+// receiptID finds a message id in one number's send receipt: a plain string, or an object with
+// message_id, messageId or id, or a key object holding id (as WhatsApp Web libraries answer).
+func receiptID(v any) string {
+	switch r := v.(type) {
+	case string:
+		return strings.TrimSpace(r)
+	case map[string]any:
+		for _, k := range []string{"message_id", "messageId", "id"} {
+			if id, ok := r[k].(string); ok && strings.TrimSpace(id) != "" {
+				return strings.TrimSpace(id)
+			}
+		}
+		if key, ok := r["key"].(map[string]any); ok {
+			if id, ok := key["id"].(string); ok {
+				return strings.TrimSpace(id)
+			}
+		}
+	}
+	return ""
+}
+
 // post sends the body and reads the server's answer: a map from number to false (not sent) or a
 // receipt. An error return means nothing is known to have been sent.
-func (c *Client) post(ctx context.Context, path string, nums []string, body any) (Results, error) {
+func (c *Client) post(ctx context.Context, path string, nums []string, body any) (Results, IDs, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Token", c.Token)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("WhatsApp server at %s unreachable: %w", c.BaseURL+path, scrub(err, c.Token))
+		return nil, nil, fmt.Errorf("WhatsApp server at %s unreachable: %w", c.BaseURL+path, scrub(err, c.Token))
 	}
 	defer resp.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
@@ -141,13 +178,14 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 		if resp.StatusCode == http.StatusNotFound && strings.Contains(string(payload), "can't find") {
 			hint = " (check the server address on the Settings screen)"
 		}
-		return nil, fmt.Errorf("WhatsApp server at %s answered %d: %s%s", c.BaseURL+path, resp.StatusCode, serverMessage(payload), hint)
+		return nil, nil, fmt.Errorf("WhatsApp server at %s answered %d: %s%s", c.BaseURL+path, resp.StatusCode, serverMessage(payload), hint)
 	}
 	var results map[string]any
 	if err := json.Unmarshal(payload, &results); err != nil {
-		return nil, fmt.Errorf("WhatsApp server at %s answered something unreadable: %s", c.BaseURL+path, serverMessage(payload))
+		return nil, nil, fmt.Errorf("WhatsApp server at %s answered something unreadable: %s", c.BaseURL+path, serverMessage(payload))
 	}
 	out := make(Results, len(nums))
+	ids := IDs{}
 	if ok, found := results["success"].(bool); found && len(results) == 1 { // a headless (fire and forget) answer
 		for _, n := range nums {
 			if !ok {
@@ -156,7 +194,7 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 				out[n] = nil
 			}
 		}
-		return out, nil
+		return out, ids, nil
 	}
 	for _, n := range nums {
 		switch v := results[n].(type) {
@@ -168,11 +206,17 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 			} else {
 				out[n] = ErrNotOnWhatsApp
 			}
+		case string:
+			out[n] = nil // the message's id
+			ids[n] = receiptID(v)
 		default:
 			out[n] = nil // a send receipt object
+			if id := receiptID(v); id != "" {
+				ids[n] = id
+			}
 		}
 	}
-	return out, nil
+	return out, ids, nil
 }
 
 // serverMessage picks the server's own error message out of its JSON, or a short piece of the body.

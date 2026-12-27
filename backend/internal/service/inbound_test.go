@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/rpsoftech/cad-portal/backend/internal/db"
+	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 )
 
 // inboundSetup makes an exhibition on Dec 26 to 28 with its chat on, a fake WhatsApp sender and a secret.
@@ -337,5 +338,138 @@ func TestInboundSecret(t *testing.T) {
 	}
 	if v, _ := s.GetSettings(ctx); !v.InboundSecretSet {
 		t.Error("secret not shown as set")
+	}
+}
+
+// idWA is the fake sender whose answer gives each message an id, as the WhatsApp server's will.
+type idWA struct {
+	fakeWA
+	n int
+}
+
+func (f *idWA) ids(to []string) whatsapp.IDs {
+	out := whatsapp.IDs{}
+	for _, n := range to {
+		f.n++
+		out[whatsapp.Digits(n)] = fmt.Sprintf("WAID-%d", f.n)
+	}
+	return out
+}
+
+func (f *idWA) SendTextIDs(ctx context.Context, to []string, msg string) (whatsapp.Results, whatsapp.IDs, error) {
+	r, err := f.SendText(ctx, to, msg)
+	return r, f.ids(to), err
+}
+
+func (f *idWA) SendDocumentIDs(ctx context.Context, to []string, name string, data []byte, caption string) (whatsapp.Results, whatsapp.IDs, error) {
+	r, err := f.SendDocument(ctx, to, name, data, caption)
+	return r, f.ids(to), err
+}
+
+func drainQueue(t *testing.T, s *Service) {
+	t.Helper()
+	for i := 0; i < 50; i++ {
+		sent, err := s.SendNextQueued(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !sent {
+			return
+		}
+	}
+}
+
+// lastChatID is the id the fake gave the newest chat question sent to a number.
+func lastChatID(t *testing.T, s *Service, number string) string {
+	t.Helper()
+	var id string
+	if err := s.Pool.QueryRow(context.Background(), `SELECT wa_message_id FROM whatsapp_messages WHERE to_number = $1 AND kind = 'chat'
+		ORDER BY id DESC LIMIT 1`, number).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// A visitor who read the chat's question and did not answer gets one follow-up after the wait; a status
+// never goes back; a visitor who answers gets none.
+func TestStatusAndFollowUp(t *testing.T) {
+	s, e := inboundSetup(t)
+	ctx := context.Background()
+	wa := &idWA{}
+	s.WhatsApp = wa
+	m, _ := s.GetExhibitionMessages(ctx, e.ID)
+	fu := FollowUp{On: true, Trigger: "read", WaitMinutes: 20, Template: "Hello {customer_name}, any reply?"}
+	if _, err := s.UpdateExhibitionMessages(ctx, e.ID, ExhibitionMessagesInput{OTPTemplate: m.OTPTemplate, WelcomeTemplate: m.WelcomeTemplate,
+		ContactName: m.ContactName, ContactNumbers: m.ContactNumbers, FollowUp: &fu}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	// The chat must be open today for a follow-up: move the exhibition onto today.
+	today := s.ExhibitionDay(now)
+	if _, err := s.Pool.Exec(ctx, `UPDATE exhibitions SET starts_on = $1, ends_on = $1 WHERE id = $2`, today, e.ID); err != nil {
+		t.Fatal(err)
+	}
+	handle(t, s, "f1", "919876540001", "", "Hi "+ChatCode(e.ID), now)
+	drainQueue(t, s)
+	qid := lastChatID(t, s, "919876540001")
+	if qid == "" {
+		t.Fatal("the question was logged without its message id")
+	}
+	status := func(id, st string) string {
+		t.Helper()
+		// Statuses come after the messages they are about: the real clock, as the database's.
+		r, err := s.HandleStatus(ctx, StatusUpdate{MessageID: id, Status: st}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Handled
+	}
+	if got := status(qid, "delivered"); got != "updated" {
+		t.Errorf("delivered with the read trigger: %s", got)
+	}
+	if got := status(qid, "read"); got != "follow_up" {
+		t.Fatalf("read: %s", got)
+	}
+	status(qid, "delivered") // late, must not go back
+	var delivery string
+	s.Pool.QueryRow(ctx, `SELECT delivery FROM whatsapp_messages WHERE wa_message_id = $1`, qid).Scan(&delivery)
+	if delivery != "read" {
+		t.Errorf("delivery went back to %q", delivery)
+	}
+	if got := status("WAID-none", "read"); got != "unknown" {
+		t.Errorf("unknown id: %s", got)
+	}
+	if n, _ := s.QueueDueFollowUps(ctx, now); n != 0 {
+		t.Errorf("before the wait: %d", n)
+	}
+	s.Pool.Exec(ctx, `UPDATE whatsapp_followups SET due_at = now() - interval '1 second'`)
+	if n, err := s.QueueDueFollowUps(ctx, now.Add(21*time.Minute)); err != nil || n != 1 {
+		t.Fatalf("after the wait: %d %v", n, err)
+	}
+	c, _ := s.Q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: "91", Mobile: "9876540001"})
+	if k := outboxKinds(t, s, c.ID); !strings.HasSuffix(strings.Join(k, "|"), "follow_up:Hello , any reply?") {
+		t.Errorf("follow-up: %q", k)
+	}
+	// Once per chat: reading the question again plans nothing.
+	if got := status(qid, "read"); got == "follow_up" {
+		t.Error("a second follow-up was planned")
+	}
+
+	// Another visitor reads the question and then answers: no follow-up.
+	handle(t, s, "f2", "919876540002", "", "Hi "+ChatCode(e.ID), now)
+	drainQueue(t, s)
+	status(lastChatID(t, s, "919876540002"), "read")
+	handle(t, s, "f3", "919876540002", "", "Ravi", now.Add(time.Minute))
+	s.Pool.Exec(ctx, `UPDATE whatsapp_followups SET due_at = now() - interval '1 second'`)
+	if n, _ := s.QueueDueFollowUps(ctx, now.Add(30*time.Minute)); n != 0 {
+		t.Errorf("answered, still followed up: %d", n)
+	}
+	if _, err := s.HandleStatus(ctx, StatusUpdate{MessageID: qid, Status: "lost"}, now); !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad status: %v", err)
+	}
+	bad := FollowUp{On: true, WaitMinutes: 2}
+	if _, err := s.UpdateExhibitionMessages(ctx, e.ID, ExhibitionMessagesInput{OTPTemplate: m.OTPTemplate, WelcomeTemplate: m.WelcomeTemplate,
+		ContactName: m.ContactName, ContactNumbers: m.ContactNumbers, FollowUp: &bad}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a 2 minute wait: %v", err)
 	}
 }

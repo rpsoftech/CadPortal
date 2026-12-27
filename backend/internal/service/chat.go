@@ -124,3 +124,41 @@ func (s *Service) chatOpen(e db.Exhibition, now time.Time) bool {
 	today := s.ExhibitionDay(now)
 	return today >= e.StartsOn.Time.Format(dateLayout) && today <= e.EndsOn.Time.AddDate(0, 0, int(e.ChatExtraDays)).Format(dateLayout)
 }
+
+// FollowUp is an exhibition's nudge for a visitor who got (or read) the chat's question and has not
+// answered within the wait (Keyur, Dec 27). Sent at most once per visitor per exhibition.
+type FollowUp struct {
+	On          bool   `json:"on"`
+	Trigger     string `json:"trigger"` // read, or delivered for phones with read receipts off
+	WaitMinutes int32  `json:"wait_minutes"`
+	Template    string `json:"template"` // empty uses BuiltInFollowUp
+}
+
+const builtInFollowUp = "Just checking in: could you reply to our last question when you have a moment? Reply STOP to stop our messages."
+
+func exhibitionFollowUp(e db.Exhibition) FollowUp {
+	return FollowUp{On: e.FollowupOn, Trigger: e.FollowupTrigger, WaitMinutes: e.FollowupWaitMinutes, Template: e.FollowupTemplate}
+}
+
+func checkFollowUp(in FollowUp) (FollowUp, error) {
+	out := in
+	out.Trigger = strings.ToLower(strings.TrimSpace(in.Trigger))
+	if out.Trigger == "" {
+		out.Trigger = "read"
+	}
+	if out.Trigger != "read" && out.Trigger != "delivered" {
+		return FollowUp{}, invalid("the follow-up goes after the question is read or delivered")
+	}
+	if out.WaitMinutes == 0 {
+		out.WaitMinutes = 60
+	}
+	if out.WaitMinutes < 5 || out.WaitMinutes > 7*24*60 {
+		return FollowUp{}, invalid("the follow-up can wait 5 minutes to 7 days")
+	}
+	t, err := checkTemplate("follow-up", in.Template, 1000, false)
+	if err != nil {
+		return FollowUp{}, err
+	}
+	out.Template = t
+	return out, nil
+}

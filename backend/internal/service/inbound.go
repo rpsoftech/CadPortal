@@ -48,9 +48,9 @@ func ChatHello(e db.Exhibition) string {
 	return fmt.Sprintf("Hi, I visited %s (%s)", e.Name, ChatCode(e.ID))
 }
 
-// InboundMessage is one message as the WhatsApp server sends it (see docs/ggjs-exhibition.md). Direction
-// is "in" (the default) for a message to the stall number, "out" for one the stall number sent by hand;
-// To is the receiver of an outgoing message.
+// InboundMessage is one message as the WhatsApp server sends it (see docs/whatsapp-webhook.md). Direction
+// comes from the webhook it came to: "in" for a message to the stall number, "out" for one the stall
+// number sent by hand; To is the receiver of an outgoing message.
 type InboundMessage struct {
 	MessageID string `json:"message_id"`
 	Direction string `json:"direction"`
@@ -206,6 +206,11 @@ func (s *Service) HandleInbound(ctx context.Context, in InboundMessage, now time
 			return err
 		}
 
+		if known { // they wrote: a waiting follow-up is not needed
+			if err := q.CancelFollowUps(ctx, c.ID); err != nil {
+				return err
+			}
+		}
 		if isStop(text) {
 			res.Handled = "opted_out"
 			if err := q.CancelAutoReply(ctx, WhatsAppNumber(cc, mobile)); err != nil {
@@ -373,6 +378,10 @@ func (s *Service) askChat(ctx context.Context, q *db.Queries, c db.Customer, e d
 }
 
 func (s *Service) queueChat(ctx context.Context, q *db.Queries, c db.Customer, e db.Exhibition, tmpl string) error {
+	return s.queueChatKind(ctx, q, c, e, tmpl, "chat")
+}
+
+func (s *Service) queueChatKind(ctx context.Context, q *db.Queries, c db.Customer, e db.Exhibition, tmpl, kind string) error {
 	if c.WhatsappOptOut || s.whatsApp(ctx) == nil || strings.TrimSpace(tmpl) == "" {
 		return nil
 	}
@@ -385,7 +394,7 @@ func (s *Service) queueChat(ctx context.Context, q *db.Queries, c db.Customer, e
 		ContactName: name, ContactNumbers: nums}))
 	_, err := q.QueueWhatsapp(ctx, db.QueueWhatsappParams{
 		CustomerID: pgtype.Int8{Int64: c.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true},
-		Kind: "chat", ToNumbers: []string{WhatsAppNumber(c.CountryCode, c.Mobile)}, Body: body,
+		Kind: kind, ToNumbers: []string{WhatsAppNumber(c.CountryCode, c.Mobile)}, Body: body,
 	})
 	return err
 }
