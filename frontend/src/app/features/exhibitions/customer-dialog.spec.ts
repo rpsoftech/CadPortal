@@ -33,6 +33,7 @@ function mount(
     lookupCustomer: vi.fn(lookup),
     addCustomer: vi.fn(() => of({ ...known, existing: true })),
     markVisit: vi.fn(() => of({ customer: known, already: false })),
+    customerCities: vi.fn(() => of(['Rajkot', 'Surat', 'Navsari'])),
     current: vi.fn(() =>
       today ? of(today) : throwError(() => new HttpErrorResponse({ status: 404 })),
     ),
@@ -236,6 +237,26 @@ describe('new customer dialog: phone lookup', () => {
     c.save();
     expect(api.addCustomer).toHaveBeenCalledWith(expect.objectContaining({ exhibition_id: 3 }));
     expect(ref.close).toHaveBeenCalledWith(expect.objectContaining({ visit_exhibition_id: 3 }));
+  });
+});
+
+describe('customer dialog: city suggestions', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('offers the cities of earlier customers as staff type', () => {
+    const { c } = mount(notFound);
+    c.form.controls.city.setValue('s');
+    expect(c.cityOptions()).toEqual(['Surat', 'Navsari']);
+  });
+
+  it('saves a known city in its usual spelling', () => {
+    const { c, api } = mount(notFound);
+    c.form.controls.mobile.setValue('9876599999');
+    vi.advanceTimersByTime(400);
+    c.form.patchValue({ name: 'New Shop', city: ' surat ' });
+    c.save();
+    expect(api.addCustomer).toHaveBeenCalledWith(expect.objectContaining({ city: 'Surat' }));
   });
 });
 

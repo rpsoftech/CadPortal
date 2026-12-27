@@ -2574,6 +2574,17 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Customer"}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/cities:
+    get:
+      tags: [Exhibitions]
+      summary: "Cities already saved on customers, for the city field's suggestions (stall roles)"
+      description: "Up to 500 cities, the most used first. Spellings that differ only in capitals or spaces count as one, shown the way they were typed most often."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}, example: ["Rajkot", "Surat", "Ahmedabad"]}
   /api/v1/customers/otp:
     post:
       tags: [Exhibitions]

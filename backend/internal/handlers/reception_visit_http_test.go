@@ -86,6 +86,11 @@ func TestReceptionVisitOverHTTP(t *testing.T) {
 		t.Errorf("bad day: %d", w.Code)
 	}
 
+	// The city suggestions for the staff form.
+	if w := do(r, "GET", "/api/v1/customers/cities", stall, "", nil); w.Code != 200 {
+		t.Errorf("reception reads the city list: %d", w.Code)
+	}
+
 	// Stall pictures: reception sees them, only an admin adds or removes them.
 	if w := do(r, "GET", fmt.Sprintf("/api/v1/exhibitions/%d/stall-assets", e.ID), stall, "", nil); w.Code != 200 {
 		t.Errorf("reception lists stall pictures: %d", w.Code)
