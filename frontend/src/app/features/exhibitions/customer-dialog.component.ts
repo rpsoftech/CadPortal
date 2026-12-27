@@ -12,6 +12,7 @@ import {
   ValidatorFn,
   Validators,
 } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -27,6 +28,7 @@ import {
   ExhibitionsApi,
   formatMobile,
 } from '../../core/exhibitions-api';
+import { canonicalCity, citySuggestions } from './city-suggest';
 import { MOBILE_PATTERN } from './visit.component';
 
 /**
@@ -90,6 +92,7 @@ export interface CustomerDialogResult extends Customer {
     DatePipe,
     RouterLink,
     ReactiveFormsModule,
+    MatAutocompleteModule,
     MatButtonModule,
     MatCheckboxModule,
     MatDialogModule,
@@ -287,7 +290,17 @@ export interface CustomerDialogResult extends Customer {
           }
           <mat-form-field appearance="outline">
             <mat-label>City</mat-label>
-            <input matInput formControlName="city" />
+            <input
+              matInput
+              formControlName="city"
+              [matAutocomplete]="cityList"
+              autocomplete="off"
+            />
+            <mat-autocomplete #cityList="matAutocomplete">
+              @for (city of cityOptions(); track city) {
+                <mat-option [value]="city">{{ city }}</mat-option>
+              }
+            </mat-autocomplete>
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Shop or firm</mat-label>
@@ -456,6 +469,16 @@ export class CustomerDialogComponent {
     consent: new FormControl(this.c?.whatsapp_consent ?? false, { nonNullable: true }),
   });
 
+  /** Cities saved on earlier customers, most used first (Keyur, Dec 27: pick, don't type). */
+  private readonly cities = toSignal(
+    this.api.customerCities().pipe(catchError(() => of<string[]>([]))),
+    { initialValue: [] as string[] },
+  );
+  private readonly cityTyped = toSignal(this.form.controls.city.valueChanges, {
+    initialValue: this.form.controls.city.value,
+  });
+  protected readonly cityOptions = computed(() => citySuggestions(this.cities(), this.cityTyped()));
+
   protected startNumberChange(): void {
     this.newCc.setValue(this.c?.country_code || DEFAULT_COUNTRY_CODE);
     this.newMobile.setValue(this.c?.mobile ?? '');
@@ -605,7 +628,7 @@ export class CustomerDialogComponent {
       name: v.name.trim(),
       country_code: v.cc,
       mobile: v.mobile,
-      city: v.city.trim(),
+      city: canonicalCity(this.cities(), v.city),
       shop_name: v.shop.trim(),
       customer_type: v.type,
       gst_number: v.gst.trim(),

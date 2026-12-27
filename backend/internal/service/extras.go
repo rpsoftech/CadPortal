@@ -216,3 +216,21 @@ func (s *Service) ExhibitionDayStats(ctx context.Context, exhibitionID int64, da
 	return DayStats{Day: day, Visitors: r.Visitors, NewVisitors: r.NewVisitors, Returning: r.Visitors - r.NewVisitors,
 		Interested: r.Interested, NoCard: r.NoCard, Orders: r.Orders, Pieces: r.Pieces}, nil
 }
+
+// customerCitiesLimit is how many cities the city field's suggestions carry.
+const customerCitiesLimit = 500
+
+// CustomerCities is the list of cities already saved on customers, for the staff form's suggestions
+// (Keyur, Dec 27: "show them the previous unique list of cities so they don't need to type"). Spellings
+// that differ only in capitals or spaces count as one, shown the way staff typed it most often.
+func (s *Service) CustomerCities(ctx context.Context) ([]string, error) {
+	rows, err := s.Q.CustomerCities(ctx, customerCitiesLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.City)
+	}
+	return out, nil
+}

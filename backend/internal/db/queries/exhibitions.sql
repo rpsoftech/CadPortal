@@ -473,3 +473,15 @@ SELECT * FROM stall_assets
 WHERE (sqlc.arg(only_defaults)::boolean AND exhibition_id IS NULL)
    OR (NOT sqlc.arg(only_defaults)::boolean AND (exhibition_id = sqlc.arg(exhibition_id)::bigint OR exhibition_id IS NULL))
 ORDER BY exhibition_id IS NULL, id;
+
+-- name: CustomerCities :many
+-- The cities already typed for customers, for the city field's suggestions: spaces trimmed, one row per
+-- city whatever its capitals, spelled the way it was typed most often, most used first.
+SELECT city, uses FROM (
+  SELECT DISTINCT ON (lower(city)) city, (sum(n) OVER (PARTITION BY lower(city)))::int AS uses
+  FROM (SELECT btrim(regexp_replace(city, '\s+', ' ', 'g')) AS city, count(*) AS n FROM customers
+        WHERE btrim(city) <> '' GROUP BY 1) g
+  ORDER BY lower(city), n DESC, city
+) t
+ORDER BY uses DESC, city
+LIMIT sqlc.arg(lim);
