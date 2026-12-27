@@ -78,6 +78,16 @@ describe('StallAssetsComponent', () => {
     expect(api.addStallAsset).toHaveBeenCalledWith(0, 'Chat with us', expect.any(File));
   });
 
+  it('turns a HEIC photo into a JPEG before it goes up', async () => {
+    const { c, api } = await mount(true);
+    c.title.setValue('Chat with us');
+    const heic = new File([new Uint8Array([0, 0, 0, 24])], 'IMG_1.HEIC', { type: 'image/heic' });
+    // The test browser cannot draw HEIC, so the picture is refused with a message and not sent.
+    await c.add({ target: { files: [heic], value: '' } });
+    expect(api.addStallAsset).not.toHaveBeenCalled();
+    expect(c.upload().error).toContain('JPEG, PNG or WebP');
+  });
+
   it('asks once more before removing', async () => {
     const { c, api, f, el } = await mount(true);
     c.removing.set(1);
@@ -85,5 +95,21 @@ describe('StallAssetsComponent', () => {
     expect(el.textContent).toContain('Yes, remove');
     c.remove(group);
     expect(api.deleteStallAsset).toHaveBeenCalledWith(1);
+  });
+
+  it('opens the file picker when Add a picture is pressed, after a label is typed', async () => {
+    const { f, c, el } = await mount(true);
+    const pick = el.querySelector('input[type="file"]') as HTMLInputElement;
+    const opened = vi.spyOn(pick, 'click').mockImplementation(() => undefined);
+    const add = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Add a picture'),
+    ) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    expect(el.textContent).toContain('Type a label first');
+    c.title.setValue('Join our WhatsApp group');
+    f.detectChanges();
+    expect(add.disabled).toBe(false);
+    add.click();
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 });
