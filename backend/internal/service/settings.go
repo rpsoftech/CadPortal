@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -56,6 +57,12 @@ type SettingsView struct {
 	StaffOTPRequired bool              `json:"staff_otp_required"`
 	BuiltIn          MessageTemplates  `json:"built_in"`
 	Placeholders     []PlaceholderHelp `json:"placeholders"`
+
+	// The firm's names as saved (empty uses the defaults) and which modules are on.
+	FirmName      string          `json:"firm_name"`
+	FirmShortName string          `json:"firm_short_name"`
+	Modules       map[string]bool `json:"modules"`
+	ModuleList    []ModuleInfo    `json:"module_list"`
 }
 
 // SettingsInput changes settings. A nil field is left as it is; an empty string clears it.
@@ -70,6 +77,11 @@ type SettingsInput struct {
 	ContactNumbers      *string `json:"contact_numbers"`
 	SendIntervalSeconds *int    `json:"send_interval_seconds"`
 	StaffOTPRequired    *bool   `json:"staff_otp_required"`
+
+	FirmName      *string `json:"firm_name"`
+	FirmShortName *string `json:"firm_short_name"`
+	// Modules turns modules on (true) or off (false); a module left out keeps its switch.
+	Modules map[string]bool `json:"modules"`
 }
 
 type settings struct {
@@ -77,6 +89,8 @@ type settings struct {
 	otpTemplate, welcome, contactName, contactNum string
 	sendInterval                                  int // seconds; 0 means the default
 	staffOTP                                      bool
+	firmName, firmShort                           string
+	modulesOff                                    []string
 }
 
 func (s *Service) loadSettings(ctx context.Context) (settings, error) {
@@ -107,6 +121,12 @@ func (s *Service) loadSettings(ctx context.Context) (settings, error) {
 			fmt.Sscan(r.Value, &st.sendInterval)
 		case settingStaffOTP:
 			st.staffOTP = r.Value == "true"
+		case settingFirmName:
+			st.firmName = r.Value
+		case settingFirmShort:
+			st.firmShort = r.Value
+		case settingModulesOff:
+			st.modulesOff = parseModulesOff(r.Value)
 		}
 	}
 	return st, nil
@@ -123,6 +143,10 @@ func (s *Service) GetSettings(ctx context.Context) (SettingsView, error) {
 		OTPTemplate: st.otpTemplate, WelcomeTemplate: st.welcome, ContactName: st.contactName,
 		ContactNumbers: st.contactNum, SendIntervalSeconds: st.interval(), StaffOTPRequired: st.staffOTP,
 		BuiltIn: builtInTemplates, Placeholders: placeholderHelp,
+		FirmName: st.firmName, FirmShortName: st.firmShort, Modules: map[string]bool{}, ModuleList: Modules,
+	}
+	for _, m := range Modules {
+		v.Modules[m.Key] = !slices.Contains(st.modulesOff, m.Key)
 	}
 	if n := len(st.waToken); n > 0 {
 		v.WhatsAppTokenLast = st.waToken[max(0, n-4):]
@@ -228,6 +252,9 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 				return err
 			}
 		}
+		if err := saveAppSettings(ctx, q, in, by); err != nil {
+			return err
+		}
 		if in.WhatsAppToken != nil {
 			tok := strings.TrimSpace(*in.WhatsAppToken)
 			if len(tok) > 500 {
@@ -246,6 +273,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 		}
 		return nil
 	})
+	s.forgetAppInfo()
 	if err != nil {
 		return SettingsView{}, err
 	}

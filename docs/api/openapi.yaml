@@ -786,6 +786,34 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/designs/{id}/code:
+    put:
+      tags: [Designs]
+      summary: "Change a design's number (admin only)"
+      description: "The new number follows the rules of a typed code. It may not be, or have been, another design's number (capitals do not count). Variation codes follow it (<new>-V1) and stall order lines take it. The earlier number is kept: printed tags, typed codes, searches and GET /designs/{code} still find the design, and no other design can take it. Already printed tags, sent WhatsApp messages and production order snapshots keep the old number."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string, example: "Lakshmiji-2-1"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  design: {$ref: "#/components/schemas/Design"}
+                  old_code: {type: string}
+                  variations_renamed: {type: integer}
+                  order_lines_moved: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/designs/{id}/duplicate:
     post:
       tags: [Designs]
@@ -2582,6 +2610,18 @@ paths:
                       type: array
                       items: {type: object, properties: {metal: {type: string, example: 22KY}, gross_g: {type: string, example: "3.550", description: "Empty when not known"}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/app-info:
+    get:
+      tags: [Exhibitions]
+      summary: "The firm's name and which modules are on (any signed-in user)"
+      description: "A module turned off in Settings is gone from the menu, and its API routes answer 404."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppInfo"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /api/v1/settings:
     get:
       tags: [Exhibitions]
@@ -2614,6 +2654,9 @@ paths:
                 contact_numbers: {type: string}
                 send_interval_seconds: {type: integer, description: "0 resets to the default (20)"}
                 staff_otp_required: {type: boolean, description: "Staff must check a new customer's number with a WhatsApp code (no save without it)"}
+                firm_name: {type: string, description: "The firm's full name, printed on job bags, slips and posters; empty uses Golden Oak Jewels LLP"}
+                firm_short_name: {type: string, description: "The short name in the top bar; empty uses Golden Oak"}
+                modules: {type: object, additionalProperties: {type: boolean}, description: "Module key to on (true) or off (false): orders, costing, exhibitions. A module left out keeps its switch. Designs, master data, users and settings are always on."}
       responses:
         "200":
           description: OK
@@ -3432,6 +3475,16 @@ components:
                             net_weight_g: {$ref: "#/components/schemas/Decimal"}
                             gross_weight_g: {$ref: "#/components/schemas/NullableDecimal"}
             media: {type: array, items: {$ref: "#/components/schemas/MediaItem"}}
+            earlier_codes:
+              type: array
+              description: The design's earlier numbers, newest first; they still find it
+              items:
+                type: object
+                properties:
+                  old_code: {type: string}
+                  new_code: {type: string}
+                  changed_at: {type: string, format: date-time}
+                  changed_by: {type: string}
     BaseInput:
       type: object
       description: Either `volume_mm3`, or `ref_weight_g` with `ref_metal_code`.
@@ -4008,6 +4061,16 @@ components:
         staff_otp_required: {type: boolean}
         built_in: {type: object}
         placeholders: {type: array, items: {type: object}}
+        firm_name: {type: string}
+        firm_short_name: {type: string}
+        modules: {type: object, additionalProperties: {type: boolean}}
+        module_list: {type: array, items: {type: object, properties: {key: {type: string}, label: {type: string}}}}
+    AppInfo:
+      type: object
+      properties:
+        firm_name: {type: string, example: "Golden Oak Jewels LLP"}
+        firm_short_name: {type: string, example: "Golden Oak"}
+        modules: {type: object, additionalProperties: {type: boolean}, example: {orders: true, costing: true, exhibitions: true}}
     CustomerInput:
       type: object
       required: [name, mobile]

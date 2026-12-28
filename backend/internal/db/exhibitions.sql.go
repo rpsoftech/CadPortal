@@ -804,7 +804,9 @@ func (q *Queries) ExhibitionDayStats(ctx context.Context, arg ExhibitionDayStats
 const findDesignForOrder = `-- name: FindDesignForOrder :one
 SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy
 FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
-WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL
+WHERE d.deleted_at IS NULL
+  AND (lower(d.code) = lower($1) OR d.id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+ORDER BY lower(d.code) = lower($1) DESC LIMIT 1
 `
 
 type FindDesignForOrderRow struct {
@@ -1768,10 +1770,13 @@ func (q *Queries) ListDesignLocks(ctx context.Context, ids []int64) ([]ListDesig
 }
 
 const listDesignsForTags = `-- name: ListDesignsForTags :many
-SELECT id, code, name, size FROM master_designs
+SELECT id, code, name, size,
+    COALESCE((SELECT array_agg(lower(h.old_code)) FROM design_code_history h WHERE h.design_id = master_designs.id), '{}')::text[] AS old_codes
+FROM master_designs
 WHERE deleted_at IS NULL
   AND (id = ANY($1::bigint[])
        OR lower(code) = ANY(SELECT lower(c) FROM unnest($2::text[]) AS c)
+       OR id IN (SELECT design_id FROM design_code_history WHERE lower(old_code) = ANY(SELECT lower(c) FROM unnest($2::text[]) AS c))
        OR ($3::bigint > 0 AND category_id = $3::bigint))
 ORDER BY code
 `
@@ -1783,13 +1788,15 @@ type ListDesignsForTagsParams struct {
 }
 
 type ListDesignsForTagsRow struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
-	Size string `json:"size"`
+	ID       int64    `json:"id"`
+	Code     string   `json:"code"`
+	Name     string   `json:"name"`
+	Size     string   `json:"size"`
+	OldCodes []string `json:"old_codes"`
 }
 
-// Designs for item tags, in code order: by id, by code (capitals do not count) or a whole category.
+// Designs for item tags, in code order: by id, by code or an earlier number (capitals do not count) or
+// a whole category. old_codes are the design's earlier numbers, in small letters.
 func (q *Queries) ListDesignsForTags(ctx context.Context, arg ListDesignsForTagsParams) ([]ListDesignsForTagsRow, error) {
 	rows, err := q.db.Query(ctx, listDesignsForTags, arg.Ids, arg.Codes, arg.CategoryID)
 	if err != nil {
@@ -1804,6 +1811,7 @@ func (q *Queries) ListDesignsForTags(ctx context.Context, arg ListDesignsForTags
 			&i.Code,
 			&i.Name,
 			&i.Size,
+			&i.OldCodes,
 		); err != nil {
 			return nil, err
 		}
@@ -2310,7 +2318,8 @@ const listStallDesigns = `-- name: ListStallDesigns :many
 SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
 LEFT JOIN metals m ON m.id = d.locked_metal_id
 WHERE d.deleted_at IS NULL
-  AND ($1::text = '' OR d.code ILIKE '%' || $1 || '%' OR d.name ILIKE '%' || $1 || '%')
+  AND ($1::text = '' OR d.code ILIKE '%' || $1 || '%' OR d.name ILIKE '%' || $1 || '%'
+       OR d.id IN (SELECT h.design_id FROM design_code_history h WHERE lower(h.old_code) = lower($1::text)))
 ORDER BY (lower(d.code) = lower($1::text)) DESC, d.code
 LIMIT $2
 `

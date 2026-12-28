@@ -71,8 +71,11 @@ func (h *H) Register(r *gin.Engine) {
 	r.GET("/healthz", h.healthz)
 	r.GET("/readyz", h.readyz)
 
-	// Every API call passes through the audit middleware (see audit.go).
-	v1 := r.Group("/api/v1", h.audit())
+	// Every API call passes through the audit middleware (see audit.go), and the module switches
+	// (modules.go) close the routes of a module turned off in Settings.
+	v1 := r.Group("/api/v1", h.audit(), h.moduleGate())
+	v1.GET("/app-info", signedIn, h.appInfo)
+	h.useFirmName()
 
 	// Audit log (admin only)
 	v1.GET("/audit", admin, h.listAudit)
@@ -120,6 +123,7 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/designs/:code", anyRole, h.getDesign)
 	v1.PUT("/designs/:id", editor, h.updateDesign)
 	v1.PUT("/designs/:id/alloy-lock", editor, h.setAlloyLock)
+	v1.PUT("/designs/:id/code", admin, h.changeDesignCode)
 	v1.DELETE("/designs/:id", editor, h.deleteDesign)
 	v1.POST("/designs/:id/duplicate", editor, h.duplicateDesign)
 	v1.POST("/designs/:id/variations", editor, h.createVariation)
@@ -501,6 +505,27 @@ func (h *H) updateDesign(c *gin.Context) {
 		return
 	}
 	out, err := h.S.UpdateDesign(c, id, in.input())
+	respond(c, http.StatusOK, out, err)
+}
+
+// changeDesignCode gives a design a new number (admin only): {"code": "Lakshmiji-2-1"}. The earlier
+// number keeps finding the design and stays taken.
+func (h *H) changeDesignCode(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Code string `json:"code"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.ChangeDesignCode(c, id, in.Code, uid(c))
+	if err == nil {
+		auditNote(c, "design", idStr(id), fmt.Sprintf("number changed from %s to %s", out.OldCode, out.Design.Code))
+	}
 	respond(c, http.StatusOK, out, err)
 }
 

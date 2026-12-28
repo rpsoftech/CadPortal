@@ -18,8 +18,8 @@ import (
 
 type DesignInput struct {
 	// Code is empty for the automatic code from the category (prefix + number), or a code typed
-	// by hand (Lakshmiji-1-1) that passes NormalizeManualCode. A code never changes after the
-	// design is created: QR labels and orders point at it. Ignored on update.
+	// by hand (Lakshmiji-1-1) that passes NormalizeManualCode. Ignored on update: only an admin
+	// changes a number, with ChangeDesignCode, which keeps the earlier one findable.
 	Code       string
 	Name       string
 	CategoryID int64
@@ -349,6 +349,8 @@ type DesignDetail struct {
 	Tags       []db.Tag          `json:"tags"`
 	Variations []VariationDetail `json:"variations"`
 	Media      []MediaItem       `json:"media"` // photos and videos; empty when file storage is off
+	// EarlierCodes are the numbers the design had before, newest first; they still find it.
+	EarlierCodes []EarlierCode `json:"earlier_codes"`
 }
 
 func (s *Service) GetDesignByCode(ctx context.Context, code string) (DesignDetail, error) {
@@ -373,6 +375,9 @@ func (s *Service) GetDesignByCode(ctx context.Context, code string) (DesignDetai
 		out.Variations = append(out.Variations, VariationDetail{CadVariation: v, Weights: w})
 	}
 	if out.Media, err = s.ListMedia(ctx, d.ID); err != nil {
+		return out, err
+	}
+	if out.EarlierCodes, err = s.DesignEarlierCodes(ctx, d.ID); err != nil {
 		return out, err
 	}
 	return out, nil

@@ -150,3 +150,10 @@ Last updated: 25 Dec 2026, 13:45 IST. A working record for anyone who picks up t
 - When follow-ups stop.
 - How long call recordings are kept.
 - Delivery date per order or per item.
+
+## After the stall (Dec 28)
+
+- Design number change (Keyur, Dec 28: "at least admin should have a right to change that... for silver idols"): admins get "Change number" on a design's page. The number follows the typed-code rules. Everything that points at the design by id keeps working (variations, CAD files, photos, liked designs, design links, stall orders). Variation codes follow (<new>-V1) and stall order lines take the new number. Every earlier number is kept in design_code_history (migration 000036) with who and when: printed tags, typed or scanned codes, catalog searches and /designs/<old> still find the design, and an earlier number stays taken for good (capitals do not count). Going back to its own earlier number is allowed. What it cannot change: tags already printed show the old number (they still scan), WhatsApp messages already sent, production order snapshots, and CAD file storage paths (internal only).
+- Module switches (Keyur, Dec 26): Settings, Modules: Orders, Costing sheets, Exhibitions and customers can each be turned off. A module that is off is gone from the menu for everyone and its API answers 404 (backend/internal/handlers/modules.go maps routes to modules). Nothing is deleted. Designs, master data, users and settings are the base and always on, because every module uses the designs. A per-person view is still done with roles.
+- Firm name (Keyur, Dec 26): Settings, Firm: the full name prints on job bags, slips and posters (Latin letters only, since the PDFs use the built-in fonts), and the short name shows in the top bar. Empty uses Golden Oak Jewels LLP and Golden Oak. The logo pictures, the browser tab title before sign-in and the installed app's name stay Golden Oak.
+
