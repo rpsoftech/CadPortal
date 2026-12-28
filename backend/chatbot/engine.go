@@ -55,8 +55,9 @@ type Message struct {
 	Timestamp any `json:"timestamp"`
 }
 
-// Result says what the module did with a webhook call: started, answer, asked, done, handoff, paused,
-// opted_out, auto_reply, ignored, outgoing, updated, unknown or duplicate.
+// Result says what the module did with a webhook call: started, answer, retry, asked, done, handoff,
+// paused, opted_out, auto_reply, ignored, outgoing, own, taken_over, updated, follow_up, unknown or
+// duplicate.
 type Result struct {
 	OK      bool   `json:"ok"`
 	Handled string `json:"handled"`

@@ -25,3 +25,10 @@ ALTER TABLE whatsapp_messages
     ADD COLUMN wa_message_id text NOT NULL DEFAULT '' CHECK (length(wa_message_id) <= 200),
     ADD COLUMN exhibition_id bigint REFERENCES exhibitions (id) ON DELETE SET NULL;
 CREATE INDEX whatsapp_messages_wa_id_idx ON whatsapp_messages (wa_message_id) WHERE wa_message_id <> '';
+
+-- The WhatsApp server API version sends use (Settings): v1 answers true or false, v2 the message id.
+ALTER TABLE app_settings DROP CONSTRAINT app_settings_key_check;
+ALTER TABLE app_settings ADD CONSTRAINT app_settings_key_check CHECK (key IN (
+    'whatsapp_api_url', 'whatsapp_api_token', 'public_base_url',
+    'otp_template', 'welcome_template', 'contact_name', 'contact_numbers', 'send_interval_seconds',
+    'staff_otp_required', 'whatsapp_api_version'));

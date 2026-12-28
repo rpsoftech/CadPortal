@@ -1,9 +1,11 @@
-// Package whatsapp sends messages through the owner's WhatsApp HTTP API 2 server
-// (github.com/rpsoftech/whatsapp-http-api-2): POST <base>/v1/send_message and /v1/send_media_64,
-// authorised by the X-Api-Token header, with numbers as digits including the country code.
+// Package whatsapp sends messages through the owner's WhatsApp server: POST <base>/<version>/send_message,
+// /send_media_64 and /send_media_url, authorised by the X-Api-Token header, with numbers as digits
+// including the country code.
 //
-// That server drives a WhatsApp Web session (whatsmeow). It answers 200 with a map from number to
-// a result; a number that is not on WhatsApp, or a send that failed, maps to false.
+// That server drives a WhatsApp Web session (whatsmeow). It answers 200 with a map from number to a
+// result. Version v1 answers true or false; v2 (the newer server, rpsoftech/GolangServers) answers the
+// WhatsApp message id, or false when nothing was sent. The chat bot needs v2: a message status (sent,
+// delivered, read) names the message by its id.
 package whatsapp
 
 import (
@@ -21,17 +23,55 @@ import (
 
 // Client talks to one WhatsApp HTTP API 2 server with one token (one connected number).
 type Client struct {
-	BaseURL string // https://wa.example.com (without /v1)
+	BaseURL string // https://wa.example.com (without /v1 or /v2)
 	Token   string
+	Version string // v1 or v2; empty is v1
 	HTTP    *http.Client
 }
 
-// BaseURL cleans a server address: spaces, trailing slashes and a trailing /v1 go, because the
-// server's own Postman collection writes its address as http://host:port/v1 and the client adds
-// /v1 itself.
+// Versions are the server API versions the portal can call.
+var Versions = []string{"v1", "v2"}
+
+// CheckVersion cleans a version as typed ("V2", " v2 ") and reports whether the portal knows it.
+func CheckVersion(v string) (string, bool) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return "v1", true
+	}
+	for _, known := range Versions {
+		if v == known {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// WithVersion is a copy of the client that calls the given API version (v1 when it is not known).
+func (c *Client) WithVersion(v string) *Client {
+	out := *c
+	if v, ok := CheckVersion(v); ok {
+		out.Version = v
+	} else {
+		out.Version = "v1"
+	}
+	return &out
+}
+
+// path is the address of a send call for the client's API version.
+func (c *Client) path(call string) string {
+	v, ok := CheckVersion(c.Version)
+	if !ok {
+		v = "v1"
+	}
+	return "/" + v + "/" + call
+}
+
+// BaseURL cleans a server address: spaces, trailing slashes and a trailing /v1 or /v2 go, because the
+// server's own Postman collection writes its address as http://host:port/v1 and the client adds the
+// version itself.
 func BaseURL(raw string) string {
 	u := strings.TrimRight(strings.TrimSpace(raw), "/")
-	for strings.HasSuffix(strings.ToLower(u), "/v1") {
+	for strings.HasSuffix(strings.ToLower(u), "/v1") || strings.HasSuffix(strings.ToLower(u), "/v2") {
 		u = strings.TrimRight(u[:len(u)-3], "/")
 	}
 	return u
@@ -113,7 +153,7 @@ func (c *Client) SendTextIDs(ctx context.Context, to []string, msg string) (Resu
 	if err != nil {
 		return nil, nil, err
 	}
-	return c.post(ctx, "/v1/send_message", nums, textBody{To: nums, Msg: msg})
+	return c.post(ctx, c.path("send_message"), nums, textBody{To: nums, Msg: msg})
 }
 
 // SendDocument sends a file (the order slip PDF) with a caption to every number in to, in one call.
@@ -128,7 +168,7 @@ func (c *Client) SendDocumentIDs(ctx context.Context, to []string, fileName stri
 	if err != nil {
 		return nil, nil, err
 	}
-	return c.post(ctx, "/v1/send_media_64", nums, mediaBody{
+	return c.post(ctx, c.path("send_media_64"), nums, mediaBody{
 		To: nums, Msg: caption, FileName: fileName, Base64: base64.StdEncoding.EncodeToString(data),
 	})
 }
@@ -143,7 +183,7 @@ func (c *Client) SendMediaURLIDs(ctx context.Context, to []string, fileURL, capt
 	if !strings.HasPrefix(fileURL, "https://") && !strings.HasPrefix(fileURL, "http://") {
 		return nil, nil, fmt.Errorf("%q is not a web address", fileURL)
 	}
-	return c.post(ctx, "/v1/send_media_url", nums, urlBody{To: nums, URL: fileURL, Msg: caption})
+	return c.post(ctx, c.path("send_media_url"), nums, urlBody{To: nums, URL: fileURL, Msg: caption})
 }
 
 type urlBody struct {

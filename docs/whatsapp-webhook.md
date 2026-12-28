@@ -78,9 +78,28 @@ same text to the same number within 15 minutes, and does not take them as a repl
 ## The message id in the send answer
 
 For a status to mean anything, the answer to each send call (`send_message`, `send_media_url`,
-`send_media_64`) must carry the id of the WhatsApp message it made. The portal reads it from the
-per-number result as a plain string, or as `message_id`, `messageId`, `id` or `key.id`. Without it,
-sends still work, but read follow-ups never fire.
+`send_media_64`) must carry the id of the WhatsApp message it made. The newer WhatsApp server
+(rpsoftech/GolangServers, `servers/whatsapp-server`, PRs 243 to 246) keeps `/v1` answering `true` or
+`false` per number and answers the id on `/v2`:
+
+```json
+{ "919876543210": "3EB0C767D26A1D2F8E8C", "919812345678": false }
+```
+
+So on the portal's Settings screen, set **WhatsApp server API version** to **v2** once that server is
+running (v1 is the default, so today's sends keep working). The portal then calls
+`/v2/send_message`, `/v2/send_media_64` and `/v2/send_media_url`. It reads the id as a plain string,
+or as `message_id`, `messageId`, `id` or `key.id`. Without an id, sends still work, but read
+follow-ups never fire.
+
+## Setting it up on the WhatsApp server
+
+In that server's `server.config.json`, each number's token has a `webhooks` entry with `portalUrl` (the
+portal's address only, like `https://cadportal-staging.goldenoakjewels.in`) and `secret` (the same
+secret as the portal's Chat bot screen). The server adds `/api/v1/public/whatsapp/incoming`,
+`/outgoing` and `/status` itself, waits about 3 seconds before a status so the portal has stored the
+message id, and tries a call again on no answer or a 5xx. It does not send the portal's own messages
+back as outgoing, and statuses of messages typed on the phone come back as `unknown`.
 
 ## The answer
 
@@ -90,8 +109,9 @@ sends still work, but read follow-ups never fire.
   body the portal cannot read, `503` when no secret is saved.
 - Anything else (a time-out, a 5xx) can be sent again with the same `message_id`.
 
-`handled` says what the bot did: `started`, `answer`, `asked`, `done`, `handoff`, `paused`, `opted_out`,
-`auto_reply`, `ignored`, `outgoing`, `own`, `updated`, `unknown` or `duplicate`.
+`handled` says what the bot did: `started`, `answer`, `retry`, `asked`, `done`, `handoff`, `paused`,
+`opted_out`, `auto_reply`, `ignored`, `outgoing`, `own`, `taken_over`, `updated`, `follow_up`, `unknown`
+or `duplicate`.
 
 ## What the bot does with an incoming message
 

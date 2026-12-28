@@ -2608,6 +2608,7 @@ paths:
               type: object
               properties:
                 whatsapp_api_url: {type: string, example: "https://wa.example.com"}
+                whatsapp_api_version: {type: string, enum: [v1, v2], description: "v1 answers true or false per number; v2 answers the message id, which the chat bot's read follow-ups need"}
                 whatsapp_api_token: {type: string, writeOnly: true}
                 public_base_url: {type: string, example: "https://staging.example.com"}
                 otp_template: {type: string}
@@ -4249,6 +4250,7 @@ components:
       type: object
       properties:
         whatsapp_api_url: {type: string}
+        whatsapp_api_version: {type: string, enum: [v1, v2]}
         whatsapp_token_set: {type: boolean}
         whatsapp_token_last4: {type: string}
         public_base_url: {type: string}

@@ -144,3 +144,43 @@ func TestSendGivesMessageIDs(t *testing.T) {
 		t.Errorf("results: %v", res)
 	}
 }
+
+// The newer WhatsApp server (rpsoftech/GolangServers) keeps /v1 answering true or false and answers
+// the message id, or false, on /v2.
+func TestVersionPicksTheSendPath(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if strings.HasPrefix(r.URL.Path, "/v2/") {
+			w.Write([]byte(`{"911111111111": "3EB0C767D26A1D2F8E8A", "912222222222": false}`))
+			return
+		}
+		w.Write([]byte(`{"911111111111": true, "912222222222": false}`))
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	to := []string{"911111111111", "912222222222"}
+
+	v1 := New(srv.URL+"/v1/", "tok")
+	if _, ids, err := v1.SendTextIDs(ctx, to, "hi"); err != nil || len(ids) != 0 {
+		t.Fatalf("v1: %v %v", ids, err)
+	}
+	v2 := v1.WithVersion("V2")
+	res, ids, err := v2.SendTextIDs(ctx, to, "hi")
+	if err != nil || ids["911111111111"] != "3EB0C767D26A1D2F8E8A" || res["912222222222"] != ErrNotOnWhatsApp {
+		t.Fatalf("v2: %v %v %v", res, ids, err)
+	}
+	if _, _, err := v2.SendDocumentIDs(ctx, to, "a.pdf", []byte("x"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := v2.SendMediaURLIDs(ctx, to, "https://x/p.jpg", ""); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/v1/send_message", "/v2/send_message", "/v2/send_media_64", "/v2/send_media_url"}
+	if strings.Join(paths, " ") != strings.Join(want, " ") {
+		t.Errorf("paths %v, want %v", paths, want)
+	}
+	if v1.WithVersion("v9").Version != "v1" || New(srv.URL+"/v2", "t").BaseURL != srv.URL {
+		t.Error("an unknown version falls back to v1, and /v2 comes off the address")
+	}
+}
