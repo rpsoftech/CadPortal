@@ -254,6 +254,17 @@ export interface DesignLink {
   created_at: string;
   path?: string;
   url?: string;
+  /** The queued WhatsApp message that carries the link, when it was sent. */
+  queue_id?: number;
+}
+
+/** Where one queued WhatsApp message stands; error is the WhatsApp server's reason when it failed. */
+export interface QueuedStatus {
+  id: number;
+  kind: string;
+  status: 'queued' | 'sent' | 'failed' | 'skipped';
+  error?: string;
+  sent_at?: string;
 }
 
 export interface WhatsAppMessage {
@@ -355,7 +366,7 @@ export interface ShopContact {
 
 export interface QueuedMessage {
   id: number;
-  kind: 'greeting' | 'contact_card' | 'liked_designs';
+  kind: 'greeting' | 'contact_card' | 'liked_designs' | 'design_link';
   to_numbers: string[];
   status: 'queued' | 'sent' | 'failed' | 'skipped';
   error: string;
@@ -523,9 +534,16 @@ export class ExhibitionsApi {
   }
   makeDesignLink(
     customerId: number,
-    body: { exhibition_id: number; category_ids: number[]; days: number },
+    body: { exhibition_id: number; category_ids: number[]; days: number; send?: boolean },
   ): Observable<DesignLink> {
     return this.http.post<DesignLink>(`${BASE}/customers/${customerId}/design-links`, body);
+  }
+  queuedStatus(customerId: number, id: number): Observable<QueuedStatus> {
+    return this.http.get<QueuedStatus>(`${BASE}/customers/${customerId}/queue/${id}`);
+  }
+  /** Sends a failed message again; only on a staff press, never on its own. */
+  retryQueued(customerId: number, id: number): Observable<QueuedStatus> {
+    return this.http.post<QueuedStatus>(`${BASE}/customers/${customerId}/queue/${id}/retry`, {});
   }
   revokeDesignLink(id: number): Observable<DesignLink> {
     return this.http.post<DesignLink>(`${BASE}/design-links/${id}/revoke`, {});

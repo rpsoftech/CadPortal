@@ -91,6 +91,8 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.GET("/customers/:id/design-links", stall, h.customerDesignLinks)
 	v1.POST("/customers/:id/design-links", stall, h.createDesignLink)
 	v1.POST("/design-links/:id/revoke", stall, h.revokeDesignLink)
+	v1.GET("/customers/:id/queue/:qid", stall, h.customerQueuedMessage)
+	v1.POST("/customers/:id/queue/:qid/retry", stall, h.retryQueuedMessage)
 
 	// The visitor form: no login, only adds, never shows a customer. Limited per client address here
 	// as well as in the web container.
@@ -128,9 +130,49 @@ func (h *H) createDesignLink(c *gin.Context) {
 	}
 	out, err := h.S.CreateDesignLink(c, id, in, uid(c), time.Now())
 	if err == nil {
-		auditNote(c, "customer", idStr(id), "design link "+idStr(out.ID))
+		note := "design link " + idStr(out.ID)
+		if out.QueueID > 0 {
+			note += " queued on WhatsApp"
+		}
+		auditNote(c, "customer", idStr(id), note)
 	}
 	respond(c, http.StatusCreated, out, err)
+}
+
+func queueIDs(c *gin.Context) (int64, int64, bool) {
+	id, ok := idParam(c)
+	if !ok {
+		return 0, 0, false
+	}
+	qid, err := strconv.ParseInt(c.Param("qid"), 10, 64)
+	if err != nil || qid <= 0 {
+		badRequest(c, "invalid message id")
+		return 0, 0, false
+	}
+	return id, qid, true
+}
+
+// customerQueuedMessage says whether one queued WhatsApp message went, and why not when it failed.
+func (h *H) customerQueuedMessage(c *gin.Context) {
+	id, qid, ok := queueIDs(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.CustomerQueuedMessage(c, id, qid)
+	respond(c, http.StatusOK, out, err)
+}
+
+// retryQueuedMessage puts a failed message back in the send queue, on a staff member's press.
+func (h *H) retryQueuedMessage(c *gin.Context) {
+	id, qid, ok := queueIDs(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.RetryQueuedMessage(c, id, qid)
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "WhatsApp message "+idStr(qid)+" queued again")
+	}
+	respond(c, http.StatusAccepted, out, err)
 }
 
 func (h *H) revokeDesignLink(c *gin.Context) {
