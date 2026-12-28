@@ -37,6 +37,14 @@ export const routes: Routes = [
       import('./features/exhibitions/visit.component').then((m) => m.VisitComponent),
   },
   {
+    // A stall visitor's own page of designs to pick and send as an order request: open to everyone
+    // with the link.
+    path: 'pick/:token',
+    title: 'Pick your designs',
+    loadComponent: () =>
+      import('./features/exhibitions/pick.component').then((m) => m.PickComponent),
+  },
+  {
     path: '',
     canActivate: [authGuard],
     children: [

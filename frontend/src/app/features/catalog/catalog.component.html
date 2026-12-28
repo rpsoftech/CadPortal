@@ -19,6 +19,7 @@
   <form
     [formGroup]="form"
     class="filters"
+    [class.panel-open]="filtersOpen()"
     aria-label="Catalog filters"
     (ngSubmit)="filtersOpen.set(false)"
   >

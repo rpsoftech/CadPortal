@@ -58,6 +58,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.GET("/exhibitions/:id/orders", stall, h.listExOrders)
 	v1.POST("/exhibitions/:id/orders", stall, h.createExOrder)
 	v1.GET("/exhibitions/:id/orders.pdf", stall, h.exOrdersDayPDF)
+	v1.POST("/exhibitions/:id/order-photos", stall, h.addOrderPhoto)
 	v1.GET("/exhibition-orders/:id", stall, h.getExOrder)
 	v1.PUT("/exhibition-orders/:id", stall, h.updateExOrder)
 	v1.GET("/exhibition-orders/:id/slip.pdf", stall, h.exOrderSlip)
@@ -87,6 +88,9 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/customers/:id/liked/send", stall, h.sendLikedDesigns)
 	v1.PUT("/customers/:id/contacts/:cid", stall, h.updateContact)
 	v1.DELETE("/customers/:id/contacts/:cid", stall, h.deleteContact)
+	v1.GET("/customers/:id/design-links", stall, h.customerDesignLinks)
+	v1.POST("/customers/:id/design-links", stall, h.createDesignLink)
+	v1.POST("/design-links/:id/revoke", stall, h.revokeDesignLink)
 
 	// The visitor form: no login, only adds, never shows a customer. Limited per client address here
 	// as well as in the web container.
@@ -94,6 +98,10 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/public/visit/:token", h.visitLimiter().middleware(), h.submitVisit)
 	v1.POST("/public/visit/:token/otp", h.visitLimiter().middleware(), h.visitorSendOTP)
 	v1.POST("/public/visit/:token/otp/check", h.visitLimiter().middleware(), h.visitorCheckOTP)
+
+	// A visitor's own design link: no login; the token in the address is the key, and it expires.
+	v1.GET("/public/pick/:token", h.visitLimiter().middleware(), h.openDesignLink)
+	v1.POST("/public/pick/:token/order", h.visitLimiter().middleware(), h.sendLinkOrder)
 
 	// The WhatsApp chat bot module: the WhatsApp server's webhooks (incoming, outgoing, status; the
 	// secret header is the check) and, for admins, the screens that build flows.
@@ -150,6 +158,64 @@ func (h *H) makeExhibitionChat(c *gin.Context) {
 		auditNote(c, "exhibition", idStr(id), "chat flow")
 	}
 	respond(c, http.StatusOK, out, err)
+}
+
+// ---------- Design links ----------
+
+func (h *H) customerDesignLinks(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.CustomerDesignLinks(c, id, time.Now())
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) createDesignLink(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxJSONBody)
+	var in service.DesignLinkInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.CreateDesignLink(c, id, in, uid(c), time.Now())
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "design link "+idStr(out.ID))
+	}
+	respond(c, http.StatusCreated, out, err)
+}
+
+func (h *H) revokeDesignLink(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.RevokeDesignLink(c, id, time.Now())
+	if err == nil {
+		auditNote(c, "design_link", idStr(id), "turned off")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) openDesignLink(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	out, err := h.S.OpenDesignLink(c, c.Param("token"), time.Now())
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) sendLinkOrder(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10) // a cart of a few hundred lines
+	var in service.LinkOrderInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SendLinkOrder(c, c.Param("token"), in, time.Now())
+	respond(c, http.StatusCreated, out, err)
 }
 
 // ---------- WhatsApp codes ----------
@@ -434,6 +500,21 @@ func (h *H) autoSendOrder(id, by int64) {
 	}
 }
 
+// addOrderPhoto takes a photo of a piece for an order line as the raw body.
+func (h *H) addOrderPhoto(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20+1))
+	if err != nil {
+		badRequest(c, "the photo must be at most 8 MB")
+		return
+	}
+	out, err := h.S.AddOrderPhoto(c, id, data, uid(c))
+	respond(c, http.StatusCreated, out, err)
+}
+
 func (h *H) getExOrder(c *gin.Context) {
 	id, ok := idParam(c)
 	if !ok {
@@ -460,13 +541,23 @@ func (h *H) updateExOrder(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
+// slipPDF draws an order's slip with a photo per line: the photo taken at the stall when the line has
+// one, else the design's cover.
 func (h *H) slipPDF(ctx context.Context, d service.ExOrderDetail) ([]byte, error) {
-	photos := map[int64][]byte{}
+	photos := map[int32][]byte{}
+	designs := map[int64][]byte{}
 	for _, l := range d.Lines {
+		if b := h.S.OrderLinePhoto(ctx, l.PhotoKey); b != nil {
+			photos[l.Position] = b
+			continue
+		}
 		if l.DesignID != nil {
-			if _, done := photos[*l.DesignID]; !done {
-				photos[*l.DesignID] = h.S.DesignPhoto(ctx, *l.DesignID)
+			b, done := designs[*l.DesignID]
+			if !done {
+				b = h.S.DesignPhoto(ctx, *l.DesignID)
+				designs[*l.DesignID] = b
 			}
+			photos[l.Position] = b
 		}
 	}
 	return export.RenderExOrderSlip(d, photos, printedAt())

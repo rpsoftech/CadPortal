@@ -16,6 +16,8 @@ import { UPLOAD_IDLE, UploadView, uploadView } from '../../shared/upload-view';
 
 /** Pictures go up at most this long on their long side: a QR code stays sharp, the file stays small. */
 export const STALL_PICTURE_EDGE = 2000;
+/** The picture types the server takes. */
+const STALL_PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** One picture, as large as the screen allows, for the visitor to scan or read. */
 @Component({
@@ -101,7 +103,7 @@ export class StallAssetViewerComponent {
             }
           </div>
           @if (canManage()) {
-            <form class="add" (ngSubmit)="pick.click()">
+            <div class="add">
               <mat-form-field appearance="outline">
                 <mat-label>Label</mat-label>
                 <input matInput [formControl]="title" maxlength="80" />
@@ -114,21 +116,28 @@ export class StallAssetViewerComponent {
                   <mat-option value="all">Every exhibition</mat-option>
                 </mat-select>
               </mat-form-field>
+              <!-- Not display:none: iPhone Safari will not open a picker for a hidden input. -->
               <input
                 #pick
                 class="hidden-file"
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
+                tabindex="-1"
+                aria-hidden="true"
                 (change)="add($event)"
               />
               <button
                 matButton="outlined"
-                type="submit"
+                type="button"
                 [disabled]="title.invalid || upload().busy"
+                (click)="pick.click()"
               >
                 Add a picture
               </button>
-            </form>
+              @if (title.invalid) {
+                <span class="muted small">Type a label first.</span>
+              }
+            </div>
             @if (upload(); as u) {
               @if (u.busy) {
                 <div role="status" aria-live="polite">
@@ -195,7 +204,11 @@ export class StallAssetViewerComponent {
       align-items: center;
       font-size: 0.75rem;
     }
+    .small {
+      font-size: 0.85em;
+    }
     .add {
+      position: relative;
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
@@ -203,7 +216,12 @@ export class StallAssetViewerComponent {
       margin-top: 12px;
     }
     .hidden-file {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
     }
   `,
 })
@@ -238,7 +256,16 @@ export class StallAssetsComponent {
     const title = this.title.value.trim();
     if (!picked || !title) return;
     this.upload.set({ ...UPLOAD_IDLE, busy: true, label: 'Preparing the picture…' });
-    const file = await shrinkImage(picked, STALL_PICTURE_EDGE);
+    // An iPhone may hand over a HEIC photo, which the server does not take: redraw it as a JPEG.
+    const ok = STALL_PICTURE_TYPES.includes(picked.type);
+    const file = await shrinkImage(picked, STALL_PICTURE_EDGE, !ok);
+    if (!STALL_PICTURE_TYPES.includes(file.type)) {
+      this.upload.set({
+        ...UPLOAD_IDLE,
+        error: 'pick a JPEG, PNG or WebP picture (this one could not be read)',
+      });
+      return;
+    }
     const target = this.scope.value === 'all' ? 0 : this.exhibitionId();
     this.upload.set(uploadView(0, file.size));
     this.api.addStallAsset(target, title, file).subscribe({

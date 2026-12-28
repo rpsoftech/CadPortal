@@ -23,10 +23,18 @@ export function shrunkSize(
 /**
  * A large phone photo redrawn as a JPEG with its longest side at most SHRINK_MAX_EDGE, the right way up.
  * Anything else, a browser that cannot redraw it, or a result that is not smaller comes back unchanged, so an
- * upload never fails because of this step.
+ * upload never fails because of this step. With always, any picture the browser can draw (an iPhone's HEIC
+ * too) comes back as a JPEG, whatever its size.
  */
-export async function shrinkImage(file: File, maxEdge = SHRINK_MAX_EDGE): Promise<File> {
-  if (!shouldShrink(file.type, file.size) || typeof createImageBitmap !== 'function') return file;
+export async function shrinkImage(
+  file: File,
+  maxEdge = SHRINK_MAX_EDGE,
+  always = false,
+): Promise<File> {
+  const worth = always
+    ? /^image\//i.test(file.type) || file.type === ''
+    : shouldShrink(file.type, file.size);
+  if (!worth || typeof createImageBitmap !== 'function') return file;
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const { w, h } = shrunkSize(bmp.width, bmp.height, maxEdge);
@@ -38,7 +46,7 @@ export async function shrinkImage(file: File, maxEdge = SHRINK_MAX_EDGE): Promis
     ctx.drawImage(bmp, 0, 0, w, h);
     bmp.close?.();
     const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.85));
-    if (!blob || blob.size >= file.size) return file;
+    if (!blob || (!always && blob.size >= file.size)) return file;
     const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
     return new File([blob], name, { type: 'image/jpeg', lastModified: file.lastModified });
   } catch {

@@ -3938,7 +3938,7 @@
             "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps. The slip then goes to the customer on WhatsApp in the background, once; `auto_send` in the answer is `sending`, or why it was not sent (switched off with `send_whatsapp: false`, WhatsApp not set up, no mobile number, asked for no messages).\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3975,6 +3975,112 @@
               ]
             },
             "description": "`day` defaults to today at the exhibition.\n\nResponses: 200: PDF; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Take a photo of a piece for an order line (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/order-photos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "order-photos"
+              ],
+              "query": []
+            },
+            "description": "For a design not on the portal yet. The body is the photo (JPEG, PNG or WebP, at most 8 MB). Put `key` in a line's `photo_key`, with pieces, purity and notes; the line waits for its design code.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "A customer's latest design links (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/design-links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "design-links"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK"
+          },
+          "response": []
+        },
+        {
+          "name": "Make a customer's own design link (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/design-links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "design-links"
+              ],
+              "query": []
+            },
+            "description": "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"category_ids\": [\n    1\n  ],\n  \"days\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Turn a design link off for good (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/design-links/{{id}}/revoke",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "design-links",
+                "{{id}}",
+                "revoke"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 404: Not found"
           },
           "response": []
         },
@@ -4026,7 +4132,7 @@
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5227,6 +5333,73 @@
               "query": []
             },
             "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "A visitor's design link (no login)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/pick/{{token}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "pick",
+                "{{token}}"
+              ],
+              "query": []
+            },
+            "description": "The designs to pick from and the alloys. An expired, turned off or unknown link answers 404 with one message for all three.\n\nResponses: 200: OK; 404: Not found; 429: Too many requests",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Send the visitor's cart as an order request (no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/pick/{{token}}/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "pick",
+                "{{token}}",
+                "order"
+              ],
+              "query": []
+            },
+            "description": "Becomes an exhibition order with status `requested`, for staff to confirm. Only designs on the link, and alloys from the list; at most 5 requests per link.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it); 429: Too many requests",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"\",\n  \"lines\": [\n    {\n      \"design_code\": \"\",\n      \"pieces\": 1,\n      \"purity\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         },

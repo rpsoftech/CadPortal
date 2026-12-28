@@ -121,8 +121,8 @@ UPDATE exhibition_orders SET whatsapp_sent_at = now() WHERE id = $1;
 DELETE FROM exhibition_order_lines WHERE order_id = $1;
 
 -- name: AddExhibitionOrderLine :exec
-INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size, photo_key, notes)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(photo_key), $9);
 
 -- name: ListExhibitionOrderLines :many
 SELECT * FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position;
@@ -133,7 +133,8 @@ SELECT o.*, c.name AS customer_name, c.country_code AS customer_country_code, c.
        c.whatsapp_consent AS customer_consent,
        COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name,
        (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS pieces,
-       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS line_count
+       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS line_count,
+       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id AND l.design_code = '')::int AS needs_design
 FROM exhibition_orders o
 JOIN customers c ON c.id = o.customer_id
 LEFT JOIN users u ON u.id = o.created_by
@@ -514,3 +515,55 @@ UPDATE customers SET
     city = CASE WHEN @field::text = 'city' THEN @value::text ELSE city END
 WHERE id = @id RETURNING *;
 
+-- name: AddOrderPhoto :exec
+INSERT INTO exhibition_order_photos (key, media_type, exhibition_id, created_by) VALUES ($1, $2, $3, $4);
+
+-- name: GetOrderPhoto :one
+SELECT * FROM exhibition_order_photos WHERE key = $1;
+
+-- name: CreateRequestedOrder :one
+-- An order request a visitor sent from their design link; staff confirm it later.
+INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, status, link_id)
+VALUES ($1, $2, $3, $4, $5, 'requested', $6) RETURNING *;
+
+-- name: CreateDesignLink :one
+INSERT INTO customer_design_links (token_hash, customer_id, exhibition_id, category_ids, expires_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+
+-- name: ListCustomerDesignLinks :many
+SELECT l.*, e.name AS exhibition_name FROM customer_design_links l JOIN exhibitions e ON e.id = l.exhibition_id
+WHERE l.customer_id = $1 ORDER BY l.created_at DESC, l.id DESC LIMIT 20;
+
+-- name: GetDesignLink :one
+SELECT * FROM customer_design_links WHERE id = $1;
+
+-- name: GetDesignLinkByHash :one
+SELECT * FROM customer_design_links WHERE token_hash = $1;
+
+-- name: MarkDesignLinkOpened :exec
+UPDATE customer_design_links SET opened_at = now(), opens = opens + 1 WHERE id = $1;
+
+-- name: CountDesignLinkRequest :one
+-- Takes one of the link's order requests; none left gives no row.
+UPDATE customer_design_links SET requests = requests + 1 WHERE id = $1 AND requests < sqlc.arg(max_requests)::int
+RETURNING requests;
+
+-- name: RevokeDesignLink :one
+UPDATE customer_design_links SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 RETURNING *;
+
+-- name: ListLinkDesigns :many
+-- What a visitor's link shows: designs of the chosen categories, with a cover thumbnail. No CAD files,
+-- costing, stone data or weights.
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy, c.name AS category,
+       COALESCE((SELECT dm.thumb_key FROM design_media dm
+                 WHERE dm.design_id = d.id AND dm.kind = 'image' AND dm.thumb_key IS NOT NULL
+                 ORDER BY dm.is_cover DESC, dm.variation_id NULLS FIRST, dm.position, dm.id LIMIT 1), '')::text AS thumb_key
+FROM master_designs d
+JOIN categories c ON c.id = d.category_id
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL AND d.category_id = ANY(sqlc.arg(category_ids)::bigint[])
+ORDER BY c.name, d.code
+LIMIT sqlc.arg(lim);
+
+-- name: ListCategoryNames :many
+SELECT id, name FROM categories WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY name;

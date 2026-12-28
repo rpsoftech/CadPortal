@@ -10,6 +10,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { ShopContactsComponent, WA_STATUS } from './shop-contacts.component';
+import { CustomerDesignLinksComponent } from './customer-design-links.component';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router, RouterLink } from '@angular/router';
@@ -33,6 +34,7 @@ import {
 @Component({
   selector: 'app-customer-detail',
   imports: [
+    CustomerDesignLinksComponent,
     DatePipe,
     ReactiveFormsModule,
     RouterLink,
@@ -179,6 +181,13 @@ import {
           }
         </ul>
 
+        <app-customer-design-links
+          [customerId]="c.id"
+          [name]="c.name"
+          [countryCode]="c.country_code"
+          [mobile]="c.mobile"
+        />
+
         <h2>Orders</h2>
         @if (c.orders.length) {
           <ul>
@@ -186,7 +195,8 @@ import {
               <li>
                 <a [routerLink]="['/exhibition-orders', o.id]" class="mono">{{ o.number }}</a> ·
                 {{ o.exhibition_name }} · {{ o.created_at | date: 'd MMM y'
-                }}{{ o.status === 'dropped' ? ' · dropped' : '' }}
+                }}{{ o.status === 'dropped' ? ' · dropped' : ''
+                }}{{ o.status === 'requested' ? ' · request to confirm' : '' }}
               </li>
             }
           </ul>

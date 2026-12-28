@@ -12,6 +12,11 @@ import { AppUpdateService } from './core/app-update.service';
 import { IdleService } from './core/idle.service';
 import { ChangePasswordDialogComponent } from './shared/change-password-dialog.component';
 
+/** The page part of an address: no query or fragment. */
+export function pagePath(url: string): string {
+  return url.split(/[?#]/)[0];
+}
+
 @Component({
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, MatToolbarModule, MatButtonModule, MatMenuModule],
@@ -173,13 +178,21 @@ export class App {
     // After a route change, move focus to the page heading and announce the page title, so keyboard and
     // screen-reader users start at the top of the new page instead of on a link that no longer exists.
     let first = true;
-    this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => {
+    let lastPath = '';
+    this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe((e) => {
+      const path = pagePath(e.urlAfterRedirects);
+      const samePage = path === lastPath;
+      lastPath = path;
       // The first page of a visit is read from the top anyway (and the sign-in field takes focus itself).
       if (first) {
         first = false;
         this.announcement.set(this.title.getTitle());
         return;
       }
+      // A screen that keeps its filters in the address (the catalog) changes only the query: it is the
+      // same page, so focus stays in the filter being changed and the page does not jump to the top
+      // (Keyur, Dec 27: changing a filter felt like the page reloading).
+      if (samePage) return;
       this.announcement.set('');
       setTimeout(() => {
         this.announcement.set(this.title.getTitle());
