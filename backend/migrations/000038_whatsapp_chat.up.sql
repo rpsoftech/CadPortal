@@ -9,7 +9,7 @@ ALTER TABLE exhibition_visits ADD CONSTRAINT exhibition_visits_source_check CHEC
 
 -- The bot's messages go through the same send queue: its own kind, the bot's reference for the message
 -- (to give the bot WhatsApp's id once sent), and pictures by their web addresses. design_link (migration
--- 000035, CAD portal PR 174) stays allowed, so this works whichever of the two is deployed first.
+-- 000035, CAD portal PR 174) and the Settings keys of 000036 (CAD portal PR 175) stay allowed.
 ALTER TABLE whatsapp_outbox DROP CONSTRAINT whatsapp_outbox_kind_check;
 ALTER TABLE whatsapp_outbox ADD CONSTRAINT whatsapp_outbox_kind_check
     CHECK (kind IN ('greeting', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'design_link', 'chat'));
@@ -32,4 +32,4 @@ ALTER TABLE app_settings DROP CONSTRAINT app_settings_key_check;
 ALTER TABLE app_settings ADD CONSTRAINT app_settings_key_check CHECK (key IN (
     'whatsapp_api_url', 'whatsapp_api_token', 'public_base_url',
     'otp_template', 'welcome_template', 'contact_name', 'contact_numbers', 'send_interval_seconds',
-    'staff_otp_required', 'whatsapp_api_version'));
+    'staff_otp_required', 'firm_name', 'firm_short_name', 'modules_off', 'whatsapp_api_version'));
