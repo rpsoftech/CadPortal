@@ -2570,6 +2570,25 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/stall/design-codes:
+    get:
+      tags: [Exhibitions]
+      summary: "Every design's code, name, size and alloy lock, for a stall phone's own copy (stall roles)"
+      description: "The order form keeps this list on the phone, so an order can be taken without internet."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code: {type: string}
+                    name: {type: string}
+                    size: {type: string}
+                    locked_alloy: {type: string}
   /api/v1/stall/designs:
     get:
       tags: [Exhibitions]
@@ -4057,6 +4076,7 @@ components:
         customer_id: {type: integer, format: int64}
         notes: {type: string}
         status: {type: string, enum: [asked, dropped], description: "PUT only. asked also confirms a visitor's request."}
+        client_ref: {type: string, description: "POST only: a phone's own reference for an order saved without internet (8 to 64 letters, digits or hyphens). The same reference again answers 200 with the order made before and already true, and sends nothing again."}
         lines:
           type: array
           items:

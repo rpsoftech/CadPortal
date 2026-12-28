@@ -47,6 +47,20 @@ import { QrScanData, QrScanDialogComponent } from '../../shared/qr-scan-dialog.c
 import { CustomerDialogComponent, CustomerDialogData } from './customer-dialog.component';
 import { OrderAlloyMemory } from './order-alloy';
 import { OrderDraft, draftKey, dropDraft, keepDraft, readDraft } from './order-draft';
+import {
+  OfflineCustomer,
+  isOffline,
+  keepAlloys,
+  keepDesigns,
+  newRef,
+  readAlloys,
+  readDesigns,
+  searchDesigns,
+  unknownCodes,
+} from './offline-orders';
+import { OfflineOrdersService } from './offline-orders.service';
+import { PendingOrder } from './offline-orders';
+import { PendingOrdersComponent } from './pending-orders.component';
 import { AuthService } from '../../core/auth.service';
 
 type LineForm = FormGroup<{
@@ -111,9 +125,23 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
     MatInputModule,
     MatProgressBarModule,
     MatSelectModule,
+    PendingOrdersComponent,
   ],
   template: `
     <div class="page narrow">
+      @if (!order()) {
+        @if (offline.offline()) {
+          <div class="draft" role="status">
+            No internet. You can still take the order: it is kept on this phone and gets its order
+            number as soon as the phone is online again.
+          </div>
+        }
+        <app-pending-orders
+          [exhibitionId]="exhibitionIdNum()"
+          [canFix]="true"
+          (fix)="fixPending($event)"
+        />
+      }
       @if (exhibitionIdNum(); as eid) {
         <p>
           <a [routerLink]="['/exhibitions', eid]"
@@ -194,6 +222,23 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
             </mat-form-field>
             <button matButton="outlined" type="button" (click)="newCustomer()">New customer</button>
           </div>
+          @if (offline.offline()) {
+            <div class="row wrap" aria-label="New customer without internet">
+              <mat-form-field appearance="outline">
+                <mat-label>Name</mat-label>
+                <input matInput [formControl]="offName" autocomplete="off" />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="cc">
+                <mat-label>Code</mat-label>
+                <input matInput [formControl]="offCc" inputmode="numeric" autocomplete="off" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Mobile</mat-label>
+                <input matInput [formControl]="offMobile" inputmode="tel" autocomplete="off" />
+                <mat-hint>Saved when the phone is online, without a WhatsApp code check</mat-hint>
+              </mat-form-field>
+            </div>
+          }
         }
       </section>
 
@@ -315,7 +360,7 @@ export function scanTarget(codes: string[], code: string): { index: number; exis
             matButton
             type="button"
             (click)="photo.click()"
-            [disabled]="photoBusy() || !exhibitionIdNum()"
+            [disabled]="photoBusy() || !exhibitionIdNum() || offline.offline()"
           >
             {{ photoBusy() ? 'Saving the photo…' : '+ Photo item (no design code yet)' }}
           </button>
@@ -518,9 +563,16 @@ export class ExOrderComponent {
   private readonly masters = inject(ApiService);
   /** The portal's alloys (Master data), offered for every line. */
   protected readonly alloys = rxResource({ stream: () => this.masters.metals() });
-  private readonly alloyCodes = computed(() =>
-    (this.alloys.value() ?? []).filter((m) => m.active).map((m) => m.code),
-  );
+  private readonly alloyCodes = computed(() => {
+    const live = (this.alloys.value() ?? []).filter((m) => m.active).map((m) => m.code);
+    // Without internet the list comes from the phone's own copy.
+    return live.length ? live : readAlloys(localStorage);
+  });
+  /** Orders that wait on this phone, and whether it is online. */
+  protected readonly offline = inject(OfflineOrdersService);
+  protected readonly offName = new FormControl('', { nonNullable: true });
+  protected readonly offCc = new FormControl('91', { nonNullable: true });
+  protected readonly offMobile = new FormControl('', { nonNullable: true });
   /** The alloy staff last picked on this order, for the next designs. */
   private readonly alloyMemory = new OrderAlloyMemory(() => this.defaultAlloy());
   /** Per line, the one alloy its design is made in (empty: any). */
@@ -621,13 +673,21 @@ export class ExOrderComponent {
       switchMap((q) =>
         q.length < 2
           ? of([] as StallDesign[])
-          : this.api.suggestDesigns(q).pipe(catchError(() => of([] as StallDesign[]))),
+          : this.api.suggestDesigns(q).pipe(catchError(() => of(this.fromCopy(q)))),
       ),
     ),
     { initialValue: [] as StallDesign[] },
   );
 
   constructor() {
+    // A new order online refreshes the phone's own copy of the designs and alloys.
+    if (!this.offline.offline()) this.refreshCopy();
+    effect(() => {
+      const ms = (this.alloys.value() ?? []).filter((m) => m.active);
+      if (!ms.length) return;
+      const def = (ms.find((m) => m.is_default_input) ?? ms[0]).code;
+      keepAlloys(localStorage, [def, ...ms.map((m) => m.code).filter((c) => c !== def)]);
+    });
     effect(() => {
       const oid = this.orderId();
       if (oid) this.load(+oid);
@@ -770,6 +830,7 @@ export class ExOrderComponent {
 
   private defaultAlloy(): string {
     const ms = (this.alloys.value() ?? []).filter((m) => m.active);
+    if (!ms.length) return readAlloys(localStorage)[0] ?? '';
     return (ms.find((m) => m.is_default_input) ?? ms[0])?.code ?? '';
   }
 
@@ -800,11 +861,13 @@ export class ExOrderComponent {
       this.setLock(i, '');
       return;
     }
+    const apply = (ds: { code: string; locked_alloy?: string }[]) => {
+      const d = ds.find((x) => x.code.toLowerCase() === code.toLowerCase());
+      this.setLock(i, d?.locked_alloy ?? '');
+    };
     this.api.suggestDesigns(code).subscribe({
-      next: (ds) => {
-        const d = ds.find((x) => x.code.toLowerCase() === code.toLowerCase());
-        this.setLock(i, d?.locked_alloy ?? '');
-      },
+      next: apply,
+      error: () => apply(this.fromCopy(code)),
     });
   }
 
@@ -1033,9 +1096,129 @@ export class ExOrderComponent {
     else document.getElementById('code-' + (i + 1))?.focus();
   }
 
+  /** Moves an order kept on the phone into the form, to fix and save it again. */
+  protected fixPending(p: PendingOrder): void {
+    const o = this.offline.take(p.ref);
+    if (!o) return;
+    const photos = o.lines.filter((l) => l.photo_key).length;
+    this.restoreDraft({
+      savedAt: o.savedAt,
+      customer: o.customer,
+      notes: o.notes,
+      sendWhatsApp: o.sendWhatsApp,
+      lines: o.lines
+        .filter((l) => !l.photo_key)
+        .map((l) => ({
+          code: l.design_code,
+          size: l.size ?? '',
+          pieces: l.pieces,
+          purity: l.purity,
+        })),
+    });
+    if (o.newCustomer) {
+      this.offName.setValue(o.newCustomer.name);
+      this.offCc.setValue(o.newCustomer.country_code);
+      this.offMobile.setValue(o.newCustomer.mobile);
+    }
+    this.draftsOn = true;
+    this.draftChanged();
+    this.error.set(o.error ? `Not saved before: ${o.error}` : '');
+    if (photos)
+      this.snack.open(
+        `${photos} photo item${photos === 1 ? '' : 's'} could not come back; add again.`,
+        'OK',
+        {
+          duration: 6000,
+        },
+      );
+  }
+
+  /** Designs from the phone's own copy, shaped like the server's suggestions. */
+  private fromCopy(q: string): StallDesign[] {
+    return searchDesigns(readDesigns(localStorage)?.designs ?? [], q).map((d) => ({
+      id: 0,
+      ...d,
+      weights: [],
+    }));
+  }
+
+  /** While online, the phone keeps its own copy of the design list and alloys for orders without internet. */
+  private refreshCopy(): void {
+    this.api.stallDesignCodes().subscribe({
+      next: (ds) => {
+        if (!keepDesigns(localStorage, ds))
+          this.snack.open(
+            'This phone has no room to keep the design list for use without internet.',
+            'OK',
+            {
+              duration: 6000,
+            },
+          );
+      },
+      error: () => undefined,
+    });
+  }
+
+  /** The new customer typed without internet, or null with a reason when it is not complete. */
+  private offlineCustomer(): OfflineCustomer | string {
+    const name = this.offName.value.trim();
+    const cc = this.offCc.value.replace(/\D/g, '') || '91';
+    const mobile = this.offMobile.value.replace(/\D/g, '');
+    if (!name || mobile.length < 6)
+      return "Pick a customer, or type the new customer's name and mobile.";
+    return { name, country_code: cc, mobile };
+  }
+
+  /** Keeps a new order on this phone until it is online; the order number comes then. */
+  private keepOnPhone(lines: ExOrderLineInput[], notes: string): void {
+    const c = this.customer();
+    let newCustomer: OfflineCustomer | null = null;
+    if (!c) {
+      const nc = this.offlineCustomer();
+      if (typeof nc === 'string') {
+        this.error.set(nc);
+        return;
+      }
+      newCustomer = nc;
+    }
+    const copy = readDesigns(localStorage)?.designs ?? [];
+    const unknown = copy.length ? unknownCodes(copy, lines) : [];
+    if (unknown.length) {
+      this.error.set(`Not in this phone's design list: ${unknown.join(', ')}. Check the codes.`);
+      return;
+    }
+    const kept = this.offline.add({
+      ref: newRef(),
+      exhibitionId: this.exhibitionIdNum(),
+      savedAt: Date.now(),
+      customer: c,
+      newCustomer,
+      notes,
+      sendWhatsApp: this.form.controls.sendWhatsApp.value,
+      lines,
+      error: '',
+    });
+    if (!kept) {
+      this.error.set('This phone has no room left to keep the order. It is still in the form.');
+      return;
+    }
+    this.draftsOn = false;
+    const key = this.draftKeyNow();
+    if (key) dropDraft(localStorage, key);
+    this.snack.open(
+      'Kept on this phone. It gets its order number when the phone is online.',
+      'OK',
+      {
+        duration: 6000,
+      },
+    );
+    void this.router.navigate(['/exhibitions', this.exhibitionIdNum()]);
+  }
+
   save(): void {
     const c = this.customer();
-    if (!c) return;
+    const phone = !this.order() && this.offline.offline();
+    if (!c && !phone) return;
     // Empty trailing lines (left by a scanner) are ignored.
     const lines = this.lines
       .getRawValue()
@@ -1052,13 +1235,17 @@ export class ExOrderComponent {
       return;
     }
     const notes = this.form.controls.notes.value.trim();
-    this.busy.set(true);
     this.error.set('');
+    if (phone) {
+      this.keepOnPhone(lines, notes);
+      return;
+    }
+    this.busy.set(true);
     const o = this.order();
     const req = o
       ? this.api.updateOrder(o.id, { notes, lines })
       : this.api.createOrder(this.exhibitionIdNum(), {
-          customer_id: c.id,
+          customer_id: c!.id,
           notes,
           lines,
           send_whatsapp: this.form.controls.sendWhatsApp.value,
@@ -1087,8 +1274,13 @@ export class ExOrderComponent {
         this.router.navigate(['/exhibition-orders', saved.id]);
       },
       error: async (e) => {
-        this.error.set((await toApiError(e)).message);
         this.busy.set(false);
+        // A new order that cannot reach the server waits on the phone instead of being lost.
+        if (!o && isOffline(e)) {
+          this.keepOnPhone(lines, notes);
+          return;
+        }
+        this.error.set((await toApiError(e)).message);
       },
     });
   }

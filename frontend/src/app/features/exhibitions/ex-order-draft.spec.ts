@@ -1,9 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { OfflineOrdersService } from './offline-orders.service';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
@@ -24,6 +26,7 @@ function mount(customer?: string) {
     whatsappStatus: () => of({ enabled: true }),
     customers: () => of({ items: [], total: 0 }),
     suggestDesigns: () => of([]),
+    stallDesignCodes: () => of([]),
     customer: (id: number) => of({ ...cust, id, name: 'Other' }),
     createOrder: vi.fn(() => of({ id: 99, number: 'GG-1', auto_send: 'sending' })),
   };
@@ -149,5 +152,36 @@ describe('order form drafts', () => {
     expect(localStorage.getItem(key)).toBeNull();
     fixture.destroy();
     expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('keeps an order on the phone without internet, with a new customer typed there', () => {
+    const { c, api, fixture } = mount();
+    const phone = TestBed.inject(OfflineOrdersService);
+    phone.offline.set(true);
+    c.offName.setValue('Mehta');
+    c.offMobile.setValue('98765 43210');
+    c.lines.at(0).controls.code.setValue('Ganesh-1-1');
+    c.lines.at(0).controls.purity.setValue('999');
+    c.save();
+    expect(api.createOrder).not.toHaveBeenCalled();
+    expect(phone.count()).toBe(1);
+    const o = phone.pending()[0];
+    expect(o.newCustomer).toEqual({ name: 'Mehta', country_code: '91', mobile: '9876543210' });
+    expect(o.lines[0]).toMatchObject({ design_code: 'Ganesh-1-1', purity: '999' });
+    expect(o.ref).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+    fixture.destroy();
+  });
+
+  it('keeps an order on the phone when the save gets no answer', () => {
+    const { c, api, fixture } = mount();
+    api.createOrder.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    c.customer.set(cust);
+    c.lines.at(0).controls.code.setValue('A-1');
+    c.lines.at(0).controls.purity.setValue('999');
+    c.save();
+    const phone = TestBed.inject(OfflineOrdersService);
+    expect(phone.count()).toBe(1);
+    expect(phone.pending()[0].customer?.id).toBe(7);
+    fixture.destroy();
   });
 });

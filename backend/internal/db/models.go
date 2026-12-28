@@ -236,6 +236,7 @@ type ExhibitionOrder struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 	LinkID         pgtype.Int8        `json:"link_id"`
+	ClientRef      pgtype.Text        `json:"client_ref"`
 }
 
 type ExhibitionOrderLine struct {

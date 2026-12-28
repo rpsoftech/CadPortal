@@ -11,6 +11,7 @@ import { AuthService } from './core/auth.service';
 import { AppUpdateService } from './core/app-update.service';
 import { IdleService } from './core/idle.service';
 import { SessionRenewService } from './core/session-renew.service';
+import { OfflineOrdersService } from './features/exhibitions/offline-orders.service';
 import { ChangePasswordDialogComponent } from './shared/change-password-dialog.component';
 
 /** The page part of an address: no query or fragment. */
@@ -174,6 +175,8 @@ export class App {
   private readonly updates = inject(AppUpdateService);
   /** Instantiated here so a login in use is renewed before its token runs out, on every screen. */
   private readonly renewal = inject(SessionRenewService);
+  /** Instantiated here so orders kept on the phone without internet are sent from any screen. */
+  private readonly phoneOrders = inject(OfflineOrdersService);
 
   constructor() {
     // After a route change, move focus to the page heading and announce the page title, so keyboard and

@@ -67,6 +67,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/exports/item-tags-pdf", stall, h.itemTagsPDF)
 	// Stall staff look designs up here, never through /designs: code, name, size and gross weights only.
 	v1.GET("/stall/designs", stall, h.stallDesigns)
+	v1.GET("/stall/design-codes", stall, h.stallDesignCodes)
 	v1.GET("/customers", stall, h.listCustomers)
 	v1.GET("/customers/lookup", stall, h.lookupCustomer)
 	v1.GET("/customers/cities", stall, h.customerCities)
@@ -411,6 +412,11 @@ func (h *H) createExOrder(c *gin.Context) {
 		return
 	}
 	out, err := h.S.CreateExhibitionOrder(c, id, in, uid(c))
+	if err == nil && out.Already {
+		// The phone sent an order again that was made before: nothing new, nothing sent again.
+		respond(c, http.StatusOK, out, nil)
+		return
+	}
 	if err == nil {
 		auditNote(c, "exhibition_order", idStr(out.ID), out.Number)
 		// The slip goes to the customer right away, once per order; the order page's button resends it.
@@ -995,6 +1001,13 @@ func (h *H) itemTagsPDF(c *gin.Context) {
 	}
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+// stallDesignCodes gives a stall phone every design (code, name, size, alloy lock) to keep for orders
+// made without internet.
+func (h *H) stallDesignCodes(c *gin.Context) {
+	out, err := h.S.StallDesignCodes(c)
+	respond(c, http.StatusOK, out, err)
 }
 
 func (h *H) stallDesigns(c *gin.Context) {
