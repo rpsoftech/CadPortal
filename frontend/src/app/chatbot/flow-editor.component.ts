@@ -32,6 +32,7 @@ import {
   setTarget,
   target,
 } from './flow-model';
+import { FlowCanvasComponent } from './flow-canvas.component';
 
 function message(e: unknown): string {
   if (e instanceof HttpErrorResponse) return e.error?.error ?? e.message;
@@ -39,9 +40,9 @@ function message(e: unknown): string {
 }
 
 /**
- * Edits one flow: when it runs and its steps, each with its ways out. The drag-and-drop canvas comes
- * later on the same flow format (each step already keeps x and y); until then the steps are a list,
- * with the raw JSON for anything the list does not show.
+ * Edits one flow: when it runs and its steps, each with its ways out. The steps show on a canvas
+ * (drag to move, drag from a way out to link, click to edit beside it) or as a list, with the raw
+ * JSON for anything neither shows. Both edit the same flow, and each step keeps its x and y.
  */
 @Component({
   selector: 'app-flow-editor',
@@ -57,6 +58,7 @@ function message(e: unknown): string {
     MatInputModule,
     MatProgressBarModule,
     MatSelectModule,
+    FlowCanvasComponent,
   ],
   templateUrl: './flow-editor.component.html',
   styleUrl: './flow-editor.component.css',
@@ -88,6 +90,14 @@ export class FlowEditorComponent {
   protected jsonText = '';
   protected testNumbers = '';
   protected addType: NodeType = 'question';
+  /** Canvas or list; the canvas edits one step at a time, beside it. */
+  protected readonly view = signal<'canvas' | 'list'>('canvas');
+  protected readonly selected = signal('');
+  /** A copy of the graph for the canvas, made again on every edit so its boxes and links follow. */
+  protected readonly canvasGraph = computed(() => {
+    const d = this.draft();
+    return d ? { ...d.graph, nodes: d.graph.nodes.map((n) => ({ ...n })) } : null;
+  });
   protected readonly counts = computed(() => {
     const m = new Map<string, StepCount>();
     for (const s of this.stats.value() ?? []) m.set(s.node_id, s);
@@ -137,16 +147,49 @@ export class FlowEditorComponent {
       this.snack.open('A step id is 1 to 40 letters, digits, - or _', 'OK', { duration: 4000 });
       return;
     }
+    const was = n.id;
     this.setGraph(renameNode(this.graph(), n.id, to));
+    if (this.selected() === was) this.selected.set(to);
   }
 
   protected add(): void {
     const g = this.graph();
-    this.setGraph({ ...g, nodes: [...g.nodes, newNode(g, this.addType)] });
+    const n = newNode(g, this.addType);
+    const from = g.nodes.find((m) => m.id === this.selected());
+    if (from) {
+      // On the canvas the new step goes to the right of the one being edited.
+      n.x = (from.x ?? 40) + 260;
+      n.y = from.y ?? 40;
+    }
+    this.setGraph({ ...g, nodes: [...g.nodes, n] });
+    this.selected.set(n.id);
+  }
+
+  /** The steps the editor shows: all of them in the list, only the picked one beside the canvas. */
+  protected shown(g: Graph): FlowNode[] {
+    if (this.view() === 'list') return g.nodes;
+    const id = this.selected() || g.start;
+    return g.nodes.filter((n) => n.id === id);
+  }
+
+  protected moveNode(ev: { id: string; x: number; y: number }): void {
+    const g = this.graph();
+    this.setGraph({
+      ...g,
+      nodes: g.nodes.map((n) => (n.id === ev.id ? { ...n, x: ev.x, y: ev.y } : n)),
+    });
+  }
+
+  protected link(ev: { from: string; when: string; to: string }): void {
+    const from = this.graph().nodes.find((n) => n.id === ev.from);
+    // A step links to itself only where it can loop (a counter, or another page of a list).
+    if (!from || (ev.from === ev.to && from.type !== 'set' && from.type !== 'api')) return;
+    this.setGraph(setTarget(this.graph(), ev.from, ev.when, ev.to));
   }
 
   protected remove(n: FlowNode): void {
     this.setGraph(removeNode(this.graph(), n.id));
+    if (this.selected() === n.id) this.selected.set('');
   }
 
   protected makeStart(n: FlowNode): void {

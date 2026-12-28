@@ -84,8 +84,47 @@
       and {{ '{' }}exhibition_name{{ '}' }}. Counts show how many chats reached each step and which
       way they went.
     </p>
-    @for (n of d.graph.nodes; track n.id) {
-      <div class="step" [class.start]="d.graph.start === n.id">
+    <div class="row wrap" role="group" aria-label="How to show the steps">
+      <button
+        [matButton]="view() === 'canvas' ? 'tonal' : 'text'"
+        type="button"
+        [attr.aria-pressed]="view() === 'canvas'"
+        (click)="view.set('canvas')"
+      >
+        Canvas
+      </button>
+      <button
+        [matButton]="view() === 'list' ? 'tonal' : 'text'"
+        type="button"
+        [attr.aria-pressed]="view() === 'list'"
+        (click)="view.set('list')"
+      >
+        List
+      </button>
+    </div>
+    @if (view() === 'canvas' && canvasGraph(); as cg) {
+      <p class="muted small">
+        Drag a step by its heading to move it. Drag from a dot to a step to link that way out. Click
+        a step to edit it below. With the keyboard: Tab to a step, Enter to edit it, arrow keys to
+        move it.
+      </p>
+      <app-flow-canvas
+        [graph]="cg"
+        [catalog]="$any(catalog.value())"
+        [counts]="counts()"
+        [selected]="selected() || cg.start"
+        (moved)="moveNode($event)"
+        (picked)="selected.set($event)"
+        (linked)="link($event)"
+      />
+    }
+    @for (n of shown(d.graph); track n.id) {
+      <div
+        class="step"
+        [class.start]="d.graph.start === n.id"
+        (input)="touch()"
+        (focusout)="touch()"
+      >
         <div class="step-head">
           <span class="kind">{{ labels[n.type] }}</span>
           <mat-form-field appearance="outline">
