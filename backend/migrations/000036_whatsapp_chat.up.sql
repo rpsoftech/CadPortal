@@ -8,16 +8,17 @@ ALTER TABLE exhibition_visits DROP CONSTRAINT exhibition_visits_source_check;
 ALTER TABLE exhibition_visits ADD CONSTRAINT exhibition_visits_source_check CHECK (source IN ('staff', 'visitor_form', 'whatsapp'));
 
 -- The bot's messages go through the same send queue: its own kind, the bot's reference for the message
--- (to give the bot WhatsApp's id once sent), and pictures by their web addresses.
+-- (to give the bot WhatsApp's id once sent), and pictures by their web addresses. design_link (migration
+-- 000035, CAD portal PR 174) stays allowed, so this works whichever of the two is deployed first.
 ALTER TABLE whatsapp_outbox DROP CONSTRAINT whatsapp_outbox_kind_check;
 ALTER TABLE whatsapp_outbox ADD CONSTRAINT whatsapp_outbox_kind_check
-    CHECK (kind IN ('greeting', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'chat'));
+    CHECK (kind IN ('greeting', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'design_link', 'chat'));
 ALTER TABLE whatsapp_outbox
     ADD COLUMN bot_ref    text NOT NULL DEFAULT '' CHECK (length(bot_ref) <= 40),
     ADD COLUMN media_urls text[] NOT NULL DEFAULT '{}' CHECK (cardinality(media_urls) <= 30);
 ALTER TABLE whatsapp_messages DROP CONSTRAINT whatsapp_messages_kind_check;
 ALTER TABLE whatsapp_messages ADD CONSTRAINT whatsapp_messages_kind_check
-    CHECK (kind IN ('order', 'greeting', 'otp', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'chat'));
+    CHECK (kind IN ('order', 'greeting', 'otp', 'contact_card', 'liked_designs', 'top_designs', 'bulk', 'design_link', 'chat'));
 
 -- Each sent message keeps WhatsApp's id of it, where the send answer gives one, so a copy the WhatsApp
 -- server reports back is known as the portal's own.
