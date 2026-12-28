@@ -85,8 +85,8 @@ func (q *Queries) AddCustomerRemark(ctx context.Context, arg AddCustomerRemarkPa
 }
 
 const addExhibitionOrderLine = `-- name: AddExhibitionOrderLine :exec
-INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size, photo_key, notes)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9)
 `
 
 type AddExhibitionOrderLineParams struct {
@@ -98,6 +98,8 @@ type AddExhibitionOrderLineParams struct {
 	Pieces     int32       `json:"pieces"`
 	Purity     string      `json:"purity"`
 	Size       string      `json:"size"`
+	Notes      string      `json:"notes"`
+	PhotoKey   pgtype.Text `json:"photo_key"`
 }
 
 func (q *Queries) AddExhibitionOrderLine(ctx context.Context, arg AddExhibitionOrderLineParams) error {
@@ -110,6 +112,8 @@ func (q *Queries) AddExhibitionOrderLine(ctx context.Context, arg AddExhibitionO
 		arg.Pieces,
 		arg.Purity,
 		arg.Size,
+		arg.Notes,
+		arg.PhotoKey,
 	)
 	return err
 }
@@ -134,6 +138,61 @@ func (q *Queries) AddLikedDesign(ctx context.Context, arg AddLikedDesignParams) 
 		arg.CreatedBy,
 	)
 	return err
+}
+
+const addOrderPhoto = `-- name: AddOrderPhoto :exec
+INSERT INTO exhibition_order_photos (key, media_type, exhibition_id, created_by) VALUES ($1, $2, $3, $4)
+`
+
+type AddOrderPhotoParams struct {
+	Key          string      `json:"key"`
+	MediaType    string      `json:"media_type"`
+	ExhibitionID int64       `json:"exhibition_id"`
+	CreatedBy    pgtype.Int8 `json:"created_by"`
+}
+
+func (q *Queries) AddOrderPhoto(ctx context.Context, arg AddOrderPhotoParams) error {
+	_, err := q.db.Exec(ctx, addOrderPhoto,
+		arg.Key,
+		arg.MediaType,
+		arg.ExhibitionID,
+		arg.CreatedBy,
+	)
+	return err
+}
+
+const addStallAsset = `-- name: AddStallAsset :one
+INSERT INTO stall_assets (exhibition_id, title, media_key, media_type, created_by)
+VALUES ($1, $2, $3, $4, $5) RETURNING id, exhibition_id, title, media_key, media_type, created_by, created_at
+`
+
+type AddStallAssetParams struct {
+	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+	Title        string      `json:"title"`
+	MediaKey     string      `json:"media_key"`
+	MediaType    string      `json:"media_type"`
+	CreatedBy    pgtype.Int8 `json:"created_by"`
+}
+
+func (q *Queries) AddStallAsset(ctx context.Context, arg AddStallAssetParams) (StallAsset, error) {
+	row := q.db.QueryRow(ctx, addStallAsset,
+		arg.ExhibitionID,
+		arg.Title,
+		arg.MediaKey,
+		arg.MediaType,
+		arg.CreatedBy,
+	)
+	var i StallAsset
+	err := row.Scan(
+		&i.ID,
+		&i.ExhibitionID,
+		&i.Title,
+		&i.MediaKey,
+		&i.MediaType,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const bulkRecipients = `-- name: BulkRecipients :many
@@ -201,6 +260,69 @@ func (q *Queries) CancelBulkBatch(ctx context.Context, batch string) (int64, err
 	return result.RowsAffected(), nil
 }
 
+const changeCustomerPhone = `-- name: ChangeCustomerPhone :one
+UPDATE customers SET country_code = $1, mobile = $2,
+    whatsapp_verified_at = NULL, whatsapp_status = 'unknown', staff_checked_by = NULL, staff_checked_at = NULL
+WHERE id = $3 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at, whatsapp_opt_out, whatsapp_status, whatsapp_checked_at, staff_checked_by, staff_checked_at, card_photo_key, card_photo_type
+`
+
+type ChangeCustomerPhoneParams struct {
+	CountryCode string `json:"country_code"`
+	Mobile      string `json:"mobile"`
+	ID          int64  `json:"id"`
+}
+
+// A corrected number has not been proven: it loses the WhatsApp check, the reachability seen on the old
+// number and the staff check against the visiting card, until they are done again for the new one.
+func (q *Queries) ChangeCustomerPhone(ctx context.Context, arg ChangeCustomerPhoneParams) (Customer, error) {
+	row := q.db.QueryRow(ctx, changeCustomerPhone, arg.CountryCode, arg.Mobile, arg.ID)
+	var i Customer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Mobile,
+		&i.City,
+		&i.ShopName,
+		&i.CustomerType,
+		&i.GstNumber,
+		&i.WhatsappConsent,
+		&i.ConsentAt,
+		&i.FirstExhibitionID,
+		&i.Source,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
+		&i.WhatsappOptOut,
+		&i.WhatsappStatus,
+		&i.WhatsappCheckedAt,
+		&i.StaffCheckedBy,
+		&i.StaffCheckedAt,
+		&i.CardPhotoKey,
+		&i.CardPhotoType,
+	)
+	return i, err
+}
+
+const countDesignLinkRequest = `-- name: CountDesignLinkRequest :one
+UPDATE customer_design_links SET requests = requests + 1 WHERE id = $1 AND requests < $2::int
+RETURNING requests
+`
+
+type CountDesignLinkRequestParams struct {
+	ID          int64 `json:"id"`
+	MaxRequests int32 `json:"max_requests"`
+}
+
+// Takes one of the link's order requests; none left gives no row.
+func (q *Queries) CountDesignLinkRequest(ctx context.Context, arg CountDesignLinkRequestParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countDesignLinkRequest, arg.ID, arg.MaxRequests)
+	var requests int32
+	err := row.Scan(&requests)
+	return requests, err
+}
+
 const createCustomer = `-- name: CreateCustomer :one
 INSERT INTO customers (name, country_code, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at,
                        first_exhibition_id, source, created_by)
@@ -266,6 +388,47 @@ func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) 
 	return i, err
 }
 
+const createDesignLink = `-- name: CreateDesignLink :one
+INSERT INTO customer_design_links (token_hash, customer_id, exhibition_id, category_ids, expires_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, token_hash, customer_id, exhibition_id, category_ids, expires_at, revoked_at, opened_at, opens, requests, created_by, created_at
+`
+
+type CreateDesignLinkParams struct {
+	TokenHash    string             `json:"token_hash"`
+	CustomerID   int64              `json:"customer_id"`
+	ExhibitionID int64              `json:"exhibition_id"`
+	CategoryIds  []int64            `json:"category_ids"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+}
+
+func (q *Queries) CreateDesignLink(ctx context.Context, arg CreateDesignLinkParams) (CustomerDesignLink, error) {
+	row := q.db.QueryRow(ctx, createDesignLink,
+		arg.TokenHash,
+		arg.CustomerID,
+		arg.ExhibitionID,
+		arg.CategoryIds,
+		arg.ExpiresAt,
+		arg.CreatedBy,
+	)
+	var i CustomerDesignLink
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CustomerID,
+		&i.ExhibitionID,
+		&i.CategoryIds,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.OpenedAt,
+		&i.Opens,
+		&i.Requests,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createExhibition = `-- name: CreateExhibition :one
 INSERT INTO exhibitions (name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name
@@ -319,7 +482,7 @@ func (q *Queries) CreateExhibition(ctx context.Context, arg CreateExhibitionPara
 
 const createExhibitionOrder = `-- name: CreateExhibitionOrder :one
 INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, created_by)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id
 `
 
 type CreateExhibitionOrderParams struct {
@@ -353,8 +516,145 @@ func (q *Queries) CreateExhibitionOrder(ctx context.Context, arg CreateExhibitio
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LinkID,
 	)
 	return i, err
+}
+
+const createRequestedOrder = `-- name: CreateRequestedOrder :one
+INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, status, link_id)
+VALUES ($1, $2, $3, $4, $5, 'requested', $6) RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id
+`
+
+type CreateRequestedOrderParams struct {
+	Seq          int32       `json:"seq"`
+	Number       string      `json:"number"`
+	ExhibitionID int64       `json:"exhibition_id"`
+	CustomerID   int64       `json:"customer_id"`
+	Notes        string      `json:"notes"`
+	LinkID       pgtype.Int8 `json:"link_id"`
+}
+
+// An order request a visitor sent from their design link; staff confirm it later.
+func (q *Queries) CreateRequestedOrder(ctx context.Context, arg CreateRequestedOrderParams) (ExhibitionOrder, error) {
+	row := q.db.QueryRow(ctx, createRequestedOrder,
+		arg.Seq,
+		arg.Number,
+		arg.ExhibitionID,
+		arg.CustomerID,
+		arg.Notes,
+		arg.LinkID,
+	)
+	var i ExhibitionOrder
+	err := row.Scan(
+		&i.ID,
+		&i.Seq,
+		&i.Number,
+		&i.ExhibitionID,
+		&i.CustomerID,
+		&i.Status,
+		&i.Notes,
+		&i.WhatsappSentAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LinkID,
+	)
+	return i, err
+}
+
+const customerCities = `-- name: CustomerCities :many
+SELECT city, uses FROM (
+  SELECT DISTINCT ON (lower(city)) city, (sum(n) OVER (PARTITION BY lower(city)))::int AS uses
+  FROM (SELECT btrim(regexp_replace(city, '\s+', ' ', 'g')) AS city, count(*) AS n FROM customers
+        WHERE btrim(city) <> '' GROUP BY 1) g
+  ORDER BY lower(city), n DESC, city
+) t
+ORDER BY uses DESC, city
+LIMIT $1
+`
+
+type CustomerCitiesRow struct {
+	City string `json:"city"`
+	Uses int32  `json:"uses"`
+}
+
+// The cities already typed for customers, for the city field's suggestions: spaces trimmed, one row per
+// city whatever its capitals, spelled the way it was typed most often, most used first.
+func (q *Queries) CustomerCities(ctx context.Context, lim int32) ([]CustomerCitiesRow, error) {
+	rows, err := q.db.Query(ctx, customerCities, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomerCitiesRow
+	for rows.Next() {
+		var i CustomerCitiesRow
+		if err := rows.Scan(&i.City, &i.Uses); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const customerOrderSummaries = `-- name: CustomerOrderSummaries :many
+SELECT o.id, o.number, o.status, o.created_at, e.name AS exhibition_name,
+       COALESCE((SELECT sum(l.pieces) FROM exhibition_order_lines l WHERE l.order_id = o.id), 0)::int AS pieces,
+       COALESCE((SELECT string_agg(l.design_code || ' × ' || l.pieces || ' ' || l.purity, ', ' ORDER BY l.position)
+                 FROM exhibition_order_lines l WHERE l.order_id = o.id), '')::text AS items
+FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
+WHERE o.customer_id = $1
+ORDER BY o.seq DESC
+LIMIT $2
+`
+
+type CustomerOrderSummariesParams struct {
+	CustomerID int64 `json:"customer_id"`
+	Lim        int32 `json:"lim"`
+}
+
+type CustomerOrderSummariesRow struct {
+	ID             int64              `json:"id"`
+	Number         string             `json:"number"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExhibitionName string             `json:"exhibition_name"`
+	Pieces         int32              `json:"pieces"`
+	Items          string             `json:"items"`
+}
+
+// A customer's exhibition orders for the reception summary, newest first: what was asked for as
+// "code × pieces purity" lines, the pieces in all, and the exhibition. No prices or weights.
+func (q *Queries) CustomerOrderSummaries(ctx context.Context, arg CustomerOrderSummariesParams) ([]CustomerOrderSummariesRow, error) {
+	rows, err := q.db.Query(ctx, customerOrderSummaries, arg.CustomerID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomerOrderSummariesRow
+	for rows.Next() {
+		var i CustomerOrderSummariesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ExhibitionName,
+			&i.Pieces,
+			&i.Items,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteCustomerContact = `-- name: DeleteCustomerContact :execrows
@@ -392,6 +692,25 @@ func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
 	return err
 }
 
+const deleteStallAsset = `-- name: DeleteStallAsset :one
+DELETE FROM stall_assets WHERE id = $1 RETURNING id, exhibition_id, title, media_key, media_type, created_by, created_at
+`
+
+func (q *Queries) DeleteStallAsset(ctx context.Context, id int64) (StallAsset, error) {
+	row := q.db.QueryRow(ctx, deleteStallAsset, id)
+	var i StallAsset
+	err := row.Scan(
+		&i.ID,
+		&i.ExhibitionID,
+		&i.Title,
+		&i.MediaKey,
+		&i.MediaType,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const exhibitionBroadcastNumbers = `-- name: ExhibitionBroadcastNumbers :many
 SELECT DISTINCT c.id, (c.country_code || c.mobile)::text AS number
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -425,6 +744,61 @@ func (q *Queries) ExhibitionBroadcastNumbers(ctx context.Context, exhibitionID i
 		return nil, err
 	}
 	return items, nil
+}
+
+const exhibitionDayStats = `-- name: ExhibitionDayStats :one
+SELECT
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = $1::bigint
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date))::int AS visitors,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = $1::bigint
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date)
+      AND (c.created_at AT TIME ZONE $3::text)::date = (v.first_seen_at AT TIME ZONE $3::text)::date)::int AS new_visitors,
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = $1::bigint AND v.interest = 'interested'
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date))::int AS interested,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = $1::bigint AND c.card_photo_key = ''
+      AND ($2::date IS NULL OR (v.first_seen_at AT TIME ZONE $3::text)::date = $2::date))::int AS no_card,
+  (SELECT count(*) FROM exhibition_orders o
+    WHERE o.exhibition_id = $1::bigint AND o.status <> 'dropped'
+      AND ($2::date IS NULL OR (o.created_at AT TIME ZONE $3::text)::date = $2::date))::int AS orders,
+  (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l JOIN exhibition_orders o ON o.id = l.order_id
+    WHERE o.exhibition_id = $1::bigint AND o.status <> 'dropped'
+      AND ($2::date IS NULL OR (o.created_at AT TIME ZONE $3::text)::date = $2::date))::int AS pieces
+`
+
+type ExhibitionDayStatsParams struct {
+	ExhibitionID int64       `json:"exhibition_id"`
+	Day          pgtype.Date `json:"day"`
+	Tz           string      `json:"tz"`
+}
+
+type ExhibitionDayStatsRow struct {
+	Visitors    int32 `json:"visitors"`
+	NewVisitors int32 `json:"new_visitors"`
+	Interested  int32 `json:"interested"`
+	NoCard      int32 `json:"no_card"`
+	Orders      int32 `json:"orders"`
+	Pieces      int32 `json:"pieces"`
+}
+
+// The reception dashboard's counts for one day (in the given time zone), or every day when day is null.
+// A visitor counts on the day they were first marked at this exhibition; "new" means their customer record
+// was made that same day, the rest were already in the list (an earlier exhibition, the sheet import).
+func (q *Queries) ExhibitionDayStats(ctx context.Context, arg ExhibitionDayStatsParams) (ExhibitionDayStatsRow, error) {
+	row := q.db.QueryRow(ctx, exhibitionDayStats, arg.ExhibitionID, arg.Day, arg.Tz)
+	var i ExhibitionDayStatsRow
+	err := row.Scan(
+		&i.Visitors,
+		&i.NewVisitors,
+		&i.Interested,
+		&i.NoCard,
+		&i.Orders,
+		&i.Pieces,
+	)
+	return i, err
 }
 
 const findDesignForOrder = `-- name: FindDesignForOrder :one
@@ -582,6 +956,54 @@ func (q *Queries) GetCustomerByPhone(ctx context.Context, arg GetCustomerByPhone
 	return i, err
 }
 
+const getDesignLink = `-- name: GetDesignLink :one
+SELECT id, token_hash, customer_id, exhibition_id, category_ids, expires_at, revoked_at, opened_at, opens, requests, created_by, created_at FROM customer_design_links WHERE id = $1
+`
+
+func (q *Queries) GetDesignLink(ctx context.Context, id int64) (CustomerDesignLink, error) {
+	row := q.db.QueryRow(ctx, getDesignLink, id)
+	var i CustomerDesignLink
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CustomerID,
+		&i.ExhibitionID,
+		&i.CategoryIds,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.OpenedAt,
+		&i.Opens,
+		&i.Requests,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getDesignLinkByHash = `-- name: GetDesignLinkByHash :one
+SELECT id, token_hash, customer_id, exhibition_id, category_ids, expires_at, revoked_at, opened_at, opens, requests, created_by, created_at FROM customer_design_links WHERE token_hash = $1
+`
+
+func (q *Queries) GetDesignLinkByHash(ctx context.Context, tokenHash string) (CustomerDesignLink, error) {
+	row := q.db.QueryRow(ctx, getDesignLinkByHash, tokenHash)
+	var i CustomerDesignLink
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CustomerID,
+		&i.ExhibitionID,
+		&i.CategoryIds,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.OpenedAt,
+		&i.Opens,
+		&i.Requests,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getExhibition = `-- name: GetExhibition :one
 SELECT id, name, place, starts_on, ends_on, announcement_link, visitor_token, form_open, created_by, created_at, updated_at, otp_template, welcome_template, contact_name, contact_numbers, contact_card, contact_vcf, contact_vcf_name FROM exhibitions WHERE id = $1
 `
@@ -643,7 +1065,7 @@ func (q *Queries) GetExhibitionByToken(ctx context.Context, visitorToken string)
 }
 
 const getExhibitionOrder = `-- name: GetExhibitionOrder :one
-SELECT id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at FROM exhibition_orders WHERE id = $1
+SELECT id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id FROM exhibition_orders WHERE id = $1
 `
 
 func (q *Queries) GetExhibitionOrder(ctx context.Context, id int64) (ExhibitionOrder, error) {
@@ -661,6 +1083,43 @@ func (q *Queries) GetExhibitionOrder(ctx context.Context, id int64) (ExhibitionO
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LinkID,
+	)
+	return i, err
+}
+
+const getOrderPhoto = `-- name: GetOrderPhoto :one
+SELECT key, media_type, exhibition_id, created_by, created_at FROM exhibition_order_photos WHERE key = $1
+`
+
+func (q *Queries) GetOrderPhoto(ctx context.Context, key string) (ExhibitionOrderPhoto, error) {
+	row := q.db.QueryRow(ctx, getOrderPhoto, key)
+	var i ExhibitionOrderPhoto
+	err := row.Scan(
+		&i.Key,
+		&i.MediaType,
+		&i.ExhibitionID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getStallAsset = `-- name: GetStallAsset :one
+SELECT id, exhibition_id, title, media_key, media_type, created_by, created_at FROM stall_assets WHERE id = $1
+`
+
+func (q *Queries) GetStallAsset(ctx context.Context, id int64) (StallAsset, error) {
+	row := q.db.QueryRow(ctx, getStallAsset, id)
+	var i StallAsset
+	err := row.Scan(
+		&i.ID,
+		&i.ExhibitionID,
+		&i.Title,
+		&i.MediaKey,
+		&i.MediaType,
+		&i.CreatedBy,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -787,6 +1246,35 @@ func (q *Queries) ListBulkBatches(ctx context.Context) ([]ListBulkBatchesRow, er
 	return items, nil
 }
 
+const listCategoryNames = `-- name: ListCategoryNames :many
+SELECT id, name FROM categories WHERE id = ANY($1::bigint[]) ORDER BY name
+`
+
+type ListCategoryNamesRow struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func (q *Queries) ListCategoryNames(ctx context.Context, ids []int64) ([]ListCategoryNamesRow, error) {
+	rows, err := q.db.Query(ctx, listCategoryNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCategoryNamesRow
+	for rows.Next() {
+		var i ListCategoryNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCustomerContacts = `-- name: ListCustomerContacts :many
 SELECT k.id, k.customer_id, k.name, k.role, k.country_code, k.mobile, k.whatsapp_status, k.whatsapp_checked_at, k.staff_checked_by, k.staff_checked_at, k.opted_out, k.created_by, k.created_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS staff_checked_by_name
 FROM customer_contacts k LEFT JOIN users u ON u.id = k.staff_checked_by
@@ -845,8 +1333,63 @@ func (q *Queries) ListCustomerContacts(ctx context.Context, customerID int64) ([
 	return items, nil
 }
 
+const listCustomerDesignLinks = `-- name: ListCustomerDesignLinks :many
+SELECT l.id, l.token_hash, l.customer_id, l.exhibition_id, l.category_ids, l.expires_at, l.revoked_at, l.opened_at, l.opens, l.requests, l.created_by, l.created_at, e.name AS exhibition_name FROM customer_design_links l JOIN exhibitions e ON e.id = l.exhibition_id
+WHERE l.customer_id = $1 ORDER BY l.created_at DESC, l.id DESC LIMIT 20
+`
+
+type ListCustomerDesignLinksRow struct {
+	ID             int64              `json:"id"`
+	TokenHash      string             `json:"token_hash"`
+	CustomerID     int64              `json:"customer_id"`
+	ExhibitionID   int64              `json:"exhibition_id"`
+	CategoryIds    []int64            `json:"category_ids"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
+	OpenedAt       pgtype.Timestamptz `json:"opened_at"`
+	Opens          int32              `json:"opens"`
+	Requests       int32              `json:"requests"`
+	CreatedBy      pgtype.Int8        `json:"created_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExhibitionName string             `json:"exhibition_name"`
+}
+
+func (q *Queries) ListCustomerDesignLinks(ctx context.Context, customerID int64) ([]ListCustomerDesignLinksRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerDesignLinks, customerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCustomerDesignLinksRow
+	for rows.Next() {
+		var i ListCustomerDesignLinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.CustomerID,
+			&i.ExhibitionID,
+			&i.CategoryIds,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+			&i.OpenedAt,
+			&i.Opens,
+			&i.Requests,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.ExhibitionName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCustomerExhibitionOrders = `-- name: ListCustomerExhibitionOrders :many
-SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, e.name AS exhibition_name FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
+SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, o.link_id, e.name AS exhibition_name FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
 WHERE o.customer_id = $1 ORDER BY o.seq DESC
 `
 
@@ -862,6 +1405,7 @@ type ListCustomerExhibitionOrdersRow struct {
 	CreatedBy      pgtype.Int8        `json:"created_by"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	LinkID         pgtype.Int8        `json:"link_id"`
 	ExhibitionName string             `json:"exhibition_name"`
 }
 
@@ -886,6 +1430,7 @@ func (q *Queries) ListCustomerExhibitionOrders(ctx context.Context, customerID i
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LinkID,
 			&i.ExhibitionName,
 		); err != nil {
 			return nil, err
@@ -1271,7 +1816,7 @@ func (q *Queries) ListDesignsForTags(ctx context.Context, arg ListDesignsForTags
 }
 
 const listExhibitionOrderLines = `-- name: ListExhibitionOrderLines :many
-SELECT id, order_id, position, design_id, design_code, design_name, pieces, purity, size FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position
+SELECT id, order_id, position, design_id, design_code, design_name, pieces, purity, size, photo_key, notes FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position
 `
 
 func (q *Queries) ListExhibitionOrderLines(ctx context.Context, orderID int64) ([]ExhibitionOrderLine, error) {
@@ -1293,6 +1838,8 @@ func (q *Queries) ListExhibitionOrderLines(ctx context.Context, orderID int64) (
 			&i.Pieces,
 			&i.Purity,
 			&i.Size,
+			&i.PhotoKey,
+			&i.Notes,
 		); err != nil {
 			return nil, err
 		}
@@ -1305,11 +1852,12 @@ func (q *Queries) ListExhibitionOrderLines(ctx context.Context, orderID int64) (
 }
 
 const listExhibitionOrders = `-- name: ListExhibitionOrders :many
-SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, c.name AS customer_name, c.country_code AS customer_country_code, c.mobile AS customer_mobile, c.city AS customer_city,
+SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, o.link_id, c.name AS customer_name, c.country_code AS customer_country_code, c.mobile AS customer_mobile, c.city AS customer_city,
        c.whatsapp_consent AS customer_consent,
        COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name,
        (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS pieces,
-       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS line_count
+       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS line_count,
+       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id AND l.design_code = '')::int AS needs_design
 FROM exhibition_orders o
 JOIN customers c ON c.id = o.customer_id
 LEFT JOIN users u ON u.id = o.created_by
@@ -1338,6 +1886,7 @@ type ListExhibitionOrdersRow struct {
 	CreatedBy           pgtype.Int8        `json:"created_by"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	LinkID              pgtype.Int8        `json:"link_id"`
 	CustomerName        string             `json:"customer_name"`
 	CustomerCountryCode string             `json:"customer_country_code"`
 	CustomerMobile      string             `json:"customer_mobile"`
@@ -1346,6 +1895,7 @@ type ListExhibitionOrdersRow struct {
 	CreatedByName       string             `json:"created_by_name"`
 	Pieces              int32              `json:"pieces"`
 	LineCount           int32              `json:"line_count"`
+	NeedsDesign         int32              `json:"needs_design"`
 }
 
 // day (optional) keeps the orders created that day in the given time zone.
@@ -1375,6 +1925,7 @@ func (q *Queries) ListExhibitionOrders(ctx context.Context, arg ListExhibitionOr
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LinkID,
 			&i.CustomerName,
 			&i.CustomerCountryCode,
 			&i.CustomerMobile,
@@ -1383,6 +1934,7 @@ func (q *Queries) ListExhibitionOrders(ctx context.Context, arg ListExhibitionOr
 			&i.CreatedByName,
 			&i.Pieces,
 			&i.LineCount,
+			&i.NeedsDesign,
 		); err != nil {
 			return nil, err
 		}
@@ -1397,6 +1949,7 @@ func (q *Queries) ListExhibitionOrders(ctx context.Context, arg ListExhibitionOr
 const listExhibitionVisitors = `-- name: ListExhibitionVisitors :many
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
+       (c.card_photo_key <> '')::boolean AS has_card_photo,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -1418,6 +1971,7 @@ type ListExhibitionVisitorsRow struct {
 	ShopName        string             `json:"shop_name"`
 	CustomerType    string             `json:"customer_type"`
 	WhatsappConsent bool               `json:"whatsapp_consent"`
+	HasCardPhoto    bool               `json:"has_card_photo"`
 	Orders          int32              `json:"orders"`
 }
 
@@ -1444,6 +1998,7 @@ func (q *Queries) ListExhibitionVisitors(ctx context.Context, exhibitionID int64
 			&i.ShopName,
 			&i.CustomerType,
 			&i.WhatsappConsent,
+			&i.HasCardPhoto,
 			&i.Orders,
 		); err != nil {
 			return nil, err
@@ -1570,6 +2125,64 @@ func (q *Queries) ListLikedDesigns(ctx context.Context, customerID int64) ([]Lis
 	return items, nil
 }
 
+const listLinkDesigns = `-- name: ListLinkDesigns :many
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy, c.name AS category,
+       COALESCE((SELECT dm.thumb_key FROM design_media dm
+                 WHERE dm.design_id = d.id AND dm.kind = 'image' AND dm.thumb_key IS NOT NULL
+                 ORDER BY dm.is_cover DESC, dm.variation_id NULLS FIRST, dm.position, dm.id LIMIT 1), '')::text AS thumb_key
+FROM master_designs d
+JOIN categories c ON c.id = d.category_id
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL AND d.category_id = ANY($1::bigint[])
+ORDER BY c.name, d.code
+LIMIT $2
+`
+
+type ListLinkDesignsParams struct {
+	CategoryIds []int64 `json:"category_ids"`
+	Lim         int32   `json:"lim"`
+}
+
+type ListLinkDesignsRow struct {
+	ID          int64  `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Size        string `json:"size"`
+	LockedAlloy string `json:"locked_alloy"`
+	Category    string `json:"category"`
+	ThumbKey    string `json:"thumb_key"`
+}
+
+// What a visitor's link shows: designs of the chosen categories, with a cover thumbnail. No CAD files,
+// costing, stone data or weights.
+func (q *Queries) ListLinkDesigns(ctx context.Context, arg ListLinkDesignsParams) ([]ListLinkDesignsRow, error) {
+	rows, err := q.db.Query(ctx, listLinkDesigns, arg.CategoryIds, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLinkDesignsRow
+	for rows.Next() {
+		var i ListLinkDesignsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Size,
+			&i.LockedAlloy,
+			&i.Category,
+			&i.ThumbKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrderWhatsappMessages = `-- name: ListOrderWhatsappMessages :many
 SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
 FROM whatsapp_messages m LEFT JOIN users u ON u.id = m.sent_by
@@ -1640,6 +2253,48 @@ func (q *Queries) ListSettings(ctx context.Context) ([]AppSetting, error) {
 			&i.Value,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStallAssets = `-- name: ListStallAssets :many
+SELECT id, exhibition_id, title, media_key, media_type, created_by, created_at FROM stall_assets
+WHERE ($1::boolean AND exhibition_id IS NULL)
+   OR (NOT $1::boolean AND (exhibition_id = $2::bigint OR exhibition_id IS NULL))
+ORDER BY exhibition_id IS NULL, id
+`
+
+type ListStallAssetsParams struct {
+	OnlyDefaults bool  `json:"only_defaults"`
+	ExhibitionID int64 `json:"exhibition_id"`
+}
+
+// An exhibition's own assets first, then the defaults (no exhibition), each in the order added. With
+// only_defaults, the defaults alone.
+func (q *Queries) ListStallAssets(ctx context.Context, arg ListStallAssetsParams) ([]StallAsset, error) {
+	rows, err := q.db.Query(ctx, listStallAssets, arg.OnlyDefaults, arg.ExhibitionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StallAsset
+	for rows.Next() {
+		var i StallAsset
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExhibitionID,
+			&i.Title,
+			&i.MediaKey,
+			&i.MediaType,
+			&i.CreatedBy,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1862,6 +2517,15 @@ func (q *Queries) MarkCustomerVerified(ctx context.Context, id int64) error {
 	return err
 }
 
+const markDesignLinkOpened = `-- name: MarkDesignLinkOpened :exec
+UPDATE customer_design_links SET opened_at = now(), opens = opens + 1 WHERE id = $1
+`
+
+func (q *Queries) MarkDesignLinkOpened(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markDesignLinkOpened, id)
+	return err
+}
+
 const markExhibitionOrderSent = `-- name: MarkExhibitionOrderSent :exec
 UPDATE exhibition_orders SET whatsapp_sent_at = now() WHERE id = $1
 `
@@ -2054,6 +2718,30 @@ func (q *Queries) RemoveLikedDesign(ctx context.Context, arg RemoveLikedDesignPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeDesignLink = `-- name: RevokeDesignLink :one
+UPDATE customer_design_links SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 RETURNING id, token_hash, customer_id, exhibition_id, category_ids, expires_at, revoked_at, opened_at, opens, requests, created_by, created_at
+`
+
+func (q *Queries) RevokeDesignLink(ctx context.Context, id int64) (CustomerDesignLink, error) {
+	row := q.db.QueryRow(ctx, revokeDesignLink, id)
+	var i CustomerDesignLink
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CustomerID,
+		&i.ExhibitionID,
+		&i.CategoryIds,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.OpenedAt,
+		&i.Opens,
+		&i.Requests,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const setCustomerCardPhoto = `-- name: SetCustomerCardPhoto :one
@@ -2297,6 +2985,22 @@ func (q *Queries) SetVisitInterest(ctx context.Context, arg SetVisitInterestPara
 		&i.LastSeenAt,
 	)
 	return i, err
+}
+
+const skipQueuedForNumber = `-- name: SkipQueuedForNumber :exec
+UPDATE whatsapp_outbox SET status = 'skipped', error = 'the customer''s number was changed before it was sent'
+WHERE customer_id = $1 AND status = 'queued' AND $2::text = ANY (to_numbers)
+`
+
+type SkipQueuedForNumberParams struct {
+	CustomerID pgtype.Int8 `json:"customer_id"`
+	OldNumber  string      `json:"old_number"`
+}
+
+// Messages still waiting for a customer's old number are not sent to it once the number is corrected.
+func (q *Queries) SkipQueuedForNumber(ctx context.Context, arg SkipQueuedForNumberParams) error {
+	_, err := q.db.Exec(ctx, skipQueuedForNumber, arg.CustomerID, arg.OldNumber)
+	return err
 }
 
 const topExhibitionDesigns = `-- name: TopExhibitionDesigns :many
@@ -2668,7 +3372,7 @@ func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibi
 }
 
 const updateExhibitionOrder = `-- name: UpdateExhibitionOrder :one
-UPDATE exhibition_orders SET notes = $2, status = $3 WHERE id = $1 RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at
+UPDATE exhibition_orders SET notes = $2, status = $3 WHERE id = $1 RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id
 `
 
 type UpdateExhibitionOrderParams struct {
@@ -2692,6 +3396,7 @@ func (q *Queries) UpdateExhibitionOrder(ctx context.Context, arg UpdateExhibitio
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LinkID,
 	)
 	return i, err
 }
@@ -2766,6 +3471,22 @@ func (q *Queries) UseOTPProof(ctx context.Context, arg UseOTPProofParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const visitExists = `-- name: VisitExists :one
+SELECT EXISTS (SELECT 1 FROM exhibition_visits WHERE exhibition_id = $1 AND customer_id = $2)::boolean
+`
+
+type VisitExistsParams struct {
+	ExhibitionID int64 `json:"exhibition_id"`
+	CustomerID   int64 `json:"customer_id"`
+}
+
+func (q *Queries) VisitExists(ctx context.Context, arg VisitExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, visitExists, arg.ExhibitionID, arg.CustomerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const welcomeQueued = `-- name: WelcomeQueued :one

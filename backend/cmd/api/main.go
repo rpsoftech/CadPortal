@@ -238,7 +238,7 @@ func run() error {
 	r.Use(logx.Middleware(logger), (&alert.ErrorWatch{N: notifier}).Middleware(), logx.Recovery(logger))
 	(&handlers.H{
 		S: svc, JWTSecret: []byte(jwtSecret), Validate: svc.ValidateToken, Session: svc.CheckSession, LocalFiles: localStore,
-		TokenTTL: sessionTTL, SessionMax: sessionMax, IdleTimeoutMinutes: idleMinutes,
+		TokenTTL: sessionTTL, SessionMax: sessionMax, IdleTimeoutMinutes: idleMinutes, MobileEditors: emailList(os.Getenv("CUSTOMER_MOBILE_EDITORS")),
 	}).Register(r)
 
 	srv := &http.Server{
@@ -545,6 +545,18 @@ func idleTimeoutMinutes(v string) (int, error) {
 		return 0, fmt.Errorf("IDLE_TIMEOUT_MINUTES must be a whole number of minutes from 0 (off) to 1440, got %q", v)
 	}
 	return n, nil
+}
+
+// emailList parses a comma-separated list of sign-in emails (CUSTOMER_MOBILE_EDITORS), lower-cased, blanks
+// left out.
+func emailList(v string) []string {
+	var out []string
+	for _, e := range strings.Split(v, ",") {
+		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // sessionDuration parses SESSION_HOURS: how long a login token lasts. While the user is active the web app

@@ -201,6 +201,8 @@ export class CatalogComponent {
   protected readonly pageIndex = signal(this.initial.pageIndex);
   protected readonly pageSize = signal(this.initial.pageSize);
   private readonly pageChanged$ = new Subject<void>();
+  /** The last list shown, kept on screen while the next one loads. */
+  private lastList: ListState = { loading: false, items: [], total: 0, error: '', metal: null };
 
   protected readonly state = toSignal(
     merge(
@@ -232,7 +234,10 @@ export class CatalogComponent {
             error: '',
             metal,
           })),
-          startWith<ListState>({ loading: true, items: [], total: 0, error: '', metal }),
+          tap((st) => (this.lastList = st)),
+          // The designs already shown stay while the new ones load, so the list does not blank out
+          // and jump on every filter change.
+          startWith<ListState>({ ...this.lastList, loading: true, error: '' }),
           catchError((e) =>
             from(toApiError(e)).pipe(
               map((err): ListState => ({

@@ -146,12 +146,15 @@ func (l *Local) PresignGet(_ context.Context, key, filename string, ttl time.Dur
 	if err := validKey(key); err != nil {
 		return "", err
 	}
-	exp := l.now().Add(ttl).Unix()
+	return l.signed(key, filename, l.now().Add(ttl).Unix()), nil
+}
+
+func (l *Local) signed(key, filename string, exp int64) string {
 	q := url.Values{}
 	q.Set("expires", strconv.FormatInt(exp, 10))
 	q.Set("filename", filename)
 	q.Set("sig", l.sign(key, filename, exp))
-	return LocalURLPrefix + (&url.URL{Path: key}).EscapedPath() + "?" + q.Encode(), nil
+	return LocalURLPrefix + (&url.URL{Path: key}).EscapedPath() + "?" + q.Encode()
 }
 
 // Verify reports whether the link parameters are authentic and unexpired.
@@ -183,8 +186,12 @@ func (l *Local) PutMedia(ctx context.Context, key, _ string, r io.Reader) error 
 }
 
 // PresignView returns a signed link that serves the object inline with contentType.
+// Like R2's, links asked for in the same window are the same address (see viewcache.go).
 func (l *Local) PresignView(ctx context.Context, key, contentType string, ttl time.Duration) (string, error) {
-	return l.PresignGet(ctx, key, inlinePrefix+contentType, ttl)
+	if err := validKey(key); err != nil {
+		return "", err
+	}
+	return l.signed(key, inlinePrefix+contentType, viewWindow(l.now(), ttl).Add(viewLife(ttl)).Unix()), nil
 }
 
 // InlineType reports whether a verified link is an inline view, and its content type.

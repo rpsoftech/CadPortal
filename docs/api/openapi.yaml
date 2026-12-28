@@ -1950,6 +1950,18 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Exhibition"}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/exhibitions/current:
+    get:
+      tags: [Exhibitions]
+      summary: "The exhibition on today (stall roles)"
+      description: "The exhibition whose dates cover today in EXHIBITION_TZ (one runs at a time; if two overlap, the one that started last). Reception's add form ticks it by default. 404 when none is on today."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Exhibition"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibitions/{id}:
     get:
       tags: [Exhibitions]
@@ -2079,6 +2091,100 @@ paths:
             application/json:
               schema: {type: object, properties: {recipients: {type: integer}, message: {type: string}, queued: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/exhibitions/{id}/day-stats:
+    get:
+      tags: [Exhibitions]
+      summary: "Reception's today counter for an exhibition (stall roles)"
+      description: "Counts for one `day` (2026-12-26, in EXHIBITION_TZ), or every day when `day` is empty. A visitor counts on the day they were first marked at this exhibition; `new_visitors` were added to the customer list that day, `returning` were already in it. `no_card` is visitors still without a visiting card photo. Orders and pieces leave dropped orders out. Counts only: no prices, costing or weights."
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: day, in: query, schema: {type: string, format: date}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  day: {type: string}
+                  visitors: {type: integer}
+                  new_visitors: {type: integer}
+                  returning: {type: integer}
+                  interested: {type: integer}
+                  no_card: {type: integer}
+                  orders: {type: integer}
+                  pieces: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/stall-assets:
+    get:
+      tags: [Exhibitions]
+      summary: "Pictures reception shows visitors at this exhibition (stall roles)"
+      description: "Labelled pictures, such as QR codes for the announcement group, for saving the contact card or for a WhatsApp chat: the exhibition's own first, then the defaults shown at every exhibition (`default: true`). `view_url` shows the picture for a while."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      tags: [Exhibitions]
+      summary: "Add a picture for this exhibition (admin)"
+      description: "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label."
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: title, in: query, required: true, schema: {type: string, maxLength: 80}}]
+      requestBody:
+        required: true
+        content:
+          image/*:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/stall-assets:
+    get:
+      tags: [Exhibitions]
+      summary: "Pictures shown at every exhibition (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}}
+    post:
+      tags: [Exhibitions]
+      summary: "Add a picture shown at every exhibition (admin)"
+      description: "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label."
+      parameters: [{name: title, in: query, required: true, schema: {type: string, maxLength: 80}}]
+      requestBody:
+        required: true
+        content:
+          image/*:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer, format: int64}, exhibition_id: {type: integer, format: int64}, title: {type: string}, default: {type: boolean}, view_url: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/stall-assets/{id}:
+    delete:
+      tags: [Exhibitions]
+      summary: "Remove a stall picture (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {deleted: {type: boolean}}}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibitions/{id}/backup-slips.pdf:
     get:
       tags: [Exhibitions]
@@ -2114,6 +2220,20 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/visitors/{customer_id}:
+    post:
+      tags: [Exhibitions]
+      summary: "Mark a saved customer as a visitor of this exhibition (stall roles)"
+      description: "Reception's \"Mark today's visit\" for a customer found by number. The customer's details are not changed. One visit per exhibition: marking again only moves the last-seen time and answers `already: true`. The welcome is queued once per exhibition, as when adding a visitor. 404 when the exhibition or the customer is unknown."
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: customer_id, in: path, required: true, schema: {type: integer, format: int64}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {customer: {$ref: "#/components/schemas/Customer"}, already: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibitions/{id}/visitors/{customer_id}/interest:
@@ -2181,6 +2301,66 @@ paths:
           content:
             application/pdf:
               schema: {type: string, format: binary}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/exhibitions/{id}/order-photos:
+    post:
+      tags: [Exhibitions]
+      summary: "Take a photo of a piece for an order line (stall roles)"
+      description: "For a design not on the portal yet. The body is the photo (JPEG, PNG or WebP, at most 8 MB). Put `key` in a line's `photo_key`, with pieces, purity and notes; the line waits for its design code."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          image/*:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {key: {type: string}, view_url: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/customers/{id}/design-links:
+    get:
+      tags: [Exhibitions]
+      summary: "A customer's latest design links (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/DesignLink"}}
+    post:
+      tags: [Exhibitions]
+      summary: "Make a customer's own design link (stall roles)"
+      description: "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [exhibition_id, category_ids], properties: {exhibition_id: {type: integer, format: int64}, category_ids: {type: array, items: {type: integer, format: int64}}, days: {type: integer, minimum: 1, maximum: 30}}}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DesignLink"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/design-links/{id}/revoke:
+    post:
+      tags: [Exhibitions]
+      summary: "Turn a design link off for good (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DesignLink"}
         "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/exhibition-orders/{id}:
     get:
@@ -2457,8 +2637,8 @@ paths:
     get:
       tags: [Exhibitions]
       summary: "The customer saved for a number (stall roles)"
-      description: "For prefilling a returning customer. 404 when the number is not in the list."
-      parameters: [{name: country_code, in: query, schema: {type: string, example: "91"}}, {name: mobile, in: query, required: true, schema: {type: string}}]
+      description: "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. It also carries their history for reception: the 3 newest `last_remarks` ([{body, by, exhibition_name, at}], the automatic note about a skipped WhatsApp code left out), `liked_designs` ([{code, name}]) and the 5 newest `recent_orders` ([{id, number, status, created_at, exhibition_name, pieces, items}], items reading like \"Lakshmiji-1-1 × 2 999, Ganesh-1-1 × 1 22K\"; no prices). 404 when the number is not in the list."
+      parameters: [{name: country_code, in: query, schema: {type: string, example: "91"}}, {name: mobile, in: query, required: true, schema: {type: string}}, {name: exhibition_id, in: query, schema: {type: integer, format: int64}}]
       responses:
         "200":
           description: OK
@@ -2466,6 +2646,17 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Customer"}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/cities:
+    get:
+      tags: [Exhibitions]
+      summary: "Cities already saved on customers, for the city field's suggestions (stall roles)"
+      description: "Up to 500 cities, the most used first. Spellings that differ only in capitals or spaces count as one, shown the way they were typed most often."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}, example: ["Rajkot", "Surat", "Ahmedabad"]}
   /api/v1/customers/otp:
     post:
       tags: [Exhibitions]
@@ -2577,6 +2768,27 @@ paths:
             application/json:
               schema: {type: object, properties: {headings: {type: array, items: {type: string}}, guess: {type: object}, rows: {type: integer}, new: {type: integer}, updated: {type: integer}, problems: {type: array, items: {type: object, properties: {line: {type: integer}, message: {type: string}}}}, preview: {type: array, items: {type: object}}, committed: {type: boolean}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/customers/{id}/mobile:
+    put:
+      tags: [Exhibitions]
+      summary: "Correct a saved customer's mobile number (only the admin logins named in CUSTOMER_MOBILE_EDITORS)"
+      description: "Cleans the number like any other (India: 10 digits starting 6 to 9). 409 when it is another customer's number or a shop number. The new number counts as not checked: the WhatsApp check, WhatsApp status and staff check are cleared, messages still queued for the old number are skipped, and a remark records the change. The same number again changes nothing."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [mobile], properties: {country_code: {type: string, example: "91"}, mobile: {type: string}}}
+      responses:
+        "200":
+          description: The customer with the new number
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Customer"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/customers/{id}/opt-out:
     put:
       tags: [Exhibitions]
@@ -2782,6 +2994,52 @@ paths:
             application/json:
               schema: {type: object, properties: {otp_proof: {type: string, description: "Send with the form or the new customer; works once, for 30 minutes"}, known: {type: object, nullable: true, description: "Visitor form only: the details saved for this number", properties: {name: {type: string}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/public/pick/{token}:
+    get:
+      tags: [Exhibitions]
+      summary: "A visitor's design link (no login)"
+      description: "The designs to pick from and the alloys. An expired, turned off or unknown link answers 404 with one message for all three."
+      security: []
+      parameters: [{name: token, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exhibition: {type: string}
+                  name: {type: string}
+                  expires_at: {type: string, format: date-time}
+                  alloys: {type: array, items: {type: string}}
+                  requests: {type: integer}
+                  max_requests: {type: integer}
+                  designs: {type: array, items: {type: object, properties: {code: {type: string}, name: {type: string}, size: {type: string}, category: {type: string}, locked_alloy: {type: string}, photo_url: {type: string}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {description: Too many requests}
+  /api/v1/public/pick/{token}/order:
+    post:
+      tags: [Exhibitions]
+      summary: "Send the visitor's cart as an order request (no login)"
+      description: "Becomes an exhibition order with status `requested`, for staff to confirm. Only designs on the link, and alloys from the list; at most 5 requests per link."
+      security: []
+      parameters: [{name: token, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {notes: {type: string, maxLength: 500}, lines: {type: array, items: {type: object, required: [design_code, pieces, purity], properties: {design_code: {type: string}, pieces: {type: integer, minimum: 1}, purity: {type: string}}}}}}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, properties: {number: {type: string}, pieces: {type: integer}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {description: Too many requests}
   /api/v1/public/visit/{token}:
     get:
       tags: [Exhibitions]
@@ -3798,23 +4056,27 @@ components:
       properties:
         customer_id: {type: integer, format: int64}
         notes: {type: string}
-        status: {type: string, enum: [asked, dropped], description: "PUT only"}
+        status: {type: string, enum: [asked, dropped], description: "PUT only. asked also confirms a visitor's request."}
         lines:
           type: array
           items:
             type: object
-            required: [design_code, pieces, purity]
+            required: [pieces, purity]
             properties:
-              design_code: {type: string, example: Lakshmiji-1-1}
+              design_code: {type: string, example: Lakshmiji-1-1, description: "Empty only with photo_key: a photo item waiting for its design code"}
               pieces: {type: integer, minimum: 1}
               purity: {type: string, example: "999"}
               size: {type: string, description: "Empty takes the design's default size"}
+              photo_key: {type: string, description: "A photo from POST /exhibitions/{id}/order-photos, of this exhibition"}
+              notes: {type: string, maxLength: 500}
     ExhibitionOrder:
       type: object
       properties:
         id: {type: integer, format: int64}
         number: {type: string, example: EXO-0001}
-        status: {type: string, enum: [asked, dropped]}
+        status: {type: string, enum: [asked, dropped, requested], description: "requested: sent by the visitor from their design link, waiting for staff to confirm"}
+        needs_design: {type: integer, description: "Photo lines still without a design code; such an order must be matched before it goes to the factory"}
+        from_link: {type: boolean}
         notes: {type: string}
         exhibition_id: {type: integer, format: int64}
         exhibition_name: {type: string}
@@ -3832,4 +4094,25 @@ components:
               design_name: {type: string}
               pieces: {type: integer}
               purity: {type: string}
+              size: {type: string}
+              photo_key: {type: string}
+              photo_url: {type: string}
+              notes: {type: string}
+              needs_design: {type: boolean}
         messages: {type: array, items: {type: object}}
+    DesignLink:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        exhibition_id: {type: integer, format: int64}
+        exhibition_name: {type: string}
+        category_ids: {type: array, items: {type: integer, format: int64}}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time, nullable: true}
+        opened_at: {type: string, format: date-time, nullable: true}
+        opens: {type: integer}
+        requests: {type: integer}
+        active: {type: boolean}
+        created_at: {type: string, format: date-time}
+        path: {type: string, description: "/pick/<token>, only in the answer that makes the link"}
+        url: {type: string, description: "The same with the public base address, when it is set"}

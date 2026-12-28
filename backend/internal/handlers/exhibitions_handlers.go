@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/rpsoftech/cad-portal/backend/internal/auth"
 	"github.com/rpsoftech/cad-portal/backend/internal/export"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 )
@@ -31,6 +33,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/whatsapp/bulk/:batch/cancel", admin, h.cancelBulk)
 	v1.GET("/whatsapp/log", admin, h.whatsappLog)
 	v1.GET("/exhibitions", stall, h.listExhibitions)
+	v1.GET("/exhibitions/current", stall, h.currentExhibition)
 	v1.POST("/exhibitions", admin, h.createExhibition)
 	v1.GET("/exhibitions/:id", stall, h.getExhibition)
 	v1.PUT("/exhibitions/:id", admin, h.updateExhibition)
@@ -40,14 +43,22 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.DELETE("/exhibitions/:id/contact-card", admin, h.clearExhibitionContactFile)
 	v1.PUT("/exhibitions/:id/messages", admin, h.updateExhibitionMessages)
 	v1.GET("/exhibitions/:id/visitor-poster.pdf", stall, h.visitorPoster)
+	v1.GET("/exhibitions/:id/stall-assets", stall, h.exhibitionStallAssets)
+	v1.POST("/exhibitions/:id/stall-assets", admin, h.addExhibitionStallAsset)
+	v1.GET("/stall-assets", admin, h.defaultStallAssets)
+	v1.POST("/stall-assets", admin, h.addDefaultStallAsset)
+	v1.DELETE("/stall-assets/:id", admin, h.deleteStallAsset)
 	v1.GET("/exhibitions/:id/top-designs", stall, h.topDesigns)
+	v1.GET("/exhibitions/:id/day-stats", stall, h.dayStats)
 	v1.POST("/exhibitions/:id/top-designs/send", admin, h.sendTopDesigns)
 	v1.GET("/exhibitions/:id/backup-slips.pdf", stall, h.backupSlips)
 	v1.GET("/exhibitions/:id/visitors", stall, h.listVisitors)
+	v1.POST("/exhibitions/:id/visitors/:customer_id", stall, h.markVisit)
 	v1.PUT("/exhibitions/:id/visitors/:customer_id/interest", stall, h.setVisitInterest)
 	v1.GET("/exhibitions/:id/orders", stall, h.listExOrders)
 	v1.POST("/exhibitions/:id/orders", stall, h.createExOrder)
 	v1.GET("/exhibitions/:id/orders.pdf", stall, h.exOrdersDayPDF)
+	v1.POST("/exhibitions/:id/order-photos", stall, h.addOrderPhoto)
 	v1.GET("/exhibition-orders/:id", stall, h.getExOrder)
 	v1.PUT("/exhibition-orders/:id", stall, h.updateExOrder)
 	v1.GET("/exhibition-orders/:id/slip.pdf", stall, h.exOrderSlip)
@@ -58,12 +69,14 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.GET("/stall/designs", stall, h.stallDesigns)
 	v1.GET("/customers", stall, h.listCustomers)
 	v1.GET("/customers/lookup", stall, h.lookupCustomer)
+	v1.GET("/customers/cities", stall, h.customerCities)
 	v1.POST("/customers/otp", stall, h.staffSendOTP)
 	v1.POST("/customers/otp/check", stall, h.staffCheckOTP)
 	v1.POST("/customers", stall, h.addCustomer)
 	v1.POST("/customers/import", admin, h.importCustomers)
 	v1.GET("/customers/:id", stall, h.getCustomer)
 	v1.PUT("/customers/:id", stall, h.updateCustomer)
+	v1.PUT("/customers/:id/mobile", admin, h.changeCustomerMobile) // Keyur, Dec 26: only his own login
 	v1.POST("/customers/:id/remarks", stall, h.addRemark)
 	v1.PUT("/customers/:id/opt-out", stall, h.setOptOut)
 	v1.PUT("/customers/:id/staff-check", stall, h.setStaffCheck)
@@ -75,6 +88,9 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/customers/:id/liked/send", stall, h.sendLikedDesigns)
 	v1.PUT("/customers/:id/contacts/:cid", stall, h.updateContact)
 	v1.DELETE("/customers/:id/contacts/:cid", stall, h.deleteContact)
+	v1.GET("/customers/:id/design-links", stall, h.customerDesignLinks)
+	v1.POST("/customers/:id/design-links", stall, h.createDesignLink)
+	v1.POST("/design-links/:id/revoke", stall, h.revokeDesignLink)
 
 	// The visitor form: no login, only adds, never shows a customer. Limited per client address here
 	// as well as in the web container.
@@ -82,6 +98,68 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	v1.POST("/public/visit/:token", h.visitLimiter().middleware(), h.submitVisit)
 	v1.POST("/public/visit/:token/otp", h.visitLimiter().middleware(), h.visitorSendOTP)
 	v1.POST("/public/visit/:token/otp/check", h.visitLimiter().middleware(), h.visitorCheckOTP)
+
+	// A visitor's own design link: no login; the token in the address is the key, and it expires.
+	v1.GET("/public/pick/:token", h.visitLimiter().middleware(), h.openDesignLink)
+	v1.POST("/public/pick/:token/order", h.visitLimiter().middleware(), h.sendLinkOrder)
+}
+
+// ---------- Design links ----------
+
+func (h *H) customerDesignLinks(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.CustomerDesignLinks(c, id, time.Now())
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) createDesignLink(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxJSONBody)
+	var in service.DesignLinkInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.CreateDesignLink(c, id, in, uid(c), time.Now())
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "design link "+idStr(out.ID))
+	}
+	respond(c, http.StatusCreated, out, err)
+}
+
+func (h *H) revokeDesignLink(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.RevokeDesignLink(c, id, time.Now())
+	if err == nil {
+		auditNote(c, "design_link", idStr(id), "turned off")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) openDesignLink(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	out, err := h.S.OpenDesignLink(c, c.Param("token"), time.Now())
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) sendLinkOrder(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10) // a cart of a few hundred lines
+	var in service.LinkOrderInput
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.SendLinkOrder(c, c.Param("token"), in, time.Now())
+	respond(c, http.StatusCreated, out, err)
 }
 
 // ---------- WhatsApp codes ----------
@@ -126,7 +204,22 @@ func (h *H) staffCheckOTP(c *gin.Context) {
 }
 
 func (h *H) lookupCustomer(c *gin.Context) {
-	out, err := h.S.FindCustomerByPhone(c, c.Query("country_code"), c.Query("mobile"))
+	var eid int64
+	if v := c.Query("exhibition_id"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			badRequest(c, "invalid exhibition_id")
+			return
+		}
+		eid = n
+	}
+	out, err := h.S.LookupVisitor(c, c.Query("country_code"), c.Query("mobile"), eid)
+	respond(c, http.StatusOK, out, err)
+}
+
+// customerCities lists the cities already saved on customers, for the city field's suggestions.
+func (h *H) customerCities(c *gin.Context) {
+	out, err := h.S.CustomerCities(c)
 	respond(c, http.StatusOK, out, err)
 }
 
@@ -155,6 +248,22 @@ func (h *H) createExhibition(c *gin.Context) {
 		auditNote(c, "exhibition", idStr(out.ID), out.Name)
 	}
 	respond(c, http.StatusCreated, out, err)
+}
+
+// currentExhibition is the exhibition on today (404 when none), which reception's add form offers to tick.
+func (h *H) currentExhibition(c *gin.Context) {
+	out, err := h.S.CurrentExhibition(c, time.Now())
+	respond(c, http.StatusOK, out, err)
+}
+
+// dayStats is reception's "today" counter: day (2026-12-26) or every day when empty.
+func (h *H) dayStats(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.ExhibitionDayStats(c, id, c.Query("day"))
+	respond(c, http.StatusOK, out, err)
 }
 
 func (h *H) getExhibition(c *gin.Context) {
@@ -234,6 +343,21 @@ func (h *H) listVisitors(c *gin.Context) {
 		return
 	}
 	out, err := h.S.ListExhibitionVisitors(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+// markVisit records a saved customer as a visitor of this exhibition (reception's "Mark today's visit").
+func (h *H) markVisit(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	cid, err := strconv.ParseInt(c.Param("customer_id"), 10, 64)
+	if err != nil || cid <= 0 {
+		badRequest(c, "invalid customer id")
+		return
+	}
+	out, err := h.S.MarkVisit(c, id, cid, uid(c))
 	respond(c, http.StatusOK, out, err)
 }
 
@@ -320,6 +444,21 @@ func (h *H) autoSendOrder(id, by int64) {
 	}
 }
 
+// addOrderPhoto takes a photo of a piece for an order line as the raw body.
+func (h *H) addOrderPhoto(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20+1))
+	if err != nil {
+		badRequest(c, "the photo must be at most 8 MB")
+		return
+	}
+	out, err := h.S.AddOrderPhoto(c, id, data, uid(c))
+	respond(c, http.StatusCreated, out, err)
+}
+
 func (h *H) getExOrder(c *gin.Context) {
 	id, ok := idParam(c)
 	if !ok {
@@ -346,13 +485,23 @@ func (h *H) updateExOrder(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
+// slipPDF draws an order's slip with a photo per line: the photo taken at the stall when the line has
+// one, else the design's cover.
 func (h *H) slipPDF(ctx context.Context, d service.ExOrderDetail) ([]byte, error) {
-	photos := map[int64][]byte{}
+	photos := map[int32][]byte{}
+	designs := map[int64][]byte{}
 	for _, l := range d.Lines {
+		if b := h.S.OrderLinePhoto(ctx, l.PhotoKey); b != nil {
+			photos[l.Position] = b
+			continue
+		}
 		if l.DesignID != nil {
-			if _, done := photos[*l.DesignID]; !done {
-				photos[*l.DesignID] = h.S.DesignPhoto(ctx, *l.DesignID)
+			b, done := designs[*l.DesignID]
+			if !done {
+				b = h.S.DesignPhoto(ctx, *l.DesignID)
+				designs[*l.DesignID] = b
 			}
+			photos[l.Position] = b
 		}
 	}
 	return export.RenderExOrderSlip(d, photos, printedAt())
@@ -569,7 +718,8 @@ func (h *H) cancelBulk(c *gin.Context) {
 
 func (h *H) whatsappStatus(c *gin.Context) {
 	on := h.S.WhatsAppEnabled(c)
-	c.JSON(http.StatusOK, gin.H{"enabled": on, "staff_otp_required": on && h.S.StaffOTPRequired(c)})
+	c.JSON(http.StatusOK, gin.H{"enabled": on, "staff_otp_required": on && h.S.StaffOTPRequired(c),
+		"can_change_mobile": h.mayChangeMobile(c)})
 }
 
 // ---------- Customers ----------
@@ -641,6 +791,45 @@ func (h *H) updateCustomer(c *gin.Context) {
 	out, err := h.S.UpdateCustomer(c, id, in)
 	if err == nil {
 		auditNote(c, "customer", idStr(id), "")
+	}
+	respond(c, http.StatusOK, out, err)
+}
+
+// mayChangeMobile: the caller is an admin whose sign-in email is named in CUSTOMER_MOBILE_EDITORS.
+func (h *H) mayChangeMobile(c *gin.Context) bool {
+	if auth.RoleFrom(c) != auth.Admin || len(h.MobileEditors) == 0 {
+		return false
+	}
+	id, err := strconv.ParseInt(auth.UserIDFrom(c), 10, 64)
+	if err != nil {
+		return false
+	}
+	u, err := h.S.GetUser(c, id)
+	return err == nil && slices.Contains(h.MobileEditors, strings.ToLower(u.Email))
+}
+
+// changeCustomerMobile corrects a customer's number: only the admin logins named in
+// CUSTOMER_MOBILE_EDITORS (Keyur, Dec 26: "limit it to me").
+func (h *H) changeCustomerMobile(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	if !h.mayChangeMobile(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only the login named on the server (CUSTOMER_MOBILE_EDITORS) can change a customer's mobile number"})
+		return
+	}
+	var in struct {
+		CountryCode string `json:"country_code"`
+		Mobile      string `json:"mobile"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.ChangeCustomerPhone(c, id, in.CountryCode, in.Mobile, uid(c))
+	if err == nil {
+		auditNote(c, "customer", idStr(id), "mobile number changed")
 	}
 	respond(c, http.StatusOK, out, err)
 }
@@ -1110,4 +1299,56 @@ func (h *H) updateSettings(c *gin.Context) {
 		auditNote(c, "settings", "exhibitions", strings.Join(changed, ", "))
 	}
 	respond(c, http.StatusOK, out, err)
+}
+
+// ---------- Stall pictures (labelled images reception shows visitors) ----------
+
+func (h *H) exhibitionStallAssets(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.S.ExhibitionStallAssets(c, id)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) defaultStallAssets(c *gin.Context) {
+	out, err := h.S.DefaultStallAssets(c)
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) addExhibitionStallAsset(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	h.addStallAsset(c, id)
+}
+
+func (h *H) addDefaultStallAsset(c *gin.Context) { h.addStallAsset(c, 0) }
+
+// addStallAsset takes the picture as the raw body and its label in ?title=.
+func (h *H) addStallAsset(c *gin.Context, exhibitionID int64) {
+	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20+1))
+	if err != nil {
+		badRequest(c, "the picture must be at most 8 MB")
+		return
+	}
+	out, err := h.S.AddStallAsset(c, service.StallAssetInput{ExhibitionID: exhibitionID, Title: c.Query("title"), Data: data}, uid(c))
+	if err == nil {
+		auditNote(c, "stall_asset", idStr(out.ID), "added "+out.Title)
+	}
+	respond(c, http.StatusCreated, out, err)
+}
+
+func (h *H) deleteStallAsset(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	err := h.S.DeleteStallAsset(c, id)
+	if err == nil {
+		auditNote(c, "stall_asset", idStr(id), "removed")
+	}
+	respond(c, http.StatusOK, gin.H{"deleted": true}, err)
 }

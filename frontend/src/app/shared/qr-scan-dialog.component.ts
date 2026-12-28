@@ -25,6 +25,36 @@ interface CanvasReader {
   decodeFromCanvas(canvas: HTMLCanvasElement): { getText(): string };
 }
 
+/**
+ * Whether the page itself may use the camera (the server's Permissions-Policy header), where the browser can
+ * say; null where it cannot (Safari, Firefox).
+ */
+export function pageMayUseCamera(): boolean | null {
+  const policy = (document as { permissionsPolicy?: { allowsFeature?: (f: string) => boolean } })
+    .permissionsPolicy;
+  return typeof policy?.allowsFeature === 'function' ? policy.allowsFeature('camera') : null;
+}
+
+/** What to tell staff when the camera does not start, with the browser's own reason name for support. */
+export function cameraErrorText(e: unknown, pageAllowed: boolean | null): string {
+  const name = (e as { name?: string } | null)?.name || 'Error';
+  if (pageAllowed === false)
+    return `This portal page is not allowed to use the camera (set on the server, not on the phone). Type the code instead. (${name})`;
+  switch (name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return `The camera was not allowed. Allow it for this site in the browser settings, then try again. (${name})`;
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return `No camera was found that could be used. Type the code instead. (${name})`;
+    case 'NotReadableError':
+    case 'AbortError':
+      return `The camera is busy or could not be started. Close other apps using it, then try again. (${name})`;
+    default:
+      return `The camera could not be started. Type the code instead. (${name})`;
+  }
+}
+
 /** The aiming square's side, as a share of the camera frame's height; the scanner reads only that square. */
 export const AIM_SHARE = 0.8;
 
@@ -46,10 +76,7 @@ export const SCAN_EVERY_MS = 60;
 
 /** The back camera, asking for a sharp picture and continuous focus where the camera offers them. */
 async function cameraStream(): Promise<MediaStream> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-    audio: false,
-  });
+  const stream = await openCamera(navigator.mediaDevices);
   try {
     await stream
       .getVideoTracks()[0]
@@ -58,6 +85,30 @@ async function cameraStream(): Promise<MediaStream> {
     // not every camera takes it
   }
   return stream;
+}
+
+/**
+ * Opens the back camera at a sharp size; a camera that cannot give that (some Android phones) is opened again
+ * asking only for the back camera. A refusal (not allowed) is not retried.
+ */
+export async function openCamera(
+  devices: Pick<MediaDevices, 'getUserMedia'>,
+): Promise<MediaStream> {
+  try {
+    return await devices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+  } catch (e) {
+    const name = (e as { name?: string } | null)?.name;
+    if (name !== 'OverconstrainedError' && name !== 'NotReadableError' && name !== 'AbortError')
+      throw e;
+    return devices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  }
 }
 
 /** A short beep and buzz, so staff know the tag was read without looking. */
@@ -200,12 +251,7 @@ export class QrScanDialogComponent implements AfterViewInit, OnDestroy {
       };
       void tick();
     } catch (e) {
-      const name = (e as { name?: string })?.name;
-      this.error.set(
-        name === 'NotAllowedError'
-          ? 'The camera was not allowed. Allow it for this site in the browser settings, then try again.'
-          : 'The camera could not be started. Type the code instead.',
-      );
+      this.error.set(cameraErrorText(e, pageMayUseCamera()));
     }
   }
 

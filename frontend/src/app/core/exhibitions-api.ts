@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
@@ -92,6 +92,69 @@ export interface Customer {
   created_at: string;
   /** Only when adding: the mobile number was already in the list (the record was not changed). */
   existing?: boolean;
+  /** Only from the phone lookup: the number is one of this shop's other numbers, not its own. */
+  matched_contact?: { name: string; role: string };
+  /** Set when a visiting card photo is saved (empty when none). */
+  card_photo_key?: string;
+  /** Only from the phone lookup: the shop's other numbers. */
+  contacts?: ContactNumber[];
+  /** Only from the phone lookup with an exhibition: already marked as its visitor. */
+  visited?: boolean;
+  /** Only from the phone lookup: the newest remarks, newest first. */
+  last_remarks?: { body: string; by: string; exhibition_name: string; at: string }[];
+  /** Only from the phone lookup: designs they liked. */
+  liked_designs?: { code: string; name: string }[];
+  /** Only from the phone lookup: their newest orders and what was asked for (no prices). */
+  recent_orders?: OrderSummary[];
+}
+
+/** A customer's order as the reception summary shows it. */
+export interface OrderSummary {
+  id: number;
+  number: string;
+  status: 'asked' | 'dropped';
+  created_at: string;
+  exhibition_name: string;
+  pieces: number;
+  /** "Lakshmiji-1-1 × 2 999, Ganesh-1-1 × 1 22K" */
+  items: string;
+}
+
+/** A labelled picture reception shows visitors (a QR code for the group, the contact card, a chat). */
+export interface StallAsset {
+  id: number;
+  exhibition_id?: number;
+  title: string;
+  /** Shown at every exhibition. */
+  default: boolean;
+  /** Shows the picture for a while. */
+  view_url: string;
+}
+
+/** Reception's today counter for an exhibition (day "" counts every day). */
+export interface DayStats {
+  day: string;
+  visitors: number;
+  new_visitors: number;
+  returning: number;
+  interested: number;
+  no_card: number;
+  orders: number;
+  pieces: number;
+}
+
+/** One of a shop's other numbers, as the reception summary shows it. */
+export interface ContactNumber {
+  name: string;
+  role: string;
+  country_code: string;
+  mobile: string;
+}
+
+/** The answer to marking a visit: already is true when the customer was marked before. */
+export interface VisitMarked {
+  customer: Customer;
+  already: boolean;
 }
 
 export interface CustomerInput {
@@ -122,6 +185,8 @@ export interface Visitor {
   shop_name: string;
   customer_type: CustomerType;
   whatsapp_consent: boolean;
+  /** A visiting card photo is saved. */
+  has_card_photo: boolean;
   orders: number;
 }
 
@@ -131,6 +196,9 @@ export interface ExOrderLineInput {
   purity: string;
   /** Empty takes the design's default size. */
   size?: string;
+  /** A photo of the piece taken at the stall; with no design code the line waits for its code. */
+  photo_key?: string;
+  notes?: string;
 }
 
 export interface ExOrderLine extends ExOrderLineInput {
@@ -138,6 +206,54 @@ export interface ExOrderLine extends ExOrderLineInput {
   position: number;
   design_id: number | null;
   design_name: string;
+  photo_url?: string;
+  notes: string;
+  /** A photo item with no design code yet: it must be matched before the order goes to the factory. */
+  needs_design: boolean;
+}
+
+/** A design as the visitor sees it on their link: no prices or weights. */
+export interface PickDesign {
+  code: string;
+  name: string;
+  size: string;
+  category: string;
+  locked_alloy?: string;
+  photo_url?: string;
+}
+
+/** The visitor's design link page. */
+export interface PublicPick {
+  exhibition: string;
+  name: string;
+  expires_at: string;
+  alloys: string[];
+  designs: PickDesign[];
+  requests: number;
+  max_requests: number;
+}
+
+/** A photo of a piece taken for an order line. */
+export interface OrderPhoto {
+  key: string;
+  view_url: string;
+}
+
+/** A visitor's own link to pick designs (as staff see it). path is only there when it was just made. */
+export interface DesignLink {
+  id: number;
+  exhibition_id: number;
+  exhibition_name?: string;
+  category_ids: number[];
+  expires_at: string;
+  revoked_at?: string;
+  opened_at?: string;
+  opens: number;
+  requests: number;
+  active: boolean;
+  created_at: string;
+  path?: string;
+  url?: string;
 }
 
 export interface WhatsAppMessage {
@@ -150,10 +266,16 @@ export interface WhatsAppMessage {
   sent_by_name: string;
 }
 
+/** requested: sent by the visitor from their design link, waiting for staff to confirm. */
+export type ExOrderStatus = 'asked' | 'dropped' | 'requested';
+
 export interface ExOrder {
   id: number;
   number: string;
-  status: 'asked' | 'dropped';
+  status: ExOrderStatus;
+  /** Photo lines still without a design code. */
+  needs_design: number;
+  from_link: boolean;
   notes: string;
   exhibition_id: number;
   exhibition_name: string;
@@ -171,7 +293,8 @@ export interface ExOrder {
 export interface ExOrderRow {
   id: number;
   number: string;
-  status: 'asked' | 'dropped';
+  status: ExOrderStatus;
+  needs_design: number;
   notes: string;
   customer_id: number;
   customer_name: string;
@@ -388,6 +511,53 @@ export class ExhibitionsApi {
   visitorPoster(id: number): Observable<Blob> {
     return this.http.get(`${BASE}/exhibitions/${id}/visitor-poster.pdf`, { responseType: 'blob' });
   }
+  /** The pictures reception can show at this exhibition: its own, then the defaults. */
+  /** A photo of a piece for an order line, for a design not on the portal yet. */
+  addOrderPhoto(exhibitionId: number, file: Blob): Observable<OrderPhoto> {
+    return this.http.post<OrderPhoto>(`${BASE}/exhibitions/${exhibitionId}/order-photos`, file, {
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    });
+  }
+  designLinks(customerId: number): Observable<DesignLink[]> {
+    return this.http.get<DesignLink[]>(`${BASE}/customers/${customerId}/design-links`);
+  }
+  makeDesignLink(
+    customerId: number,
+    body: { exhibition_id: number; category_ids: number[]; days: number },
+  ): Observable<DesignLink> {
+    return this.http.post<DesignLink>(`${BASE}/customers/${customerId}/design-links`, body);
+  }
+  revokeDesignLink(id: number): Observable<DesignLink> {
+    return this.http.post<DesignLink>(`${BASE}/design-links/${id}/revoke`, {});
+  }
+  stallAssets(id: number): Observable<StallAsset[]> {
+    return this.http.get<StallAsset[]>(`${BASE}/exhibitions/${id}/stall-assets`);
+  }
+  /** Admin: add a labelled picture for this exhibition, or for every exhibition when id is 0. */
+  addStallAsset(id: number, title: string, file: Blob): Observable<HttpEvent<StallAsset>> {
+    const url = id > 0 ? `${BASE}/exhibitions/${id}/stall-assets` : `${BASE}/stall-assets`;
+    return this.http.post<StallAsset>(url, file, {
+      params: new HttpParams().set('title', title),
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      reportProgress: true,
+      observe: 'events',
+    });
+  }
+  deleteStallAsset(id: number): Observable<unknown> {
+    return this.http.delete(`${BASE}/stall-assets/${id}`);
+  }
+  dayStats(id: number, day = ''): Observable<DayStats> {
+    const params = new HttpParams().set('day', day);
+    return this.http.get<DayStats>(`${BASE}/exhibitions/${id}/day-stats`, { params });
+  }
+  /** The exhibition on today (a 404 when none is on). */
+  current(): Observable<Exhibition> {
+    return this.http.get<Exhibition>(`${BASE}/exhibitions/current`);
+  }
+  /** Mark a saved customer as a visitor of this exhibition; their details are not changed. */
+  markVisit(id: number, customerId: number): Observable<VisitMarked> {
+    return this.http.post<VisitMarked>(`${BASE}/exhibitions/${id}/visitors/${customerId}`, {});
+  }
   visitors(id: number): Observable<Visitor[]> {
     return this.http.get<Visitor[]>(`${BASE}/exhibitions/${id}/visitors`);
   }
@@ -431,10 +601,17 @@ export class ExhibitionsApi {
   sendWhatsApp(id: number, again = false): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibition-orders/${id}/whatsapp`, { again });
   }
-  whatsappStatus(): Observable<{ enabled: boolean; staff_otp_required?: boolean }> {
-    return this.http.get<{ enabled: boolean; staff_otp_required?: boolean }>(
-      `${BASE}/whatsapp/status`,
-    );
+  whatsappStatus(): Observable<{
+    enabled: boolean;
+    staff_otp_required?: boolean;
+    /** This login may correct a saved customer's mobile number (named on the server). */
+    can_change_mobile?: boolean;
+  }> {
+    return this.http.get<{
+      enabled: boolean;
+      staff_otp_required?: boolean;
+      can_change_mobile?: boolean;
+    }>(`${BASE}/whatsapp/status`);
   }
   /** Queues an exhibition's welcome for a customer; again repeats one that already went. */
   sendWelcome(
@@ -523,9 +700,12 @@ export class ExhibitionsApi {
   setStaffCheck(id: number, staff_checked: boolean): Observable<Customer> {
     return this.http.put<Customer>(`${BASE}/customers/${id}/staff-check`, { staff_checked });
   }
-  uploadCardPhoto(id: number, file: Blob): Observable<Customer> {
+  /** Sends a visiting card photo, reporting upload progress (HttpEventType.UploadProgress events). */
+  uploadCardPhoto(id: number, file: Blob): Observable<HttpEvent<Customer>> {
     return this.http.put<Customer>(`${BASE}/customers/${id}/card-photo`, file, {
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      reportProgress: true,
+      observe: 'events',
     });
   }
   likedDesigns(id: number): Observable<LikedDesign[]> {
@@ -601,6 +781,10 @@ export class ExhibitionsApi {
   updateCustomer(id: number, body: CustomerInput): Observable<Customer> {
     return this.http.put<Customer>(`${BASE}/customers/${id}`, body);
   }
+  /** Admin only: correct a saved customer's mobile number (it then counts as not checked). */
+  changeCustomerMobile(id: number, country_code: string, mobile: string): Observable<Customer> {
+    return this.http.put<Customer>(`${BASE}/customers/${id}/mobile`, { country_code, mobile });
+  }
   addRemark(id: number, body: string, exhibitionId = 0): Observable<unknown> {
     return this.http.post(`${BASE}/customers/${id}/remarks`, { body, exhibition_id: exhibitionId });
   }
@@ -647,10 +831,28 @@ export class ExhibitionsApi {
       code,
     });
   }
-  /** The customer saved for this number, or a 404. */
-  lookupCustomer(country_code: string, mobile: string): Observable<Customer> {
-    const params = new HttpParams().set('country_code', country_code).set('mobile', mobile);
+  /** Cities already saved on customers, most used first, for the city field's suggestions. */
+  customerCities(): Observable<string[]> {
+    return this.http.get<string[]>(`${BASE}/customers/cities`);
+  }
+  /** The customer saved for this number, or a 404. With an exhibition, visited says whether they are marked. */
+  lookupCustomer(country_code: string, mobile: string, exhibitionId = 0): Observable<Customer> {
+    let params = new HttpParams().set('country_code', country_code).set('mobile', mobile);
+    if (exhibitionId > 0) params = params.set('exhibition_id', exhibitionId);
     return this.http.get<Customer>(`${BASE}/customers/lookup`, { params });
+  }
+  /** A visitor's own design link (no login). */
+  publicPick(token: string): Observable<PublicPick> {
+    return this.http.get<PublicPick>(`${BASE}/public/pick/${encodeURIComponent(token)}`);
+  }
+  sendPickOrder(
+    token: string,
+    body: { notes: string; lines: { design_code: string; pieces: number; purity: string }[] },
+  ): Observable<{ number: string; pieces: number }> {
+    return this.http.post<{ number: string; pieces: number }>(
+      `${BASE}/public/pick/${encodeURIComponent(token)}/order`,
+      body,
+    );
   }
   publicVisit(token: string): Observable<PublicExhibition> {
     return this.http.get<PublicExhibition>(`${BASE}/public/visit/${encodeURIComponent(token)}`);

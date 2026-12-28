@@ -42,6 +42,9 @@ type H struct {
 	// IdleTimeoutMinutes is told to the web app (GET /auth/config), which signs the user out after this
 	// long without activity. 0 = never. The server does not enforce it: the token expiry does.
 	IdleTimeoutMinutes int
+	// MobileEditors are the sign-in emails (lower case) of the admins who may correct a customer's mobile
+	// number (CUSTOMER_MOBILE_EDITORS). Empty means nobody may.
+	MobileEditors []string
 	// MaxUploadBytes caps a single CAD upload (0 = DefaultMaxUploadBytes).
 	MaxUploadBytes int64
 	// LocalFiles, when set (development storage), serves signed download links.
@@ -945,7 +948,7 @@ func (h *H) serveLocalFile(c *gin.Context) {
 		// A photo or video shown in the page: plain bytes, with range support for video.
 		hd.Set("Content-Type", ct)
 		hd.Set("Content-Disposition", "inline")
-		hd.Set("Cache-Control", "private, max-age=3600")
+		hd.Set("Cache-Control", "private, max-age=7200, immutable") // the link stays the same for a window
 	} else {
 		hd.Set("Content-Type", "application/octet-stream")
 		hd.Set("Content-Encoding", "gzip")

@@ -136,6 +136,16 @@ func TestIdleTimeoutMinutes(t *testing.T) {
 	}
 }
 
+func TestEmailList(t *testing.T) {
+	got := emailList(" Keyur@Example.com, ,b@x.in ")
+	if len(got) != 2 || got[0] != "keyur@example.com" || got[1] != "b@x.in" {
+		t.Errorf("emailList = %q", got)
+	}
+	if emailList("") != nil {
+		t.Error("an empty setting names nobody")
+	}
+}
+
 func TestSessionDuration(t *testing.T) {
 	for in, want := range map[string]time.Duration{"": 8 * time.Hour, "1": time.Hour, "12": 12 * time.Hour, "720": 720 * time.Hour} {
 		if got, err := sessionDuration(in); err != nil || got != want {

@@ -11,6 +11,8 @@ describe('unsentReason', () => {
   it('says nothing once the slip was sent, or for a dropped order', () => {
     expect(unsentReason(order({ whatsapp_sent_at: '2026-12-26T04:00:00Z' }), true)).toBe('');
     expect(unsentReason(order({ status: 'dropped' }), true)).toBe('');
+    // A visitor's request is not confirmed yet, so there is no slip to send.
+    expect(unsentReason(order({ status: 'requested' }), true)).toBe('');
     expect(unsentReason(null, true)).toBe('');
   });
   it('points to the button when the slip has not gone', () => {

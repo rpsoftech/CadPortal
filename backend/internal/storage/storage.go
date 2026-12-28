@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -50,10 +51,18 @@ type Config struct {
 }
 
 type R2 struct {
+	nowFn    func() time.Time // the clock, for tests; nil is time.Now
 	bucket   string
 	client   *s3.Client
 	presign  *s3.PresignClient
 	uploader *manager.Uploader
+}
+
+func (r *R2) now() time.Time {
+	if r.nowFn != nil {
+		return r.nowFn()
+	}
+	return time.Now()
 }
 
 func NewR2(c Config) (*R2, error) {
@@ -175,13 +184,19 @@ func (r *R2) PutMedia(ctx context.Context, key, contentType string, body io.Read
 	return err
 }
 
+// PresignView returns a link that shows the object inline. Links asked for in the same window are the
+// same address, and the answer may be cached, so pictures load once per window (see viewcache.go).
 func (r *R2) PresignView(ctx context.Context, key, contentType string, ttl time.Duration) (string, error) {
+	at := viewWindow(r.now(), ttl)
 	req, err := r.presign.PresignGetObject(ctx, &s3.GetObjectInput{
 		Bucket:                     &r.bucket,
 		Key:                        &key,
 		ResponseContentType:        aws.String(contentType),
 		ResponseContentDisposition: aws.String("inline"),
-	}, s3.WithPresignExpires(ttl))
+		ResponseCacheControl:       aws.String(viewCacheControl(ttl)),
+	}, s3.WithPresignExpires(viewLife(ttl)), func(o *s3.PresignOptions) {
+		o.Presigner = fixedTimePresigner{inner: v4.NewSigner(), at: at}
+	})
 	if err != nil {
 		return "", err
 	}

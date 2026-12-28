@@ -185,3 +185,52 @@ func (s *Service) SendTopDesigns(ctx context.Context, exhibitionID int64, day st
 	out.Queued = true
 	return out, nil
 }
+
+// DayStats is the reception dashboard for one day of an exhibition (Day "" counts every day). Returning
+// visitors were already in the customer list before the day they were first marked here.
+type DayStats struct {
+	Day         string `json:"day"`
+	Visitors    int32  `json:"visitors"`
+	NewVisitors int32  `json:"new_visitors"`
+	Returning   int32  `json:"returning"`
+	Interested  int32  `json:"interested"`
+	NoCard      int32  `json:"no_card"`
+	Orders      int32  `json:"orders"`
+	Pieces      int32  `json:"pieces"`
+}
+
+// ExhibitionDayStats counts the day's visitors (new and returning), interested visitors, visitors still
+// without a visiting card photo, and orders with their pieces. Counts only: no prices, costing or weights.
+func (s *Service) ExhibitionDayStats(ctx context.Context, exhibitionID int64, day string) (DayStats, error) {
+	if _, err := s.Q.GetExhibition(ctx, exhibitionID); err != nil {
+		return DayStats{}, mapErr(err)
+	}
+	d, err := parseDueDate(day)
+	if err != nil {
+		return DayStats{}, invalid("day must be a date like 2026-12-26")
+	}
+	r, err := s.Q.ExhibitionDayStats(ctx, db.ExhibitionDayStatsParams{ExhibitionID: exhibitionID, Day: d, Tz: s.exhibitionTZ().String()})
+	if err != nil {
+		return DayStats{}, err
+	}
+	return DayStats{Day: day, Visitors: r.Visitors, NewVisitors: r.NewVisitors, Returning: r.Visitors - r.NewVisitors,
+		Interested: r.Interested, NoCard: r.NoCard, Orders: r.Orders, Pieces: r.Pieces}, nil
+}
+
+// customerCitiesLimit is how many cities the city field's suggestions carry.
+const customerCitiesLimit = 500
+
+// CustomerCities is the list of cities already saved on customers, for the staff form's suggestions
+// (Keyur, Dec 27: "show them the previous unique list of cities so they don't need to type"). Spellings
+// that differ only in capitals or spaces count as one, shown the way staff typed it most often.
+func (s *Service) CustomerCities(ctx context.Context) ([]string, error) {
+	rows, err := s.Q.CustomerCities(ctx, customerCitiesLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.City)
+	}
+	return out, nil
+}

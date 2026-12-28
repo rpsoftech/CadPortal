@@ -61,10 +61,12 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-0}
-      # A login lasts at most SESSION_HOURS (1 to 720); the web app signs a user out after
+      # A login token lasts SESSION_HOURS (1 to 720); while the person works the web app renews it, up to
+      # SESSION_MAX_HOURS after sign-in (1 to 2160, default 7 days). The web app signs a user out after
       # IDLE_TIMEOUT_MINUTES (0 to 1440, 0 = never) without activity, with a 60 second warning, and the
       # server ends a login that makes no request for that long plus 2 minutes.
       SESSION_HOURS: ${SESSION_HOURS:-8}
+      SESSION_MAX_HOURS: ${SESSION_MAX_HOURS:-168}
       IDLE_TIMEOUT_MINUTES: ${IDLE_TIMEOUT_MINUTES:-30}
       # Removed or replaced CAD files, photos and videos are kept this many days and can be restored;
       # 0 deletes them at once.
@@ -81,6 +83,9 @@ services:
       WHATSAPP_API_URL: ${WHATSAPP_API_URL:-}
       WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
       EXHIBITION_TZ: ${EXHIBITION_TZ:-}
+      # Sign-in emails of the admins who may correct a saved customer's mobile number (comma-separated).
+      # Empty means nobody can.
+      CUSTOMER_MOBILE_EDITORS: ${CUSTOMER_MOBILE_EDITORS:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_TLS: ${SMTP_TLS:-}

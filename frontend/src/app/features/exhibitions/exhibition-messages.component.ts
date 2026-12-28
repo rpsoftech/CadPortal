@@ -3,6 +3,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -17,6 +18,7 @@ import { Observable } from 'rxjs';
 @Component({
   selector: 'app-exhibition-messages',
   imports: [
+    MatProgressBarModule,
     ReactiveFormsModule,
     MatButtonModule,
     MatCheckboxModule,
@@ -89,6 +91,9 @@ import { Observable } from 'rxjs';
             {{ '{' }}contact_name{{ '}' }} {{ '{' }}contact_numbers{{ '}' }} in the welcome instead.
             Settings has a button to send yourself a test card.
           </p>
+          @if (busy()) {
+            <mat-progress-bar mode="indeterminate" aria-label="Saving" />
+          }
           @if (error()) {
             <div class="error-box" role="alert">{{ error() }}</div>
           }

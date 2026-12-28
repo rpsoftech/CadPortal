@@ -11,12 +11,15 @@ import { MatSelectModule } from '@angular/material/select';
 import { Router, RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
-import { Customer, ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
+import { ExhibitionsApi, formatMobile } from '../../core/exhibitions-api';
 import { CustomerImportDialogComponent } from './customer-import-dialog.component';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   CustomerDialogComponent,
   CustomerDialogData,
+  CustomerDialogResult,
 } from '../exhibitions/customer-dialog.component';
+import { receptionNext } from '../exhibitions/reception-next';
 
 /** The customer list shared by every exhibition: search by name, mobile, city or shop. */
 @Component({
@@ -124,6 +127,7 @@ export class CustomersComponent {
   private readonly api = inject(ExhibitionsApi);
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
+  private readonly snack = inject(MatSnackBar);
   protected readonly auth = inject(AuthService);
   protected readonly fmt = formatMobile;
   protected readonly size = 50;
@@ -154,12 +158,19 @@ export class CustomersComponent {
       .subscribe((done) => done && this.index.set(0));
   }
 
+  /** Reception adds a visitor here too: the dialog ticks today's exhibition, then goes on to the card. */
   add(): void {
     this.dialog
-      .open<CustomerDialogComponent, CustomerDialogData, Customer>(CustomerDialogComponent, {
-        data: {},
-      })
+      .open<CustomerDialogComponent, CustomerDialogData, CustomerDialogResult>(
+        CustomerDialogComponent,
+        { data: {} },
+      )
       .afterClosed()
-      .subscribe((c) => c && this.router.navigate(['/customers', c.id]));
+      .subscribe((r) => {
+        if (!r) return;
+        const n = receptionNext(r);
+        this.snack.open(n.message, 'OK', { duration: 4000 });
+        this.router.navigate(n.commands, { queryParams: n.queryParams });
+      });
   }
 }

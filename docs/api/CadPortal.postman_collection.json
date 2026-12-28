@@ -3318,6 +3318,28 @@
           "response": []
         },
         {
+          "name": "The exhibition on today (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "current"
+              ],
+              "query": []
+            },
+            "description": "The exhibition whose dates cover today in EXHIBITION_TZ (one runs at a time; if two overlap, the one that started last). Reception's add form ticks it by default. 404 when none is on today.\n\nResponses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
           "name": "One exhibition (stall roles)",
           "request": {
             "method": "GET",
@@ -3583,6 +3605,160 @@
           "response": []
         },
         {
+          "name": "Reception's today counter for an exhibition (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/day-stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "day-stats"
+              ],
+              "query": [
+                {
+                  "key": "day",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Counts for one `day` (2026-12-26, in EXHIBITION_TZ), or every day when `day` is empty. A visitor counts on the day they were first marked at this exhibition; `new_visitors` were added to the customer list that day, `returning` were already in it. `no_card` is visitors still without a visiting card photo. Orders and pieces leave dropped orders out. Counts only: no prices, costing or weights.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Pictures reception shows visitors at this exhibition (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/stall-assets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "stall-assets"
+              ],
+              "query": []
+            },
+            "description": "Labelled pictures, such as QR codes for the announcement group, for saving the contact card or for a WhatsApp chat: the exhibition's own first, then the defaults shown at every exhibition (`default: true`). `view_url` shows the picture for a while.\n\nResponses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Add a picture for this exhibition (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/stall-assets?title=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "stall-assets"
+              ],
+              "query": [
+                {
+                  "key": "title",
+                  "value": "",
+                  "disabled": false,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Pictures shown at every exhibition (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall-assets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall-assets"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK"
+          },
+          "response": []
+        },
+        {
+          "name": "Add a picture shown at every exhibition (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall-assets?title=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall-assets"
+              ],
+              "query": [
+                {
+                  "key": "title",
+                  "value": "",
+                  "disabled": false,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "The body is the picture itself (JPEG, PNG or WebP, at most 8 MB); `title` is its label.\n\nResponses: 201: Created; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a stall picture (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall-assets/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall-assets",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
           "name": "Blank paper order slips for when the internet is down (stall roles)",
           "request": {
             "method": "GET",
@@ -3655,6 +3831,30 @@
               "query": []
             },
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Mark a saved customer as a visitor of this exhibition (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/visitors/{{customer_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "visitors",
+                "{{customer_id}}"
+              ],
+              "query": []
+            },
+            "description": "Reception's \"Mark today's visit\" for a customer found by number. The customer's details are not changed. One visit per exhibition: marking again only moves the last-seen time and answers `already: true`. The welcome is queued once per exhibition, as when adding a visitor. 404 when the exhibition or the customer is unknown.\n\nResponses: 200: OK; 400: Invalid input; 404: Not found"
           },
           "response": []
         },
@@ -3760,7 +3960,7 @@
             "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps. The slip then goes to the customer on WhatsApp in the background, once; `auto_send` in the answer is `sending`, or why it was not sent (switched off with `send_whatsapp: false`, WhatsApp not set up, no mobile number, asked for no messages).\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3797,6 +3997,112 @@
               ]
             },
             "description": "`day` defaults to today at the exhibition.\n\nResponses: 200: PDF; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Take a photo of a piece for an order line (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/order-photos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "order-photos"
+              ],
+              "query": []
+            },
+            "description": "For a design not on the portal yet. The body is the photo (JPEG, PNG or WebP, at most 8 MB). Put `key` in a line's `photo_key`, with pieces, purity and notes; the line waits for its design code.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "A customer's latest design links (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/design-links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "design-links"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK"
+          },
+          "response": []
+        },
+        {
+          "name": "Make a customer's own design link (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/design-links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "design-links"
+              ],
+              "query": []
+            },
+            "description": "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"category_ids\": [\n    1\n  ],\n  \"days\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Turn a design link off for good (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/design-links/{{id}}/revoke",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "design-links",
+                "{{id}}",
+                "revoke"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 404: Not found"
           },
           "response": []
         },
@@ -3848,7 +4154,7 @@
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4262,10 +4568,38 @@
                   "value": "",
                   "disabled": false,
                   "description": ""
+                },
+                {
+                  "key": "exhibition_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
                 }
               ]
             },
-            "description": "For prefilling a returning customer. 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. It also carries their history for reception: the 3 newest `last_remarks` ([{body, by, exhibition_name, at}], the automatic note about a skipped WhatsApp code left out), `liked_designs` ([{code, name}]) and the 5 newest `recent_orders` ([{id, number, status, created_at, exhibition_name, pieces, items}], items reading like \"Lakshmiji-1-1 \u00d7 2 999, Ganesh-1-1 \u00d7 1 22K\"; no prices). 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Cities already saved on customers, for the city field's suggestions (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/cities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "cities"
+              ],
+              "query": []
+            },
+            "description": "Up to 500 cities, the most used first. Spellings that differ only in capitals or spaces count as one, shown the way they were typed most often.\n\nResponses: 200: OK"
           },
           "response": []
         },
@@ -4514,6 +4848,43 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"csv\": \"\",\n  \"mapping\": {},\n  \"commit\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Correct a saved customer's mobile number (only the admin logins named in CUSTOMER_MOBILE_EDITORS)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/mobile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "mobile"
+              ],
+              "query": []
+            },
+            "description": "Cleans the number like any other (India: 10 digits starting 6 to 9). 409 when it is another customer's number or a shop number. The new number counts as not checked: the WhatsApp check, WhatsApp status and staff check are cleared, messages still queued for the old number are skipped, and a remark records the change. The same number again changes nothing.\n\nResponses: 200: The customer with the new number; 400: Invalid input; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"91\",\n  \"mobile\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4932,6 +5303,73 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"country_code\": \"\",\n  \"mobile\": \"\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A visitor's design link (no login)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/pick/{{token}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "pick",
+                "{{token}}"
+              ],
+              "query": []
+            },
+            "description": "The designs to pick from and the alloys. An expired, turned off or unknown link answers 404 with one message for all three.\n\nResponses: 200: OK; 404: Not found; 429: Too many requests",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Send the visitor's cart as an order request (no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/pick/{{token}}/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "pick",
+                "{{token}}",
+                "order"
+              ],
+              "query": []
+            },
+            "description": "Becomes an exhibition order with status `requested`, for staff to confirm. Only designs on the link, and alloys from the list; at most 5 requests per link.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it); 429: Too many requests",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"\",\n  \"lines\": [\n    {\n      \"design_code\": \"\",\n      \"pieces\": 1,\n      \"purity\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"

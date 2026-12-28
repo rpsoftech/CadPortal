@@ -67,6 +67,9 @@ INSERT INTO exhibition_visits (exhibition_id, customer_id, source) VALUES ($1, $
 ON CONFLICT (exhibition_id, customer_id) DO UPDATE SET last_seen_at = now()
 RETURNING *;
 
+-- name: VisitExists :one
+SELECT EXISTS (SELECT 1 FROM exhibition_visits WHERE exhibition_id = $1 AND customer_id = $2)::boolean;
+
 -- name: SetVisitInterest :one
 INSERT INTO exhibition_visits (exhibition_id, customer_id, interest, source) VALUES ($1, $2, $3, 'staff')
 ON CONFLICT (exhibition_id, customer_id) DO UPDATE SET interest = EXCLUDED.interest, last_seen_at = now()
@@ -79,6 +82,7 @@ WHERE v.customer_id = $1 ORDER BY v.first_seen_at DESC;
 -- name: ListExhibitionVisitors :many
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
+       (c.card_photo_key <> '')::boolean AS has_card_photo,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -115,8 +119,8 @@ UPDATE exhibition_orders SET whatsapp_sent_at = now() WHERE id = $1;
 DELETE FROM exhibition_order_lines WHERE order_id = $1;
 
 -- name: AddExhibitionOrderLine :exec
-INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO exhibition_order_lines (order_id, position, design_id, design_code, design_name, pieces, purity, size, photo_key, notes)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(photo_key), $9);
 
 -- name: ListExhibitionOrderLines :many
 SELECT * FROM exhibition_order_lines WHERE order_id = $1 ORDER BY position;
@@ -127,7 +131,8 @@ SELECT o.*, c.name AS customer_name, c.country_code AS customer_country_code, c.
        c.whatsapp_consent AS customer_consent,
        COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name,
        (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS pieces,
-       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS line_count
+       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS line_count,
+       (SELECT count(*) FROM exhibition_order_lines l WHERE l.order_id = o.id AND l.design_code = '')::int AS needs_design
 FROM exhibition_orders o
 JOIN customers c ON c.id = o.customer_id
 LEFT JOIN users u ON u.id = o.created_by
@@ -402,3 +407,135 @@ UPDATE master_designs SET locked_metal_id = sqlc.narg(metal_id), updated_at = no
 
 -- name: ListDesignLocks :many
 SELECT d.id, m.code FROM master_designs d JOIN metals m ON m.id = d.locked_metal_id WHERE d.id = ANY(@ids::bigint[]);
+
+-- name: ChangeCustomerPhone :one
+-- A corrected number has not been proven: it loses the WhatsApp check, the reachability seen on the old
+-- number and the staff check against the visiting card, until they are done again for the new one.
+UPDATE customers SET country_code = @country_code, mobile = @mobile,
+    whatsapp_verified_at = NULL, whatsapp_status = 'unknown', staff_checked_by = NULL, staff_checked_at = NULL
+WHERE id = @id RETURNING *;
+
+-- name: SkipQueuedForNumber :exec
+-- Messages still waiting for a customer's old number are not sent to it once the number is corrected.
+UPDATE whatsapp_outbox SET status = 'skipped', error = 'the customer''s number was changed before it was sent'
+WHERE customer_id = @customer_id AND status = 'queued' AND @old_number::text = ANY (to_numbers);
+
+-- name: ExhibitionDayStats :one
+-- The reception dashboard's counts for one day (in the given time zone), or every day when day is null.
+-- A visitor counts on the day they were first marked at this exhibition; "new" means their customer record
+-- was made that same day, the rest were already in the list (an earlier exhibition, the sheet import).
+SELECT
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = @exhibition_id::bigint
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS visitors,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = @exhibition_id::bigint
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date)
+      AND (c.created_at AT TIME ZONE @tz::text)::date = (v.first_seen_at AT TIME ZONE @tz::text)::date)::int AS new_visitors,
+  (SELECT count(*) FROM exhibition_visits v
+    WHERE v.exhibition_id = @exhibition_id::bigint AND v.interest = 'interested'
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS interested,
+  (SELECT count(*) FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
+    WHERE v.exhibition_id = @exhibition_id::bigint AND c.card_photo_key = ''
+      AND (sqlc.narg(day)::date IS NULL OR (v.first_seen_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS no_card,
+  (SELECT count(*) FROM exhibition_orders o
+    WHERE o.exhibition_id = @exhibition_id::bigint AND o.status <> 'dropped'
+      AND (sqlc.narg(day)::date IS NULL OR (o.created_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS orders,
+  (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l JOIN exhibition_orders o ON o.id = l.order_id
+    WHERE o.exhibition_id = @exhibition_id::bigint AND o.status <> 'dropped'
+      AND (sqlc.narg(day)::date IS NULL OR (o.created_at AT TIME ZONE @tz::text)::date = sqlc.narg(day)::date))::int AS pieces;
+
+-- name: CustomerOrderSummaries :many
+-- A customer's exhibition orders for the reception summary, newest first: what was asked for as
+-- "code × pieces purity" lines, the pieces in all, and the exhibition. No prices or weights.
+SELECT o.id, o.number, o.status, o.created_at, e.name AS exhibition_name,
+       COALESCE((SELECT sum(l.pieces) FROM exhibition_order_lines l WHERE l.order_id = o.id), 0)::int AS pieces,
+       COALESCE((SELECT string_agg(l.design_code || ' × ' || l.pieces || ' ' || l.purity, ', ' ORDER BY l.position)
+                 FROM exhibition_order_lines l WHERE l.order_id = o.id), '')::text AS items
+FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
+WHERE o.customer_id = $1
+ORDER BY o.seq DESC
+LIMIT sqlc.arg(lim);
+
+-- name: AddStallAsset :one
+INSERT INTO stall_assets (exhibition_id, title, media_key, media_type, created_by)
+VALUES (@exhibition_id, @title, @media_key, @media_type, @created_by) RETURNING *;
+
+-- name: GetStallAsset :one
+SELECT * FROM stall_assets WHERE id = $1;
+
+-- name: DeleteStallAsset :one
+DELETE FROM stall_assets WHERE id = $1 RETURNING *;
+
+-- name: ListStallAssets :many
+-- An exhibition's own assets first, then the defaults (no exhibition), each in the order added. With
+-- only_defaults, the defaults alone.
+SELECT * FROM stall_assets
+WHERE (sqlc.arg(only_defaults)::boolean AND exhibition_id IS NULL)
+   OR (NOT sqlc.arg(only_defaults)::boolean AND (exhibition_id = sqlc.arg(exhibition_id)::bigint OR exhibition_id IS NULL))
+ORDER BY exhibition_id IS NULL, id;
+
+-- name: CustomerCities :many
+-- The cities already typed for customers, for the city field's suggestions: spaces trimmed, one row per
+-- city whatever its capitals, spelled the way it was typed most often, most used first.
+SELECT city, uses FROM (
+  SELECT DISTINCT ON (lower(city)) city, (sum(n) OVER (PARTITION BY lower(city)))::int AS uses
+  FROM (SELECT btrim(regexp_replace(city, '\s+', ' ', 'g')) AS city, count(*) AS n FROM customers
+        WHERE btrim(city) <> '' GROUP BY 1) g
+  ORDER BY lower(city), n DESC, city
+) t
+ORDER BY uses DESC, city
+LIMIT sqlc.arg(lim);
+
+-- name: AddOrderPhoto :exec
+INSERT INTO exhibition_order_photos (key, media_type, exhibition_id, created_by) VALUES ($1, $2, $3, $4);
+
+-- name: GetOrderPhoto :one
+SELECT * FROM exhibition_order_photos WHERE key = $1;
+
+-- name: CreateRequestedOrder :one
+-- An order request a visitor sent from their design link; staff confirm it later.
+INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, status, link_id)
+VALUES ($1, $2, $3, $4, $5, 'requested', $6) RETURNING *;
+
+-- name: CreateDesignLink :one
+INSERT INTO customer_design_links (token_hash, customer_id, exhibition_id, category_ids, expires_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+
+-- name: ListCustomerDesignLinks :many
+SELECT l.*, e.name AS exhibition_name FROM customer_design_links l JOIN exhibitions e ON e.id = l.exhibition_id
+WHERE l.customer_id = $1 ORDER BY l.created_at DESC, l.id DESC LIMIT 20;
+
+-- name: GetDesignLink :one
+SELECT * FROM customer_design_links WHERE id = $1;
+
+-- name: GetDesignLinkByHash :one
+SELECT * FROM customer_design_links WHERE token_hash = $1;
+
+-- name: MarkDesignLinkOpened :exec
+UPDATE customer_design_links SET opened_at = now(), opens = opens + 1 WHERE id = $1;
+
+-- name: CountDesignLinkRequest :one
+-- Takes one of the link's order requests; none left gives no row.
+UPDATE customer_design_links SET requests = requests + 1 WHERE id = $1 AND requests < sqlc.arg(max_requests)::int
+RETURNING requests;
+
+-- name: RevokeDesignLink :one
+UPDATE customer_design_links SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 RETURNING *;
+
+-- name: ListLinkDesigns :many
+-- What a visitor's link shows: designs of the chosen categories, with a cover thumbnail. No CAD files,
+-- costing, stone data or weights.
+SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy, c.name AS category,
+       COALESCE((SELECT dm.thumb_key FROM design_media dm
+                 WHERE dm.design_id = d.id AND dm.kind = 'image' AND dm.thumb_key IS NOT NULL
+                 ORDER BY dm.is_cover DESC, dm.variation_id NULLS FIRST, dm.position, dm.id LIMIT 1), '')::text AS thumb_key
+FROM master_designs d
+JOIN categories c ON c.id = d.category_id
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL AND d.category_id = ANY(sqlc.arg(category_ids)::bigint[])
+ORDER BY c.name, d.code
+LIMIT sqlc.arg(lim);
+
+-- name: ListCategoryNames :many
+SELECT id, name FROM categories WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY name;

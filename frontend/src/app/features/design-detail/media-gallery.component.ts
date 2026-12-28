@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { shrinkImage } from '../../shared/image-shrink';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApiService } from '../../core/api.service';
 import { toApiError } from '../../core/errors';
@@ -17,6 +18,9 @@ import {
 import { MediaItem } from '../../core/models';
 
 /** A photo or video shown large. */
+/** The longest side a design photo is sent at: sharp on a large screen, quick on slow internet. */
+const DESIGN_PHOTO_EDGE = 2000;
+
 @Component({
   selector: 'app-media-viewer',
   imports: [MatDialogModule, MatButtonModule],
@@ -115,7 +119,12 @@ const IDLE: UploadState = { busy: false, progress: null, current: '', errors: []
 
             @if (state(t.variationId).busy) {
               <div class="busy" role="status">
-                Sending {{ state(t.variationId).current }}…
+                {{ state(t.variationId).current
+                }}{{
+                  state(t.variationId).progress === null
+                    ? '…'
+                    : ': ' + state(t.variationId).progress + '%'
+                }}
                 <mat-progress-bar
                   aria-label="Upload progress"
                   [mode]="state(t.variationId).progress === null ? 'indeterminate' : 'determinate'"
@@ -162,11 +171,19 @@ const IDLE: UploadState = { busy: false, progress: null, current: '', errors: []
                     @if (canEdit()) {
                       <div class="actions">
                         @if (m.kind === 'image' && m.variation_id === null && !m.is_cover) {
-                          <button matButton (click)="makeCover(m)" [attr.aria-label]="'Make cover: ' + m.filename">
+                          <button
+                            matButton
+                            (click)="makeCover(m)"
+                            [attr.aria-label]="'Make cover: ' + m.filename"
+                          >
                             Make cover
                           </button>
                         }
-                        <button matButton (click)="remove(m)" [attr.aria-label]="'Delete ' + m.filename">
+                        <button
+                          matButton
+                          (click)="remove(m)"
+                          [attr.aria-label]="'Delete ' + m.filename"
+                        >
                           Delete
                         </button>
                       </div>
@@ -321,10 +338,18 @@ export class MediaGalleryComponent {
     this.dialog.open(MediaViewerDialogComponent, { data: m, width: '900px', maxWidth: '95vw' });
   }
 
-  protected onPick(t: Target, input: HTMLInputElement): void {
-    const files = Array.from(input.files ?? []);
+  protected async onPick(t: Target, input: HTMLInputElement): Promise<void> {
+    const picked = Array.from(input.files ?? []);
     input.value = ''; // so choosing the same file again still fires
-    if (files.length === 0) return;
+    if (picked.length === 0) return;
+    // Large phone photos are made smaller on the phone first, so they go up fast on slow internet.
+    this.setState(t.variationId, {
+      busy: true,
+      progress: null,
+      current: 'Preparing photos',
+      errors: [],
+    });
+    const files = await Promise.all(picked.map((f) => shrinkImage(f, DESIGN_PHOTO_EDGE)));
     const errors: string[] = [];
     const accepted: File[] = [];
     for (const f of files) {
@@ -348,7 +373,7 @@ export class MediaGalleryComponent {
   ): Promise<void> {
     let sent = 0;
     for (const f of files) {
-      this.setState(variationId, { busy: true, progress: 0, current: f.name, errors });
+      this.setState(variationId, { busy: true, progress: 0, current: 'Sending ' + f.name, errors });
       try {
         await new Promise<void>((resolve, reject) => {
           this.api.uploadMedia(this.designId(), f, variationId).subscribe({
@@ -357,7 +382,7 @@ export class MediaGalleryComponent {
                 this.setState(variationId, {
                   busy: true,
                   progress: Math.round((100 * ev.loaded) / ev.total),
-                  current: f.name,
+                  current: 'Sending ' + f.name,
                   errors,
                 });
               } else if (ev.type === HttpEventType.Response) resolve();

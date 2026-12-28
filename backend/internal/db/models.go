@@ -147,6 +147,21 @@ type CustomerContact struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
+type CustomerDesignLink struct {
+	ID           int64              `json:"id"`
+	TokenHash    string             `json:"token_hash"`
+	CustomerID   int64              `json:"customer_id"`
+	ExhibitionID int64              `json:"exhibition_id"`
+	CategoryIds  []int64            `json:"category_ids"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt    pgtype.Timestamptz `json:"revoked_at"`
+	OpenedAt     pgtype.Timestamptz `json:"opened_at"`
+	Opens        int32              `json:"opens"`
+	Requests     int32              `json:"requests"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type CustomerLikedDesign struct {
 	CustomerID   int64              `json:"customer_id"`
 	DesignID     int64              `json:"design_id"`
@@ -220,6 +235,7 @@ type ExhibitionOrder struct {
 	CreatedBy      pgtype.Int8        `json:"created_by"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	LinkID         pgtype.Int8        `json:"link_id"`
 }
 
 type ExhibitionOrderLine struct {
@@ -232,11 +248,21 @@ type ExhibitionOrderLine struct {
 	Pieces     int32       `json:"pieces"`
 	Purity     string      `json:"purity"`
 	Size       string      `json:"size"`
+	PhotoKey   pgtype.Text `json:"photo_key"`
+	Notes      string      `json:"notes"`
 }
 
 type ExhibitionOrderNumbering struct {
 	ID      bool  `json:"id"`
 	NextSeq int32 `json:"next_seq"`
+}
+
+type ExhibitionOrderPhoto struct {
+	Key          string             `json:"key"`
+	MediaType    string             `json:"media_type"`
+	ExhibitionID int64              `json:"exhibition_id"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type ExhibitionVisit struct {
@@ -357,6 +383,16 @@ type Session struct {
 	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type StallAsset struct {
+	ID           int64              `json:"id"`
+	ExhibitionID pgtype.Int8        `json:"exhibition_id"`
+	Title        string             `json:"title"`
+	MediaKey     string             `json:"media_key"`
+	MediaType    string             `json:"media_type"`
+	CreatedBy    pgtype.Int8        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type StoneCode struct {
