@@ -546,3 +546,12 @@ LIMIT sqlc.arg(lim);
 
 -- name: ListCategoryNames :many
 SELECT id, name FROM categories WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY name;
+
+-- name: GetCustomerOutboxItem :one
+SELECT id, kind, status, error, created_at, sent_at FROM whatsapp_outbox WHERE id = @id AND customer_id = @customer_id;
+
+-- name: RequeueFailedOutbox :one
+-- Staff send a failed message again by hand; nothing is tried again on its own.
+UPDATE whatsapp_outbox SET status = 'queued', error = '', results = '{}', sent_at = NULL
+WHERE id = @id AND customer_id = @customer_id AND status = 'failed'
+RETURNING id, kind, status, error, created_at, sent_at;
