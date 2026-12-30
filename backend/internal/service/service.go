@@ -105,6 +105,8 @@ type Service struct {
 	// WhatsApp sends exhibition order messages from the environment; the Settings screen's server and
 	// token win when set. Both unset turns sending off (the buttons say why).
 	WhatsApp WhatsAppSender
+
+	info appInfoCache // firm name and module switches, see AppInfo
 	// SettingsKey encrypts secrets kept on the Settings screen (main sets it from JWT_SECRET).
 	SettingsKey []byte
 

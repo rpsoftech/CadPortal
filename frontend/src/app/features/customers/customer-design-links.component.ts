@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,17 +8,32 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApiService } from '../../core/api.service';
 import { toApiError } from '../../core/errors';
-import { DesignLink, ExhibitionsApi } from '../../core/exhibitions-api';
+import { DesignLink, ExhibitionsApi, QueuedStatus } from '../../core/exhibitions-api';
 
-/** The WhatsApp message staff send from their own phone with the link in it. */
-export function linkMessage(url: string, name: string, exhibition: string): string {
-  const hi = name && name !== 'Visitor' ? `Hi ${name}, ` : 'Hi, ';
-  return `${hi}thank you for visiting us at ${exhibition}. Pick the designs you like here and send us your order: ${url}`;
+/** How often, and for how long, the screen asks whether a queued link went. */
+const POLL_MS = 3000;
+const POLL_TRIES = 60;
+
+/** The line staff read about a link sent on WhatsApp. */
+export function sendLine(m: QueuedStatus | null): string {
+  if (!m) return '';
+  switch (m.status) {
+    case 'queued':
+      return 'Sending on WhatsApp…';
+    case 'sent':
+      return 'Sent on WhatsApp.';
+    case 'failed':
+      return `WhatsApp could not send it: ${m.error || 'no reason given'}`;
+    default:
+      return `Not sent: ${m.error || 'skipped'}`;
+  }
 }
 
 /**
- * A customer's own design link (Keyur, Dec 27): staff pick the categories and how long it lasts, then
- * copy it or send it from their own WhatsApp. The visitor's cart comes back as an order request.
+ * A customer's own design link (Keyur, Dec 27): staff pick the categories and how long it lasts. It
+ * goes to the customer through the portal's WhatsApp server and send queue (Keyur, Dec 28: "Always
+ * use the API"), never through a wa.me link. A failed send shows the server's reason and goes again
+ * only when staff press Send again. The visitor's cart comes back as an order request.
  */
 @Component({
   selector: 'app-customer-design-links',
@@ -56,25 +71,46 @@ export function linkMessage(url: string, name: string, exhibition: string): stri
         </mat-select>
       </mat-form-field>
       <button
+        matButton="filled"
+        type="button"
+        (click)="make(true)"
+        [disabled]="busy() || !exhibition.value || !categories.value.length || optOut()"
+      >
+        Send a link on WhatsApp
+      </button>
+      <button
         matButton="outlined"
         type="button"
-        (click)="make()"
+        (click)="make(false)"
         [disabled]="busy() || !exhibition.value || !categories.value.length"
       >
-        Make a link
+        Make a link only
       </button>
     </div>
+    @if (optOut()) {
+      <p class="muted small">They asked for no WhatsApp messages, so a link can only be copied.</p>
+    }
     @if (!categories.value.length) {
       <p class="muted small">Pick at least one category.</p>
     }
     @if (made(); as m) {
       <div class="made" role="status">
         <div class="mono link">{{ m }}</div>
+        @if (sent(); as q) {
+          <div
+            [class.error-box]="q.status === 'failed' || q.status === 'skipped'"
+            [attr.role]="q.status === 'failed' ? 'alert' : 'status'"
+          >
+            {{ line(q) }}
+          </div>
+        }
         <div class="row wrap">
           <button matButton type="button" (click)="copy(m)">Copy the link</button>
-          <a matButton [href]="share(m)" target="_blank" rel="noopener noreferrer"
-            >Send from my WhatsApp</a
-          >
+          @if (sent()?.status === 'failed') {
+            <button matButton="filled" type="button" (click)="retry()" [disabled]="busy()">
+              Send again
+            </button>
+          }
         </div>
         <p class="muted small">
           This is the only time the link is shown. Make a new one if it is lost.
@@ -143,6 +179,7 @@ export class CustomerDesignLinksComponent {
   readonly name = input('');
   readonly countryCode = input('91');
   readonly mobile = input('');
+  readonly optOut = input(false);
   protected readonly dayChoices = [1, 3, 7, 14, 30];
   protected readonly exhibition = new FormControl<number | null>(null);
   protected readonly categories = new FormControl<number[]>([], { nonNullable: true });
@@ -150,17 +187,18 @@ export class CustomerDesignLinksComponent {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly made = signal('');
+  /** The WhatsApp message carrying the link just made, while it is checked. */
+  protected readonly sent = signal<QueuedStatus | null>(null);
+  protected readonly line = sendLine;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   protected readonly exhibitions = rxResource({ stream: () => this.api.list() });
   protected readonly categoryList = rxResource({ stream: () => this.masters.categories() });
   protected readonly links = rxResource({
     params: () => this.customerId(),
     stream: ({ params }) => this.api.designLinks(params),
   });
-  private readonly exhibitionName = computed(
-    () => (this.exhibitions.value() ?? []).find((e) => e.id === this.exhibition.value)?.name ?? '',
-  );
-
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
     // Start on the newest exhibition.
     effect(() => {
       const list = this.exhibitions.value();
@@ -168,22 +206,26 @@ export class CustomerDesignLinksComponent {
     });
   }
 
-  protected make(): void {
+  protected make(send: boolean): void {
     const eid = this.exhibition.value;
     if (!eid) return;
     this.busy.set(true);
     this.error.set('');
+    clearTimeout(this.timer);
+    this.sent.set(null);
     this.api
       .makeDesignLink(this.customerId(), {
         exhibition_id: eid,
         category_ids: this.categories.value,
         days: this.days.value,
+        send,
       })
       .subscribe({
         next: (l) => {
           this.busy.set(false);
           this.made.set(l.url || location.origin + (l.path ?? ''));
           this.links.reload();
+          if (l.queue_id) this.watch({ id: l.queue_id, kind: 'design_link', status: 'queued' }, 0);
         },
         error: async (e) => {
           this.busy.set(false);
@@ -192,9 +234,39 @@ export class CustomerDesignLinksComponent {
       });
   }
 
-  protected share(url: string): string {
-    const text = linkMessage(url, this.name(), this.exhibitionName());
-    return `https://wa.me/${this.countryCode()}${this.mobile()}?text=${encodeURIComponent(text)}`;
+  /** Shows the message's state and asks again every few seconds until it went or failed. */
+  private watch(m: QueuedStatus, tries: number): void {
+    this.sent.set(m);
+    if (m.status !== 'queued') return;
+    if (tries >= POLL_TRIES) {
+      this.error.set(
+        'The link is still waiting in the WhatsApp queue. Its state shows under WhatsApp messages on this page.',
+      );
+      return;
+    }
+    this.timer = setTimeout(() => {
+      this.api.queuedStatus(this.customerId(), m.id).subscribe({
+        next: (n) => this.watch(n, tries + 1),
+        error: () => this.watch(m, tries + 1),
+      });
+    }, POLL_MS);
+  }
+
+  protected retry(): void {
+    const m = this.sent();
+    if (!m) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.api.retryQueued(this.customerId(), m.id).subscribe({
+      next: (n) => {
+        this.busy.set(false);
+        this.watch(n, 0);
+      },
+      error: async (e) => {
+        this.busy.set(false);
+        this.error.set((await toApiError(e)).message);
+      },
+    });
   }
 
   protected copy(url: string): void {

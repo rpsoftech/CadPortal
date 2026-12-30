@@ -254,6 +254,15 @@ export class ApiService {
   ) {
     return this.http.put<{ id: number; code: string }>(`${BASE}/designs/${id}`, body);
   }
+  /** Admin only: a new number for a design; the earlier one keeps finding it. */
+  changeDesignCode(id: number, code: string) {
+    return this.http.put<{
+      design: { id: number; code: string };
+      old_code: string;
+      variations_renamed: number;
+      order_lines_moved: number;
+    }>(`${BASE}/designs/${id}/code`, { code });
+  }
   deleteDesign(id: number): Observable<void> {
     return this.http.delete<void>(`${BASE}/designs/${id}`);
   }

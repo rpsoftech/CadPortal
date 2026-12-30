@@ -5,7 +5,9 @@ INSERT INTO master_designs (code, name, category_id, size) VALUES ($1, $2, $3, $
 SELECT * FROM master_designs WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetDesignByCode :one
-SELECT * FROM master_designs WHERE code = $1 AND deleted_at IS NULL;
+SELECT * FROM master_designs WHERE deleted_at IS NULL
+  AND (code = $1 OR id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+ORDER BY code = $1 DESC LIMIT 1;
 
 -- name: UpdateDesign :one
 UPDATE master_designs SET name = $2, category_id = $3, size = $4
@@ -87,7 +89,8 @@ WHERE d.deleted_at IS NULL
   -- q is pre-escaped by the service with '!' as the LIKE escape character
   AND (sqlc.narg('q')::text IS NULL
        OR d.code ILIKE '%' || sqlc.narg('q') || '%' ESCAPE '!'
-       OR d.name ILIKE '%' || sqlc.narg('q') || '%' ESCAPE '!')
+       OR d.name ILIKE '%' || sqlc.narg('q') || '%' ESCAPE '!'
+       OR d.id IN (SELECT h.design_id FROM design_code_history h WHERE h.old_code ILIKE sqlc.narg('q') ESCAPE '!'))
   AND (sqlc.narg('category_id')::bigint IS NULL OR d.category_id = sqlc.narg('category_id'))
   AND (cardinality(sqlc.arg('tag_ids')::bigint[]) = 0 OR NOT EXISTS (
         SELECT 1 FROM unnest(sqlc.arg('tag_ids')::bigint[]) AS want(id)
@@ -262,8 +265,11 @@ SET file_stl_sha256 = NULL, file_stl_key = NULL, file_stl_name = NULL, file_stl_
 WHERE id = $1;
 
 -- name: ListExistingDesignCodes :many
--- Codes already taken, deleted designs included (their codes stay reserved). Capitals do not count.
-SELECT code FROM master_designs WHERE lower(code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c);
+-- Codes already taken, deleted designs and earlier numbers included (they stay reserved). Capitals do
+-- not count.
+SELECT code FROM master_designs WHERE lower(code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c)
+UNION ALL
+SELECT old_code FROM design_code_history WHERE lower(old_code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c);
 
 -- name: ListDesignExportRows :many
 -- One row per variation, plus one row for a design that has none, in the same shape the
@@ -292,3 +298,40 @@ SELECT s.variation_id, s.size_mm, s.stone_count, sc.code AS locked_code
 FROM variation_stone_seats s
 LEFT JOIN stone_codes sc ON sc.id = s.locked_stone_code_id
 ORDER BY s.variation_id, s.position;
+
+-- name: DesignIDByOldCode :one
+-- The design an earlier number now belongs to (capitals do not count).
+SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1);
+
+-- name: ListDesignCodeHistory :many
+SELECT h.id, h.old_code, h.new_code, h.changed_at, COALESCE(u.email, '')::text AS changed_by_email
+FROM design_code_history h LEFT JOIN users u ON u.id = h.changed_by
+WHERE h.design_id = $1 ORDER BY h.id DESC;
+
+-- name: OtherDesignCodeTaken :one
+-- Whether another design has this number now or had it before, deleted designs included.
+SELECT (EXISTS (SELECT 1 FROM master_designs d WHERE lower(d.code) = lower(@code::text) AND d.id <> @design_id::bigint)
+    OR EXISTS (SELECT 1 FROM design_code_history h WHERE lower(h.old_code) = lower(@code::text) AND h.design_id <> @design_id::bigint))::boolean AS taken;
+
+-- name: SetDesignCode :one
+UPDATE master_designs SET code = @code, updated_at = now() WHERE id = @id AND deleted_at IS NULL RETURNING *;
+
+-- name: ForgetOwnOldCode :exec
+-- A design that goes back to one of its own earlier numbers: that number is current again.
+DELETE FROM design_code_history WHERE design_id = @design_id AND lower(old_code) = lower(@code);
+
+-- name: AddDesignCodeHistory :exec
+INSERT INTO design_code_history (design_id, old_code, new_code, changed_by) VALUES (@design_id, @old_code, @new_code, @changed_by);
+
+-- name: RenameDesignVariations :exec
+-- Variation codes follow the design's number: LR001-V1 becomes <new>-V1.
+UPDATE cad_variations SET code = @code::text || '-V' || seq WHERE design_id = @design_id;
+
+-- name: VariationCodesTaken :one
+-- Whether a variation of another design already has a code the renamed variations would take.
+SELECT EXISTS (SELECT 1 FROM cad_variations v WHERE v.design_id <> @design_id::bigint
+    AND lower(v.code) IN (SELECT lower(@code::text || '-V' || w.seq) FROM cad_variations w WHERE w.design_id = @design_id::bigint));
+
+-- name: RenameExhibitionOrderLines :execrows
+-- Stall order lines follow the design to its new number, so slips and factory orders print the new one.
+UPDATE exhibition_order_lines SET design_code = @code WHERE design_id = @design_id;

@@ -158,7 +158,9 @@ WHERE o.customer_id = $1 ORDER BY o.seq DESC;
 -- A typed or scanned code: capitals do not count, deleted designs are not offered.
 SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy
 FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
-WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL;
+WHERE d.deleted_at IS NULL
+  AND (lower(d.code) = lower($1) OR d.id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+ORDER BY lower(d.code) = lower($1) DESC LIMIT 1;
 
 -- name: LogWhatsappMessage :one
 INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
@@ -175,11 +177,15 @@ FROM whatsapp_messages m LEFT JOIN users u ON u.id = m.sent_by
 WHERE m.customer_id = $1 ORDER BY m.id DESC LIMIT 100;
 
 -- name: ListDesignsForTags :many
--- Designs for item tags, in code order: by id, by code (capitals do not count) or a whole category.
-SELECT id, code, name, size FROM master_designs
+-- Designs for item tags, in code order: by id, by code or an earlier number (capitals do not count) or
+-- a whole category. old_codes are the design's earlier numbers, in small letters.
+SELECT id, code, name, size,
+    COALESCE((SELECT array_agg(lower(h.old_code)) FROM design_code_history h WHERE h.design_id = master_designs.id), '{}')::text[] AS old_codes
+FROM master_designs
 WHERE deleted_at IS NULL
   AND (id = ANY(sqlc.arg(ids)::bigint[])
        OR lower(code) = ANY(SELECT lower(c) FROM unnest(sqlc.arg(codes)::text[]) AS c)
+       OR id IN (SELECT design_id FROM design_code_history WHERE lower(old_code) = ANY(SELECT lower(c) FROM unnest(sqlc.arg(codes)::text[]) AS c))
        OR (sqlc.arg(category_id)::bigint > 0 AND category_id = sqlc.arg(category_id)::bigint))
 ORDER BY code;
 
@@ -210,7 +216,8 @@ DELETE FROM app_settings WHERE key = $1;
 SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
 LEFT JOIN metals m ON m.id = d.locked_metal_id
 WHERE d.deleted_at IS NULL
-  AND (sqlc.arg(q)::text = '' OR d.code ILIKE '%' || sqlc.arg(q) || '%' OR d.name ILIKE '%' || sqlc.arg(q) || '%')
+  AND (sqlc.arg(q)::text = '' OR d.code ILIKE '%' || sqlc.arg(q) || '%' OR d.name ILIKE '%' || sqlc.arg(q) || '%'
+       OR d.id IN (SELECT h.design_id FROM design_code_history h WHERE lower(h.old_code) = lower(sqlc.arg(q)::text)))
 ORDER BY (lower(d.code) = lower(sqlc.arg(q)::text)) DESC, d.code
 LIMIT sqlc.arg(lim);
 
@@ -548,3 +555,12 @@ LIMIT sqlc.arg(lim);
 
 -- name: ListCategoryNames :many
 SELECT id, name FROM categories WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY name;
+
+-- name: GetCustomerOutboxItem :one
+SELECT id, kind, status, error, created_at, sent_at FROM whatsapp_outbox WHERE id = @id AND customer_id = @customer_id;
+
+-- name: RequeueFailedOutbox :one
+-- Staff send a failed message again by hand; nothing is tried again on its own.
+UPDATE whatsapp_outbox SET status = 'queued', error = '', results = '{}', sent_at = NULL
+WHERE id = @id AND customer_id = @customer_id AND status = 'failed'
+RETURNING id, kind, status, error, created_at, sent_at;

@@ -204,15 +204,16 @@ func (q *Queries) DeleteStoneMatrixRow(ctx context.Context, arg DeleteStoneMatri
 }
 
 const designCodeTaken = `-- name: DesignCodeTaken :one
-SELECT EXISTS (SELECT 1 FROM master_designs WHERE lower(code) = lower($1))
+SELECT (EXISTS (SELECT 1 FROM master_designs WHERE lower(code) = lower($1))
+    OR EXISTS (SELECT 1 FROM design_code_history WHERE lower(old_code) = lower($1)))::boolean AS taken
 `
 
 // Capitals do not count: Lakshmiji-1-1 and LAKSHMIJI-1-1 are the same code.
 func (q *Queries) DesignCodeTaken(ctx context.Context, lower string) (bool, error) {
 	row := q.db.QueryRow(ctx, designCodeTaken, lower)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
 }
 
 const enqueueRecalcJob = `-- name: EnqueueRecalcJob :one
