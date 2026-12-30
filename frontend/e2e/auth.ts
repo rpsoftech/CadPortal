@@ -37,13 +37,18 @@ function savedSession(email: string, password: string): string | undefined {
   return s && Date.parse(JSON.parse(s).expiresAt) > Date.now() + 60_000 ? s : undefined;
 }
 
-/** Signs in through the sign-in form, exactly as a person does. */
-export async function signInViaForm(page: Page, email: string, password: string): Promise<void> {
+/** Signs in through the sign-in form, exactly as a person does. `home` is the heading the role lands on. */
+export async function signInViaForm(
+  page: Page,
+  email: string,
+  password: string,
+  home = 'Catalog',
+): Promise<void> {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Catalog' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: home, exact: true })).toBeVisible();
 }
 
 /** Signs in with a saved session when there is one, else through the form. Ends on the catalog. */

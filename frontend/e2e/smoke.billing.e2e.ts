@@ -115,7 +115,7 @@ test('reception makes a bill, and sees no purchases or opening stock', async ({
 
   const context = await browser.newContext();
   const stall = await context.newPage();
-  await signInViaForm(stall, email, password);
+  await signInViaForm(stall, email, password, 'Exhibitions');
   await stall.getByRole('link', { name: 'Billing', exact: true }).click();
   await expect(stall.getByRole('heading', { level: 1 })).toHaveText('Billing');
   await expect(stall.getByRole('link', { name: 'Purchases' })).toHaveCount(0);
