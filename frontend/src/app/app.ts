@@ -38,6 +38,7 @@ export function pagePath(url: string): string {
               <a matButton routerLink="/customers">Customers</a>
             }
             @if (auth.canEdit()) {
+              <a matButton routerLink="/billing">Billing</a>
               <a matButton routerLink="/costing-sheets">Costing sheets</a>
               <a matButton routerLink="/removed">Removed</a>
             }
@@ -60,6 +61,7 @@ export function pagePath(url: string): string {
               <a mat-menu-item routerLink="/customers">Customers</a>
             }
             @if (auth.canEdit()) {
+              <a mat-menu-item routerLink="/billing">Billing</a>
               <a mat-menu-item routerLink="/costing-sheets">Costing sheets</a>
               <a mat-menu-item routerLink="/removed">Removed</a>
             }

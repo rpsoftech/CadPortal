@@ -272,6 +272,24 @@ for (const scheme of SCHEMES) {
         await s.scan('costing sheet: re-cost form');
       }
 
+      // billing: the list, a new entry with its lists and errors, and a saved bill
+      await s.go('/billing', 'billing list');
+      await s.go('/billing/new/sale', 'new bill');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await s.scan('new bill: errors');
+      await s.go('/billing/new/opening', 'new opening stock');
+      await s.overlay('opening stock: category list', async () => {
+        await page.getByRole('combobox', { name: 'Category' }).click();
+        await page.getByRole('option').first().waitFor();
+      });
+      await s.go('/billing', 'billing list again');
+      const bill = page.getByRole('link', { name: /^EST-/ }).first();
+      if (await bill.count()) {
+        await bill.click();
+        await expect(page.getByRole('button', { name: 'Print slip' })).toBeVisible();
+        await s.scan('bill');
+      }
+
       // the rest
       await s.go('/removed', 'removed');
       await s.go('/audit', 'audit log');

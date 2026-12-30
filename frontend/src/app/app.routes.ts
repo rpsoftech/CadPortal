@@ -158,6 +158,27 @@ export const routes: Routes = [
           import('./features/removed/removed.component').then((m) => m.RemovedComponent),
       },
       {
+        path: 'billing',
+        title: 'Billing',
+        canActivate: [roleGuard('admin', 'designer')],
+        loadComponent: () =>
+          import('./features/billing/billing.component').then((m) => m.BillingComponent),
+      },
+      {
+        path: 'billing/new/:kind',
+        title: 'New billing entry',
+        canActivate: [roleGuard('admin', 'designer')],
+        loadComponent: () =>
+          import('./features/billing/billing-doc.component').then((m) => m.BillingDocComponent),
+      },
+      {
+        path: 'billing/:id',
+        title: 'Billing entry',
+        canActivate: [roleGuard('admin', 'designer')],
+        loadComponent: () =>
+          import('./features/billing/billing-doc.component').then((m) => m.BillingDocComponent),
+      },
+      {
         path: 'costing-sheets',
         title: 'Costing sheets',
         canActivate: [roleGuard('admin', 'designer')],

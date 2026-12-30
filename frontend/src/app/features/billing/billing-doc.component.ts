@@ -1,0 +1,786 @@
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormArray, FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router, RouterLink } from '@angular/router';
+import { catchError, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
+import { ApiService } from '../../core/api.service';
+import {
+  BILLING_KINDS,
+  BILLING_KIND_LABEL,
+  BillingApi,
+  BillingDoc,
+  BillingInput,
+  BillingItem,
+  BillingKind,
+  BillingStatus,
+} from '../../core/billing-api';
+import { LabourType, computeLine, computeTotals } from '../../core/billing-math';
+import { toApiError } from '../../core/errors';
+import {
+  Customer,
+  ExhibitionsApi,
+  exhibitionToday,
+  formatMobile,
+} from '../../core/exhibitions-api';
+import { saveBlob } from '../../shared/download';
+import { LineForm, applyDesign, dropDesign, isBlank, lineInput, newLine } from './billing-line';
+
+/**
+ * A bill, a purchase or opening stock: the same lines for all three. A new one is typed line by line
+ * (Enter in the labour box starts the next); a saved one prints its estimate slip, can be changed,
+ * cancelled and brought back.
+ */
+@Component({
+  selector: 'app-billing-doc',
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatSelectModule,
+  ],
+  template: `
+    <div class="page">
+      <p>
+        <a routerLink="/billing" [queryParams]="{ kind: docKind() }">← Billing</a>
+      </p>
+      <h1>
+        @if (doc(); as d) {
+          {{ label() }} <span class="mono">{{ d.number }}</span>
+          @if (d.status === 'cancelled') {
+            <span class="muted"> (cancelled)</span>
+          }
+        } @else if (id()) {
+          Billing entry
+        } @else {
+          New {{ label().toLowerCase() }}
+        }
+      </h1>
+
+      @if (loading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading" />
+      }
+
+      @if (id() && !doc()) {
+        @if (error()) {
+          <div class="error-box" role="alert">{{ error() }}</div>
+        }
+      } @else {
+        <form [formGroup]="form" (ngSubmit)="save()" (keydown.enter)="noSubmit($event)">
+          @if (docKind() !== 'opening') {
+            <section aria-label="Party">
+              @if (customer(); as c) {
+                <div class="card row">
+                  <div>
+                    <strong>{{ c.name }}</strong>
+                    <span class="mono">{{ c.mobile }}</span>
+                  </div>
+                  <span class="spacer"></span>
+                  @if (!cancelled()) {
+                    <button matButton type="button" (click)="clearCustomer()">Change party</button>
+                  }
+                </div>
+              } @else {
+                <div class="row party">
+                  @if (!cancelled()) {
+                    <mat-form-field appearance="outline" class="grow">
+                      <mat-label>Find customer: mobile or name</mat-label>
+                      <input
+                        matInput
+                        [formControl]="search"
+                        [matAutocomplete]="cust"
+                        autocomplete="off"
+                        inputmode="search"
+                      />
+                      <mat-autocomplete
+                        #cust="matAutocomplete"
+                        (optionSelected)="pickCustomer($event.option.value)"
+                      >
+                        @for (c of matches(); track c.id) {
+                          <mat-option [value]="c"
+                            >{{ c.name }} · {{ fmt(c.mobile, c.country_code) }}
+                            {{ c.city }}</mat-option
+                          >
+                        }
+                      </mat-autocomplete>
+                    </mat-form-field>
+                  }
+                  <mat-form-field appearance="outline" class="grow">
+                    <mat-label>Party name</mat-label>
+                    <input
+                      matInput
+                      formControlName="party_name"
+                      maxlength="200"
+                      autocomplete="off"
+                    />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Party mobile</mat-label>
+                    <input
+                      matInput
+                      formControlName="party_mobile"
+                      inputmode="tel"
+                      maxlength="30"
+                      autocomplete="off"
+                    />
+                  </mat-form-field>
+                </div>
+              }
+            </section>
+          }
+          <div class="row">
+            <mat-form-field appearance="outline">
+              <mat-label>Date</mat-label>
+              <input matInput type="date" formControlName="doc_date" />
+            </mat-form-field>
+          </div>
+
+          <div formArrayName="lines">
+            @for (g of lines.controls; track g; let i = $index) {
+              <div
+                class="line"
+                role="group"
+                [attr.aria-label]="'Line ' + (i + 1)"
+                [formGroupName]="i"
+              >
+                <span class="serial">{{ i + 1 }}.</span>
+                <mat-form-field appearance="outline" class="item" subscriptSizing="dynamic">
+                  <mat-label>Item</mat-label>
+                  <input
+                    matInput
+                    formControlName="item_name"
+                    maxlength="200"
+                    autocomplete="off"
+                    [matAutocomplete]="des"
+                    [id]="'item-' + i"
+                    (focus)="activeLine.set(i)"
+                    (input)="typedItem(g)"
+                    (blur)="matchCode(g)"
+                  />
+                  <mat-autocomplete
+                    #des="matAutocomplete"
+                    (optionSelected)="pickDesign(g, $event.option.value)"
+                  >
+                    @for (d of designs(); track d.code) {
+                      <mat-option [value]="d.code">{{ d.code }} · {{ d.name }}</mat-option>
+                    }
+                  </mat-autocomplete>
+                  @if (g.controls.design_code.value; as code) {
+                    <mat-hint>Design {{ code }}</mat-hint>
+                  }
+                  <mat-error>{{ g.controls.item_name.errors?.['msg'] }}</mat-error>
+                </mat-form-field>
+                @if (docKind() === 'opening') {
+                  <mat-form-field appearance="outline" class="cat" subscriptSizing="dynamic">
+                    <mat-label>Category</mat-label>
+                    <mat-select formControlName="category_id">
+                      @for (c of categories.value(); track c.id) {
+                        <mat-option [value]="c.id">{{ c.name }}</mat-option>
+                      }
+                    </mat-select>
+                    <mat-error>{{ g.controls.category_id.errors?.['msg'] }}</mat-error>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" class="num" subscriptSizing="dynamic">
+                    <mat-label>Pieces</mat-label>
+                    <input
+                      matInput
+                      formControlName="pieces"
+                      inputmode="numeric"
+                      autocomplete="off"
+                    />
+                    <mat-error>{{ g.controls.pieces.errors?.['msg'] }}</mat-error>
+                  </mat-form-field>
+                }
+                <mat-form-field appearance="outline" class="num" subscriptSizing="dynamic">
+                  <mat-label>{{ g.controls.lock.value ? 'Purity (locked)' : 'Purity' }}</mat-label>
+                  <input
+                    matInput
+                    formControlName="purity"
+                    maxlength="20"
+                    autocomplete="off"
+                    [matAutocomplete]="pur"
+                    [matAutocompleteDisabled]="!!g.controls.lock.value"
+                    [readonly]="!!g.controls.lock.value"
+                  />
+                  <mat-autocomplete #pur="matAutocomplete">
+                    @for (a of alloyCodes(); track a) {
+                      <mat-option [value]="a">{{ a }}</mat-option>
+                    }
+                  </mat-autocomplete>
+                  <mat-error>{{ g.controls.purity.errors?.['msg'] }}</mat-error>
+                </mat-form-field>
+                <mat-form-field appearance="outline" class="num" subscriptSizing="dynamic">
+                  <mat-label>Metal</mat-label>
+                  <mat-select formControlName="metal">
+                    <mat-option value="gold">Gold</mat-option>
+                    <mat-option value="silver">Silver</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                @for (f of numbers; track f.name) {
+                  <mat-form-field appearance="outline" class="num" subscriptSizing="dynamic">
+                    <mat-label>{{ f.label }}</mat-label>
+                    <input
+                      matInput
+                      [formControlName]="f.name"
+                      inputmode="decimal"
+                      autocomplete="off"
+                    />
+                    <mat-error>{{ g.controls[f.name].errors?.['msg'] }}</mat-error>
+                  </mat-form-field>
+                }
+                <mat-form-field appearance="outline" class="labour" subscriptSizing="dynamic">
+                  <mat-label>Labour type</mat-label>
+                  <mat-select formControlName="labour_type">
+                    @for (t of labourTypes; track t.value) {
+                      <mat-option [value]="t.value">{{ t.label }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline" class="labour" subscriptSizing="dynamic">
+                  <mat-label>Labour value</mat-label>
+                  <input
+                    matInput
+                    formControlName="labour_value"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    (keydown.enter)="nextLine($event, i)"
+                  />
+                  <mat-hint>{{ labourNote(g) }}</mat-hint>
+                  <mat-error>{{ g.controls.labour_value.errors?.['msg'] }}</mat-error>
+                </mat-form-field>
+                <div class="out">
+                  <span class="muted">Fine g</span>
+                  <span>{{ results()[i]?.fine_g ?? '–' }}</span>
+                </div>
+                <div class="out">
+                  <span class="muted">Labour Rs</span>
+                  <span>{{ results()[i]?.labour_rs ?? '–' }}</span>
+                </div>
+                @if (!cancelled()) {
+                  <button
+                    matIconButton
+                    type="button"
+                    class="rm"
+                    (click)="removeLine(i)"
+                    [disabled]="lines.length === 1"
+                    [attr.aria-label]="'Remove line ' + (i + 1)"
+                  >
+                    ✕
+                  </button>
+                }
+              </div>
+            }
+          </div>
+          @if (!cancelled()) {
+            <button matButton type="button" (click)="addLine()">+ Add line</button>
+          }
+
+          <section aria-label="Totals">
+            <dl class="totals">
+              <div>
+                <dt>Fine gold g</dt>
+                <dd>{{ totals().fine_gold_g }}</dd>
+              </div>
+              <div>
+                <dt>Fine silver g</dt>
+                <dd>{{ totals().fine_silver_g }}</dd>
+              </div>
+              <div>
+                <dt>Labour Rs</dt>
+                <dd>{{ totals().labour_rs }}</dd>
+              </div>
+              <div>
+                <dt>Gross g</dt>
+                <dd>{{ totals().gross_weight_g }}</dd>
+              </div>
+              <div>
+                <dt>Net g</dt>
+                <dd>{{ totals().net_weight_g }}</dd>
+              </div>
+              @if (totals().pieces) {
+                <div>
+                  <dt>Pieces</dt>
+                  <dd>{{ totals().pieces }}</dd>
+                </div>
+              }
+            </dl>
+          </section>
+
+          <mat-form-field appearance="outline" class="full">
+            <mat-label>Notes</mat-label>
+            <textarea matInput formControlName="notes" rows="2" maxlength="2000"></textarea>
+          </mat-form-field>
+
+          @if (error()) {
+            <div class="error-box" role="alert">
+              {{ error() }}
+              @if (stale()) {
+                <button matButton="outlined" type="button" (click)="reload()">
+                  Reload (drops what you typed)
+                </button>
+              }
+            </div>
+          }
+          <div class="row actions">
+            @if (!cancelled()) {
+              <button matButton="filled" type="submit" [disabled]="busy()">Save</button>
+            }
+            @if (doc(); as d) {
+              <button matButton="outlined" type="button" (click)="slip(d)">Print slip</button>
+              @if (d.status === 'active') {
+                <button
+                  matButton
+                  type="button"
+                  (click)="setStatus(d, 'cancelled')"
+                  [disabled]="busy()"
+                >
+                  Cancel {{ label().toLowerCase() }}
+                </button>
+              } @else {
+                <button
+                  matButton
+                  type="button"
+                  (click)="setStatus(d, 'active')"
+                  [disabled]="busy()"
+                >
+                  Bring back
+                </button>
+              }
+              @if (form.dirty) {
+                <span class="muted">The estimate slip prints what was last saved.</span>
+              }
+            }
+          </div>
+        </form>
+      }
+    </div>
+  `,
+  styles: `
+    .card {
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+    }
+    .spacer {
+      flex: 1;
+    }
+    .grow {
+      flex: 1;
+      min-width: 220px;
+    }
+    .line {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: flex-start;
+      margin-bottom: 12px;
+      padding: 10px;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-radius: 12px;
+    }
+    .serial {
+      min-width: 2ch;
+      padding-top: 16px;
+      font-weight: 600;
+    }
+    .item {
+      flex: 3 1 220px;
+    }
+    .cat {
+      flex: 1 1 150px;
+    }
+    .num {
+      flex: 1 1 100px;
+      max-width: 140px;
+    }
+    .labour {
+      flex: 1 1 140px;
+      max-width: 180px;
+    }
+    .out {
+      display: flex;
+      flex-direction: column;
+      min-width: 90px;
+      padding-top: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .rm {
+      margin-left: auto;
+      margin-top: 6px;
+    }
+    .totals {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 32px;
+      margin: 12px 0;
+    }
+    .totals dt {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .totals dd {
+      margin: 0;
+      font-size: 1.3rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .full {
+      width: 100%;
+    }
+    .actions {
+      margin: 8px 0 16px;
+    }
+    @media (max-width: 720px) {
+      .line {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      }
+      .line mat-form-field {
+        max-width: none;
+        min-width: 0;
+        width: 100%;
+      }
+      .serial,
+      .item,
+      .cat {
+        grid-column: 1 / -1;
+      }
+      .serial {
+        padding-top: 0;
+      }
+      .rm {
+        grid-column: 2;
+        justify-self: end;
+      }
+      .party mat-form-field {
+        width: 100%;
+      }
+    }
+  `,
+})
+export class BillingDocComponent {
+  private readonly api = inject(BillingApi);
+  private readonly customersApi = inject(ExhibitionsApi);
+  private readonly masters = inject(ApiService);
+  private readonly router = inject(Router);
+  private readonly snack = inject(MatSnackBar);
+
+  /** /billing/new/:kind */
+  readonly kind = input<string>();
+  /** /billing/:id */
+  readonly id = input<string>();
+
+  protected readonly fmt = formatMobile;
+  protected readonly labourTypes: { value: LabourType; label: string }[] = [
+    { value: 'per_gram', label: 'Per gram' },
+    { value: 'fine', label: 'Fine' },
+    { value: 'percent', label: 'Percentage' },
+    { value: 'fixed', label: 'Fixed' },
+  ];
+  protected readonly numbers = [
+    { name: 'gross_weight_g', label: 'Gross g' },
+    { name: 'net_weight_g', label: 'Net g' },
+    { name: 'touch', label: 'Touch %' },
+    { name: 'wastage_pct', label: 'Wastage %' },
+  ] as const;
+
+  protected readonly doc = signal<BillingDoc | null>(null);
+  protected readonly docKind = computed<BillingKind>(
+    () => this.doc()?.kind ?? BILLING_KINDS.find((k) => k === this.kind()) ?? 'sale',
+  );
+  protected readonly label = computed(() => BILLING_KIND_LABEL[this.docKind()]);
+  protected readonly cancelled = computed(() => this.doc()?.status === 'cancelled');
+  protected readonly customer = signal<{ id: number; name: string; mobile: string } | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly loading = signal(false);
+  protected readonly error = signal('');
+  /** The last save met a newer copy (409). */
+  protected readonly stale = signal(false);
+  protected readonly activeLine = signal(0);
+
+  protected readonly categories = rxResource({ stream: () => this.masters.categories() });
+  private readonly alloys = rxResource({ stream: () => this.masters.metals() });
+  protected readonly alloyCodes = computed(() =>
+    (this.alloys.value() ?? []).filter((m) => m.active).map((m) => m.code),
+  );
+
+  protected readonly form = new FormGroup({
+    party_name: new FormControl('', { nonNullable: true }),
+    party_mobile: new FormControl('', { nonNullable: true }),
+    doc_date: new FormControl(exhibitionToday(), { nonNullable: true }),
+    notes: new FormControl('', { nonNullable: true }),
+    lines: new FormArray<LineForm>([]),
+  });
+  protected get lines(): FormArray<LineForm> {
+    return this.form.controls.lines;
+  }
+
+  private readonly rows = toSignal(
+    this.form.controls.lines.valueChanges.pipe(map(() => this.lines.getRawValue())),
+    { initialValue: this.form.controls.lines.getRawValue() },
+  );
+  protected readonly results = computed(() => this.rows().map(computeLine));
+  protected readonly totals = computed(() => computeTotals(this.rows()));
+
+  protected readonly search = new FormControl<string | Customer>('', { nonNullable: true });
+  private readonly searchText = toSignal(this.search.valueChanges, { initialValue: '' });
+  protected readonly matches = toSignal(
+    toObservable(
+      computed(() => {
+        const q = this.searchText();
+        return typeof q === 'string' ? q.trim() : '';
+      }),
+    ).pipe(
+      debounceTime(200),
+      distinctUntilChanged(),
+      switchMap((q) =>
+        q.length < 2
+          ? of([] as Customer[])
+          : this.customersApi.customers(q, 8).pipe(
+              map((r) => r.items),
+              catchError(() => of([] as Customer[])),
+            ),
+      ),
+    ),
+    { initialValue: [] as Customer[] },
+  );
+
+  private readonly activeText = computed(
+    () => this.rows()[this.activeLine()]?.item_name.trim() ?? '',
+  );
+  protected readonly designs = toSignal(
+    toObservable(this.activeText).pipe(
+      debounceTime(200),
+      distinctUntilChanged(),
+      switchMap((q) => (q.length < 2 ? of([] as BillingItem[]) : this.lookUp(q))),
+    ),
+    { initialValue: [] as BillingItem[] },
+  );
+
+  constructor() {
+    effect(() => {
+      const id = this.id();
+      this.kind();
+      untracked(() => {
+        if (id) {
+          this.load(+id);
+          return;
+        }
+        this.lines.clear();
+        this.addLine(false);
+      });
+    });
+  }
+
+  private lookUp(q: string) {
+    return this.api.items(q).pipe(catchError(() => of([] as BillingItem[])));
+  }
+
+  protected labourNote(g: LineForm): string {
+    switch (g.controls.labour_type.value) {
+      case 'percent':
+        return `${g.controls.labour_value.value.trim() || '2'} % adds to fine`;
+      case 'fine':
+        return 'g of fine for the line';
+      case 'per_gram':
+        return 'Rs per gram net';
+      case 'fixed':
+        return 'Rs for the line';
+    }
+  }
+
+  protected typedItem(g: LineForm): void {
+    dropDesign(g, this.docKind() === 'opening');
+  }
+
+  protected pickDesign(g: LineForm, code: string): void {
+    const d = this.designs().find((x) => x.code === code);
+    if (d) applyDesign(g, d);
+  }
+
+  /** A design code typed (or scanned) in full without picking it from the list. */
+  protected matchCode(g: LineForm): void {
+    const typed = g.controls.item_name.value.trim();
+    if (!typed || g.controls.design_code.value || this.cancelled()) return;
+    this.lookUp(typed).subscribe((ds) => {
+      const d = ds.find((x) => x.code.toLowerCase() === typed.toLowerCase());
+      if (d && g.controls.item_name.value.trim() === typed) applyDesign(g, d);
+    });
+  }
+
+  protected pickCustomer(c: Customer): void {
+    this.customer.set({ id: c.id, name: c.name, mobile: formatMobile(c.mobile, c.country_code) });
+    this.form.patchValue({ party_name: c.name, party_mobile: c.mobile });
+    this.form.markAsDirty();
+    this.search.setValue('');
+  }
+
+  protected clearCustomer(): void {
+    this.customer.set(null);
+    this.form.patchValue({ party_name: '', party_mobile: '' });
+    this.form.markAsDirty();
+  }
+
+  protected addLine(focus = true): void {
+    const above = this.lines.controls.at(-1)?.controls.metal.value ?? 'gold';
+    this.lines.push(newLine(this.docKind() === 'opening', above));
+    if (focus) {
+      this.form.markAsDirty();
+      this.focusItem(this.lines.length - 1);
+    }
+  }
+
+  protected removeLine(i: number): void {
+    this.lines.removeAt(i);
+    this.form.markAsDirty();
+  }
+
+  private focusItem(i: number): void {
+    setTimeout(() => document.getElementById('item-' + i)?.focus());
+  }
+
+  protected nextLine(ev: Event, i: number): void {
+    ev.preventDefault();
+    if (this.cancelled()) return;
+    if (i === this.lines.length - 1) this.addLine();
+    else this.focusItem(i + 1);
+  }
+
+  /** Enter in a box never saves by accident: only the Save button does. */
+  protected noSubmit(ev: Event): void {
+    if (ev.target instanceof HTMLInputElement) ev.preventDefault();
+  }
+
+  private load(id: number): void {
+    this.loading.set(true);
+    this.api.get(id).subscribe({
+      next: (d) => {
+        this.apply(d);
+        this.loading.set(false);
+      },
+      error: async (e) => {
+        this.error.set((await toApiError(e)).message);
+        this.loading.set(false);
+      },
+    });
+  }
+
+  protected reload(): void {
+    this.load(this.doc()!.id);
+  }
+
+  private apply(d: BillingDoc): void {
+    this.doc.set(d);
+    this.error.set('');
+    this.stale.set(false);
+    this.customer.set(
+      d.customer_id ? { id: d.customer_id, name: d.party_name, mobile: d.party_mobile } : null,
+    );
+    this.form.enable();
+    this.lines.clear();
+    for (const l of d.lines) {
+      const g = newLine(d.kind === 'opening', l.metal, l);
+      this.lines.push(g);
+      if (l.design_code) this.restoreLock(g, l.design_code);
+    }
+    this.form.patchValue({
+      party_name: d.party_name,
+      party_mobile: d.party_mobile,
+      doc_date: d.doc_date,
+      notes: d.notes,
+    });
+    if (d.status === 'cancelled') this.form.disable();
+    this.form.markAsPristine();
+  }
+
+  private restoreLock(g: LineForm, code: string): void {
+    this.lookUp(code).subscribe((ds) => {
+      const d = ds.find((x) => x.code === code);
+      if (d) g.controls.lock.setValue(d.locked_alloy);
+    });
+  }
+
+  protected save(): void {
+    if (this.cancelled() || this.busy()) return;
+    for (let i = this.lines.length - 1; i >= 0 && this.lines.length > 1; i--) {
+      if (isBlank(this.lines.at(i))) this.lines.removeAt(i);
+    }
+    const opening = this.docKind() === 'opening';
+    const v = this.form.getRawValue();
+    this.stale.set(false);
+    if (!opening && !this.customer() && !v.party_name.trim()) {
+      this.error.set('Pick a customer or type the party name.');
+      return;
+    }
+    if (this.lines.invalid) {
+      this.lines.markAllAsTouched();
+      this.error.set('Some lines are not complete. Fix the marked boxes.');
+      return;
+    }
+    const c = this.customer();
+    const body: BillingInput = {
+      doc_date: v.doc_date || undefined,
+      notes: v.notes.trim(),
+      lines: this.lines.controls.map(lineInput),
+      ...(opening
+        ? {}
+        : {
+            customer_id: c?.id,
+            party_name: v.party_name.trim(),
+            party_mobile: v.party_mobile.trim(),
+          }),
+    };
+    const d = this.doc();
+    this.busy.set(true);
+    this.error.set('');
+    const req = d
+      ? this.api.update(d.id, { ...body, updated_at: d.updated_at })
+      : this.api.create({ ...body, kind: this.docKind() });
+    req.subscribe({
+      next: (saved) => {
+        this.busy.set(false);
+        this.snack.open(`${saved.number} saved`, 'OK', { duration: 3000 });
+        if (d) this.apply(saved);
+        else this.router.navigate(['/billing', saved.id]);
+      },
+      error: async (e) => this.failed(e),
+    });
+  }
+
+  private async failed(e: unknown): Promise<void> {
+    const err = await toApiError(e);
+    this.error.set(err.message);
+    this.stale.set(err.status === 409);
+    this.busy.set(false);
+  }
+
+  protected setStatus(d: BillingDoc, status: BillingStatus): void {
+    const lost = this.form.dirty ? ' Changes not saved will be lost.' : '';
+    if (status === 'cancelled' && !confirm(`Cancel ${d.number}?${lost}`)) return;
+    this.busy.set(true);
+    this.api.setStatus(d.id, status).subscribe({
+      next: (saved) => {
+        this.apply(saved);
+        this.busy.set(false);
+      },
+      error: async (e) => this.failed(e),
+    });
+  }
+
+  protected slip(d: BillingDoc): void {
+    this.api.slip(d.id).subscribe({
+      next: (b) => saveBlob(b, `${d.number}.pdf`),
+      error: async (e) => this.snack.open((await toApiError(e)).message, 'OK'),
+    });
+  }
+}
