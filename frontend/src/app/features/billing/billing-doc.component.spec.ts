@@ -42,7 +42,7 @@ const doc = (over: Partial<BillingDoc> = {}, line: Partial<BillingLine> = {}): B
   notes: '',
   status: 'active',
   created_by_name: 'A',
-  created_at: 't0',
+  created_at: 't1',
   updated_at: 't1',
   totals: {
     gross_weight_g: '10',
@@ -185,6 +185,24 @@ describe('BillingDocComponent', () => {
     expect(body.updated_at).toBe('t1');
     expect(body.lines[0].net_weight_g).toBe('9.000');
     expect(t.navigate).toHaveBeenCalledWith(['/billing', 7]);
+  });
+
+  it('never overwrites what someone else changed after a lost answer', async () => {
+    const t = await setup();
+    t.api.create.mockReturnValueOnce(offline());
+    t.fill();
+    await t.save();
+    t.api.create.mockReturnValueOnce(
+      of(doc({ updated_at: 't2', notes: 'other person' }, { net_weight_g: '5' })),
+    );
+    await t.save();
+    expect(t.api.update).not.toHaveBeenCalled();
+    expect(t.alert()).toContain('changed by someone else');
+    expect(t.c.stale()).toBe(true);
+    expect(t.box('item_name').disabled).toBe(false);
+    // Save again without a reload carries the old time stamp, which the server refuses
+    await t.save();
+    expect(t.api.update.mock.calls[0][1].updated_at).toBe('t1');
   });
 
   it('takes the returned bill as saved when it holds what was sent', async () => {

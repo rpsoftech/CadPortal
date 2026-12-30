@@ -808,7 +808,19 @@ export class BillingDocComponent {
         // An earlier try got through and the lines changed since: save the change as an edit.
         if (again && !sameAsSent(saved, body)) {
           this.doc.set(saved);
-          this.put(saved, body);
+          // Anyone who changed it in between must not be overwritten: only an untouched bill is edited.
+          if (saved.updated_at === saved.created_at) {
+            this.put(saved, body);
+            return;
+          }
+          // keep the first time stamp, so another Save without a reload is refused by the server
+          this.doc.set({ ...saved, updated_at: saved.created_at });
+          this.unlock();
+          this.error.set(
+            `${saved.number} was saved, then changed by someone else. Reload to see it.`,
+          );
+          this.stale.set(true);
+          this.busy.set(false);
           return;
         }
         void this.done(saved);
@@ -840,7 +852,8 @@ export class BillingDocComponent {
       // stays busy and locked until the saved document's own page has taken over
       this.doc.set(saved);
       this.form.markAsPristine();
-      if (!(await this.router.navigate(['/billing', saved.id]))) this.apply(saved);
+      const there = await this.router.navigate(['/billing', saved.id]).catch(() => false);
+      if (!there) this.apply(saved);
     }
     this.busy.set(false);
   }
@@ -849,7 +862,7 @@ export class BillingDocComponent {
     const err = await toApiError(e);
     this.unlock();
     this.error.set((UNANSWERED.includes(err.status) && unanswered) || err.message);
-    this.stale.set(err.status === 409);
+    this.stale.set(err.status === 409 && !!this.doc());
     this.busy.set(false);
   }
 
