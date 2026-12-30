@@ -9,7 +9,8 @@ import {
   provideRouter,
 } from '@angular/router';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { authGuard, guestGuard, roleGuard, safeReturnUrl } from './guards';
+import { Observable, firstValueFrom } from 'rxjs';
+import { authGuard, guestGuard, homeGuard, moduleGuard, roleGuard, safeReturnUrl } from './guards';
 
 const state = (url: string) => ({ url }) as RouterStateSnapshot;
 const route = {} as ActivatedRouteSnapshot;
@@ -118,5 +119,35 @@ describe('guards', () => {
     expect(
       TestBed.runInInjectionContext(() => guestGuard(route, state('/login'))) instanceof UrlTree,
     ).toBe(true);
+  });
+});
+
+describe('module switches', () => {
+  beforeEach(() => sessionStorage.clear());
+
+  async function run(guard: ReturnType<typeof moduleGuard>, modules: Record<string, boolean>) {
+    const { ctl } = setup();
+    const out = TestBed.runInInjectionContext(() => guard(route, state('/x'))) as Observable<
+      boolean | UrlTree
+    >;
+    const result = firstValueFrom(out);
+    ctl
+      .match('/api/v1/app-info')
+      .forEach((r) => r.flush({ firm_name: 'F', firm_short_name: 'F', modules }));
+    return result;
+  }
+
+  it('lets a route through while its module is on, and sends it home when off', async () => {
+    session('admin');
+    expect(await run(moduleGuard('orders'), { orders: true })).toBe(true);
+    const off = await run(moduleGuard('orders'), { orders: false });
+    expect(off instanceof UrlTree && off.toString()).toBe('/');
+  });
+
+  it('sends reception to exhibitions only while exhibitions are on', async () => {
+    session('reception');
+    const on = await run(homeGuard as never, { exhibitions: true });
+    expect(on instanceof UrlTree && on.toString()).toBe('/exhibitions');
+    expect(await run(homeGuard as never, { exhibitions: false })).toBe(true);
   });
 });

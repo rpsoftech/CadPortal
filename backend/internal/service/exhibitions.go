@@ -1335,6 +1335,9 @@ func (s *Service) TagItems(ctx context.Context, r TagsRequest) ([]TagItem, error
 	found := map[string]bool{}
 	for _, d := range rows {
 		found[strings.ToLower(d.Code)] = true
+		for _, old := range d.OldCodes {
+			found[old] = true // a printed tag's earlier number
+		}
 	}
 	var unknown []string
 	for _, c := range codes {

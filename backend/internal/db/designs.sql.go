@@ -12,6 +12,27 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const addDesignCodeHistory = `-- name: AddDesignCodeHistory :exec
+INSERT INTO design_code_history (design_id, old_code, new_code, changed_by) VALUES ($1, $2, $3, $4)
+`
+
+type AddDesignCodeHistoryParams struct {
+	DesignID  int64       `json:"design_id"`
+	OldCode   string      `json:"old_code"`
+	NewCode   string      `json:"new_code"`
+	ChangedBy pgtype.Int8 `json:"changed_by"`
+}
+
+func (q *Queries) AddDesignCodeHistory(ctx context.Context, arg AddDesignCodeHistoryParams) error {
+	_, err := q.db.Exec(ctx, addDesignCodeHistory,
+		arg.DesignID,
+		arg.OldCode,
+		arg.NewCode,
+		arg.ChangedBy,
+	)
+	return err
+}
+
 const addDesignTag = `-- name: AddDesignTag :exec
 INSERT INTO design_tags (design_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
 `
@@ -224,6 +245,18 @@ func (q *Queries) DeleteVariationWeights(ctx context.Context, variationID int64)
 	return err
 }
 
+const designIDByOldCode = `-- name: DesignIDByOldCode :one
+SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)
+`
+
+// The design an earlier number now belongs to (capitals do not count).
+func (q *Queries) DesignIDByOldCode(ctx context.Context, lower string) (int64, error) {
+	row := q.db.QueryRow(ctx, designIDByOldCode, lower)
+	var design_id int64
+	err := row.Scan(&design_id)
+	return design_id, err
+}
+
 const findVariationCodeBySha3dm = `-- name: FindVariationCodeBySha3dm :one
 SELECT code, (deleted_at IS NOT NULL)::bool AS deleted FROM cad_variations WHERE file_3dm_sha256 = $1
 `
@@ -254,6 +287,21 @@ func (q *Queries) FindVariationCodeByShaStl(ctx context.Context, fileStlSha256 p
 	var i FindVariationCodeByShaStlRow
 	err := row.Scan(&i.Code, &i.Deleted)
 	return i, err
+}
+
+const forgetOwnOldCode = `-- name: ForgetOwnOldCode :exec
+DELETE FROM design_code_history WHERE design_id = $1 AND lower(old_code) = lower($2)
+`
+
+type ForgetOwnOldCodeParams struct {
+	DesignID int64  `json:"design_id"`
+	Code     string `json:"code"`
+}
+
+// A design that goes back to one of its own earlier numbers: that number is current again.
+func (q *Queries) ForgetOwnOldCode(ctx context.Context, arg ForgetOwnOldCodeParams) error {
+	_, err := q.db.Exec(ctx, forgetOwnOldCode, arg.DesignID, arg.Code)
+	return err
 }
 
 const getDeletedVariationForUpdate = `-- name: GetDeletedVariationForUpdate :one
@@ -290,7 +338,9 @@ func (q *Queries) GetDeletedVariationForUpdate(ctx context.Context, id int64) (C
 }
 
 const getDesignByCode = `-- name: GetDesignByCode :one
-SELECT id, code, name, category_id, deleted_at, created_at, updated_at, size, locked_metal_id FROM master_designs WHERE code = $1 AND deleted_at IS NULL
+SELECT id, code, name, category_id, deleted_at, created_at, updated_at, size, locked_metal_id FROM master_designs WHERE deleted_at IS NULL
+  AND (code = $1 OR id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+ORDER BY code = $1 DESC LIMIT 1
 `
 
 func (q *Queries) GetDesignByCode(ctx context.Context, code string) (MasterDesign, error) {
@@ -592,6 +642,46 @@ func (q *Queries) ListDeletedVariations(ctx context.Context) ([]ListDeletedVaria
 	return items, nil
 }
 
+const listDesignCodeHistory = `-- name: ListDesignCodeHistory :many
+SELECT h.id, h.old_code, h.new_code, h.changed_at, COALESCE(u.email, '')::text AS changed_by_email
+FROM design_code_history h LEFT JOIN users u ON u.id = h.changed_by
+WHERE h.design_id = $1 ORDER BY h.id DESC
+`
+
+type ListDesignCodeHistoryRow struct {
+	ID             int64              `json:"id"`
+	OldCode        string             `json:"old_code"`
+	NewCode        string             `json:"new_code"`
+	ChangedAt      pgtype.Timestamptz `json:"changed_at"`
+	ChangedByEmail string             `json:"changed_by_email"`
+}
+
+func (q *Queries) ListDesignCodeHistory(ctx context.Context, designID int64) ([]ListDesignCodeHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listDesignCodeHistory, designID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDesignCodeHistoryRow
+	for rows.Next() {
+		var i ListDesignCodeHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OldCode,
+			&i.NewCode,
+			&i.ChangedAt,
+			&i.ChangedByEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDesignExportRows = `-- name: ListDesignExportRows :many
 SELECT d.code, d.name, c.name AS category_name,
     COALESCE((SELECT string_agg(t.tag_group || ':' || t.name, ';' ORDER BY t.tag_group, t.name)
@@ -793,7 +883,8 @@ WHERE d.deleted_at IS NULL
   -- q is pre-escaped by the service with '!' as the LIKE escape character
   AND ($12::text IS NULL
        OR d.code ILIKE '%' || $12 || '%' ESCAPE '!'
-       OR d.name ILIKE '%' || $12 || '%' ESCAPE '!')
+       OR d.name ILIKE '%' || $12 || '%' ESCAPE '!'
+       OR d.id IN (SELECT h.design_id FROM design_code_history h WHERE h.old_code ILIKE $12 ESCAPE '!'))
   AND ($13::bigint IS NULL OR d.category_id = $13)
   AND (cardinality($14::bigint[]) = 0 OR NOT EXISTS (
         SELECT 1 FROM unnest($14::bigint[]) AS want(id)
@@ -915,9 +1006,12 @@ func (q *Queries) ListDesigns(ctx context.Context, arg ListDesignsParams) ([]Lis
 
 const listExistingDesignCodes = `-- name: ListExistingDesignCodes :many
 SELECT code FROM master_designs WHERE lower(code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c)
+UNION ALL
+SELECT old_code FROM design_code_history WHERE lower(old_code) = ANY(SELECT lower(c) FROM unnest($1::text[]) AS c)
 `
 
-// Codes already taken, deleted designs included (their codes stay reserved). Capitals do not count.
+// Codes already taken, deleted designs and earlier numbers included (they stay reserved). Capitals do
+// not count.
 func (q *Queries) ListExistingDesignCodes(ctx context.Context, dollar_1 []string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listExistingDesignCodes, dollar_1)
 	if err != nil {
@@ -1170,6 +1264,57 @@ func (q *Queries) NextVariationSeq(ctx context.Context, designID int64) (int32, 
 	return column_1, err
 }
 
+const otherDesignCodeTaken = `-- name: OtherDesignCodeTaken :one
+SELECT (EXISTS (SELECT 1 FROM master_designs d WHERE lower(d.code) = lower($1::text) AND d.id <> $2::bigint)
+    OR EXISTS (SELECT 1 FROM design_code_history h WHERE lower(h.old_code) = lower($1::text) AND h.design_id <> $2::bigint))::boolean AS taken
+`
+
+type OtherDesignCodeTakenParams struct {
+	Code     string `json:"code"`
+	DesignID int64  `json:"design_id"`
+}
+
+// Whether another design has this number now or had it before, deleted designs included.
+func (q *Queries) OtherDesignCodeTaken(ctx context.Context, arg OtherDesignCodeTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, otherDesignCodeTaken, arg.Code, arg.DesignID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
+const renameDesignVariations = `-- name: RenameDesignVariations :exec
+UPDATE cad_variations SET code = $1::text || '-V' || seq WHERE design_id = $2
+`
+
+type RenameDesignVariationsParams struct {
+	Code     string `json:"code"`
+	DesignID int64  `json:"design_id"`
+}
+
+// Variation codes follow the design's number: LR001-V1 becomes <new>-V1.
+func (q *Queries) RenameDesignVariations(ctx context.Context, arg RenameDesignVariationsParams) error {
+	_, err := q.db.Exec(ctx, renameDesignVariations, arg.Code, arg.DesignID)
+	return err
+}
+
+const renameExhibitionOrderLines = `-- name: RenameExhibitionOrderLines :execrows
+UPDATE exhibition_order_lines SET design_code = $1 WHERE design_id = $2
+`
+
+type RenameExhibitionOrderLinesParams struct {
+	Code     string      `json:"code"`
+	DesignID pgtype.Int8 `json:"design_id"`
+}
+
+// Stall order lines follow the design to its new number, so slips and factory orders print the new one.
+func (q *Queries) RenameExhibitionOrderLines(ctx context.Context, arg RenameExhibitionOrderLinesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameExhibitionOrderLines, arg.Code, arg.DesignID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const restoreVariation = `-- name: RestoreVariation :one
 UPDATE cad_variations SET deleted_at = NULL, purge_after = NULL
 WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id, design_id, seq, code, base_volume_mm3, base_ref_weight_g, base_ref_metal_id, file_3dm_sha256, file_stl_sha256, baseline_stone_carats, baseline_gross_weight_g, created_at, updated_at, file_3dm_key, file_3dm_name, file_3dm_size_bytes, file_stl_key, file_stl_name, file_stl_size_bytes, deleted_at, purge_after
@@ -1200,6 +1345,32 @@ func (q *Queries) RestoreVariation(ctx context.Context, id int64) (CadVariation,
 		&i.FileStlSizeBytes,
 		&i.DeletedAt,
 		&i.PurgeAfter,
+	)
+	return i, err
+}
+
+const setDesignCode = `-- name: SetDesignCode :one
+UPDATE master_designs SET code = $1, updated_at = now() WHERE id = $2 AND deleted_at IS NULL RETURNING id, code, name, category_id, deleted_at, created_at, updated_at, size, locked_metal_id
+`
+
+type SetDesignCodeParams struct {
+	Code string `json:"code"`
+	ID   int64  `json:"id"`
+}
+
+func (q *Queries) SetDesignCode(ctx context.Context, arg SetDesignCodeParams) (MasterDesign, error) {
+	row := q.db.QueryRow(ctx, setDesignCode, arg.Code, arg.ID)
+	var i MasterDesign
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.CategoryID,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Size,
+		&i.LockedMetalID,
 	)
 	return i, err
 }
@@ -1427,4 +1598,22 @@ func (q *Queries) UpsertVariationWeight(ctx context.Context, arg UpsertVariation
 		arg.GrossWeightG,
 	)
 	return err
+}
+
+const variationCodesTaken = `-- name: VariationCodesTaken :one
+SELECT EXISTS (SELECT 1 FROM cad_variations v WHERE v.design_id <> $1::bigint
+    AND lower(v.code) IN (SELECT lower($2::text || '-V' || w.seq) FROM cad_variations w WHERE w.design_id = $1::bigint))
+`
+
+type VariationCodesTakenParams struct {
+	DesignID int64  `json:"design_id"`
+	Code     string `json:"code"`
+}
+
+// Whether a variation of another design already has a code the renamed variations would take.
+func (q *Queries) VariationCodesTaken(ctx context.Context, arg VariationCodesTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, variationCodesTaken, arg.DesignID, arg.Code)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

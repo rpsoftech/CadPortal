@@ -1415,6 +1415,43 @@
           "response": []
         },
         {
+          "name": "Change a design's number (admin only)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/designs/{{id}}/code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "designs",
+                "{{id}}",
+                "code"
+              ],
+              "query": []
+            },
+            "description": "The new number follows the rules of a typed code. It may not be, or have been, another design's number (capitals do not count). Variation codes follow it (<new>-V1) and stall order lines take it. The earlier number is kept: printed tags, typed codes, searches and GET /designs/{code} still find the design, and no other design can take it. Already printed tags, sent WhatsApp messages and production order snapshots keep the old number.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"Lakshmiji-2-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Duplicate a design (designer, admin)",
           "request": {
             "method": "POST",
@@ -4512,6 +4549,27 @@
           "response": []
         },
         {
+          "name": "The firm's name and which modules are on (any signed-in user)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/app-info",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "app-info"
+              ],
+              "query": []
+            },
+            "description": "A module turned off in Settings is gone from the menu, and its API routes answer 404.\n\nResponses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n"
+          },
+          "response": []
+        },
+        {
           "name": "Portal settings (admin)",
           "request": {
             "method": "GET",
@@ -4557,7 +4615,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {}\n}",
               "options": {
                 "raw": {
                   "language": "json"
