@@ -30,7 +30,6 @@ func TestBillingOverHTTP(t *testing.T) {
 	mkUser(t, svc, "admin@example.com", "admin")
 	mkUser(t, svc, "designer@example.com", "designer")
 	mkUser(t, svc, "production@example.com", "production")
-	mkUser(t, svc, "reception@example.com", "reception")
 	admin, designer := bearer(t, r, "admin@example.com"), bearer(t, r, "designer@example.com")
 
 	designID, code, _ := mediaDesignOverHTTP(t, svc)
@@ -82,10 +81,8 @@ func TestBillingOverHTTP(t *testing.T) {
 		if c, _ := send(p.method, p.path, "", nil); c != 401 {
 			t.Errorf("anonymous %s %s: %d", p.method, p.path, c)
 		}
-		for _, who := range []string{"production@example.com", "reception@example.com"} {
-			if c, _ := send(p.method, p.path, bearer(t, r, who), nil); c != 403 {
-				t.Errorf("%s %s %s: %d", who, p.method, p.path, c)
-			}
+		if c, _ := send(p.method, p.path, bearer(t, r, "production@example.com"), nil); c != 403 {
+			t.Errorf("production %s %s: %d", p.method, p.path, c)
 		}
 	}
 
@@ -605,5 +602,64 @@ func TestBillingAfterDesignCodeChange(t *testing.T) {
 		"lines": []billMap{billLine(billMap{"design_code": oldCode, "purity": "18KR"})}})
 	if c != 200 || d.Lines[0].DesignCode != oldCode || d.Lines[0].Purity != "18KR" {
 		t.Errorf("edit of a bill made before the change: %d %s", c, out)
+	}
+}
+
+// Reception makes, changes, cancels and prints bills; purchases and opening stock are closed to it.
+func TestBillingReception(t *testing.T) {
+	r, svc := newAuthEnv(t)
+	mkUser(t, svc, "admin@example.com", "admin")
+	mkUser(t, svc, "reception@example.com", "reception")
+	admin, reception := bearer(t, r, "admin@example.com"), bearer(t, r, "reception@example.com")
+	const base = "/api/v1/billing/docs"
+	send := func(tok, method, path string, body billMap, want int) service.BillingDoc {
+		t.Helper()
+		var b []byte
+		if body != nil {
+			b = jsonBody(body)
+		}
+		w := do(r, method, path, tok, "application/json", b)
+		if w.Code != want {
+			t.Errorf("%s %s: %d, want %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		var d service.BillingDoc
+		json.Unmarshal(w.Body.Bytes(), &d) //nolint:errcheck
+		return d
+	}
+	body := func(kind string) billMap {
+		return billMap{"kind": kind, "party_name": "Mehta", "lines": []billMap{billLine(nil)}}
+	}
+
+	bill := send(reception, "POST", base, body("sale"), 201)
+	path := fmt.Sprintf("%s/%d", base, bill.ID)
+	send(reception, "GET", path, nil, 200)
+	edit := body("sale")
+	edit["updated_at"] = bill.UpdatedAt
+	send(reception, "PUT", path, edit, 200)
+	send(reception, "POST", path+"/status", billMap{"status": "cancelled"}, 200)
+	send(reception, "GET", path+"/slip.pdf", nil, 200)
+	send(reception, "GET", "/api/v1/billing/items?q=x", nil, 200)
+	send(reception, "GET", base+"/99999", nil, 404)
+
+	send(reception, "POST", base, body("purchase"), 403)
+	send(reception, "POST", base, body("opening"), 403)
+	bought := send(admin, "POST", base, body("purchase"), 201)
+	path = fmt.Sprintf("%s/%d", base, bought.ID)
+	edit["updated_at"] = bought.UpdatedAt
+	send(reception, "GET", path, nil, 403)
+	send(reception, "PUT", path, edit, 403)
+	send(reception, "POST", path+"/status", billMap{"status": "cancelled"}, 403)
+	send(reception, "GET", path+"/slip.pdf", nil, 403)
+	if d := send(admin, "GET", path, nil, 200); d.Status != "active" || !d.UpdatedAt.Equal(bought.UpdatedAt) {
+		t.Errorf("the purchase changed: %+v", d)
+	}
+
+	send(reception, "GET", base+"?kind=purchase", nil, 403)
+	send(reception, "GET", base+"?kind=opening", nil, 403)
+	w := do(r, "GET", base, reception, "", nil)
+	var rows []service.BillingSummary
+	if json.Unmarshal(w.Body.Bytes(), &rows) != nil || w.Code != 200 || len(rows) != 1 || rows[0].Kind != "sale" ||
+		w.Header().Get("X-Total-Count") != "1" {
+		t.Errorf("list: %d %s", w.Code, w.Body.String())
 	}
 }

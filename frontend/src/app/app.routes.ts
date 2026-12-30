@@ -1,5 +1,12 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard, homeGuard, moduleGuard, roleGuard } from './core/guards';
+import {
+  authGuard,
+  billingKindGuard,
+  guestGuard,
+  homeGuard,
+  moduleGuard,
+  roleGuard,
+} from './core/guards';
 import { billingLeaveGuard } from './features/billing/billing-leave.guard';
 
 const portalRoles = roleGuard('admin', 'designer', 'production');
@@ -164,14 +171,14 @@ export const routes: Routes = [
       {
         path: 'billing',
         title: 'Billing',
-        canActivate: [roleGuard('admin', 'designer')],
+        canActivate: [stallRoles],
         loadComponent: () =>
           import('./features/billing/billing.component').then((m) => m.BillingComponent),
       },
       {
         path: 'billing/new/:kind',
         title: 'New billing entry',
-        canActivate: [roleGuard('admin', 'designer')],
+        canActivate: [stallRoles, billingKindGuard],
         canDeactivate: [billingLeaveGuard],
         loadComponent: () =>
           import('./features/billing/billing-doc.component').then((m) => m.BillingDocComponent),
@@ -179,7 +186,7 @@ export const routes: Routes = [
       {
         path: 'billing/:id',
         title: 'Billing entry',
-        canActivate: [roleGuard('admin', 'designer')],
+        canActivate: [stallRoles],
         canDeactivate: [billingLeaveGuard],
         loadComponent: () =>
           import('./features/billing/billing-doc.component').then((m) => m.BillingDocComponent),

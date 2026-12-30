@@ -9,24 +9,49 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/rpsoftech/cad-portal/backend/internal/auth"
 	"github.com/rpsoftech/cad-portal/backend/internal/export"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 )
 
-// Bare billing (estimate slips). Admin and designer only: wastage and labour are hidden from the
-// other roles.
+// Bare billing (estimate slips). Reception makes bills at the stall; purchases and opening stock are for
+// admin and designer only.
 
 // maxBillingBody holds a document of the most lines with long names.
 const maxBillingBody = 512 << 10
 
-func (h *H) registerBilling(v1 *gin.RouterGroup, editor gin.HandlerFunc) {
-	v1.POST("/billing/docs", editor, h.createBillingDoc)
-	v1.GET("/billing/docs", editor, h.listBillingDocs)
-	v1.GET("/billing/docs/:id", editor, h.getBillingDoc)
-	v1.PUT("/billing/docs/:id", editor, h.updateBillingDoc)
-	v1.POST("/billing/docs/:id/status", editor, h.setBillingStatus)
-	v1.GET("/billing/docs/:id/slip.pdf", editor, h.billingSlip)
-	v1.GET("/billing/items", editor, h.billingItems)
+func (h *H) registerBilling(v1 *gin.RouterGroup, stall gin.HandlerFunc) {
+	v1.POST("/billing/docs", stall, h.createBillingDoc)
+	v1.GET("/billing/docs", stall, h.listBillingDocs)
+	v1.GET("/billing/docs/:id", stall, h.getBillingDoc)
+	v1.PUT("/billing/docs/:id", stall, h.updateBillingDoc)
+	v1.POST("/billing/docs/:id/status", stall, h.setBillingStatus)
+	v1.GET("/billing/docs/:id/slip.pdf", stall, h.billingSlip)
+	v1.GET("/billing/items", stall, h.billingItems)
+}
+
+// billingKindOK refuses reception anything but bills.
+func billingKindOK(c *gin.Context, kind string) bool {
+	if auth.RoleFrom(c) != auth.Reception || kind == service.BillSale {
+		return true
+	}
+	c.JSON(http.StatusForbidden, gin.H{"error": "reception works with bills only"})
+	return false
+}
+
+// billingDocID reads the id in the path and checks that the role may use that document. A document never
+// changes its kind, so the check holds for the call that follows.
+func (h *H) billingDocID(c *gin.Context) (int64, bool) {
+	id, ok := idParam(c)
+	if !ok || auth.RoleFrom(c) != auth.Reception {
+		return id, ok
+	}
+	d, err := h.S.GetBillingDoc(c, id)
+	if err != nil {
+		fail(c, err)
+		return 0, false
+	}
+	return id, billingKindOK(c, d.Kind)
 }
 
 func bindBilling(c *gin.Context, dst any) bool {
@@ -45,7 +70,7 @@ func bindBilling(c *gin.Context, dst any) bool {
 
 func (h *H) createBillingDoc(c *gin.Context) {
 	var in service.BillingInput
-	if !bindBilling(c, &in) {
+	if !bindBilling(c, &in) || !billingKindOK(c, in.Kind) {
 		return
 	}
 	d, created, err := h.S.CreateBillingDoc(c, in, currentUserID(c))
@@ -71,7 +96,14 @@ func (h *H) listBillingDocs(c *gin.Context) {
 			*dst = int32(*v)
 		}
 	}
-	rows, total, err := h.S.ListBillingDocs(c, c.Query("kind"), c.Query("status"), c.Query("q"), limit, offset)
+	kind := c.Query("kind")
+	if kind == "" && auth.RoleFrom(c) == auth.Reception {
+		kind = service.BillSale
+	}
+	if !billingKindOK(c, kind) {
+		return
+	}
+	rows, total, err := h.S.ListBillingDocs(c, kind, c.Query("status"), c.Query("q"), limit, offset)
 	if err != nil {
 		fail(c, err)
 		return
@@ -81,7 +113,7 @@ func (h *H) listBillingDocs(c *gin.Context) {
 }
 
 func (h *H) getBillingDoc(c *gin.Context) {
-	id, ok := idParam(c)
+	id, ok := h.billingDocID(c)
 	if !ok {
 		return
 	}
@@ -90,7 +122,7 @@ func (h *H) getBillingDoc(c *gin.Context) {
 }
 
 func (h *H) updateBillingDoc(c *gin.Context) {
-	id, ok := idParam(c)
+	id, ok := h.billingDocID(c)
 	if !ok {
 		return
 	}
@@ -106,7 +138,7 @@ func (h *H) updateBillingDoc(c *gin.Context) {
 }
 
 func (h *H) setBillingStatus(c *gin.Context) {
-	id, ok := idParam(c)
+	id, ok := h.billingDocID(c)
 	if !ok {
 		return
 	}
@@ -124,7 +156,7 @@ func (h *H) setBillingStatus(c *gin.Context) {
 }
 
 func (h *H) billingSlip(c *gin.Context) {
-	id, ok := idParam(c)
+	id, ok := h.billingDocID(c)
 	if !ok {
 		return
 	}

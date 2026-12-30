@@ -40,8 +40,10 @@ export function pagePath(url: string): string {
               <a matButton routerLink="/exhibitions">Exhibitions</a>
               <a matButton routerLink="/customers">Customers</a>
             }
-            @if (auth.canEdit()) {
+            @if (auth.canStall()) {
               <a matButton routerLink="/billing">Billing</a>
+            }
+            @if (auth.canEdit()) {
               @if (appInfo.on('costing')) {
                 <a matButton routerLink="/costing-sheets">Costing sheets</a>
               }
@@ -65,8 +67,10 @@ export function pagePath(url: string): string {
               <a mat-menu-item routerLink="/exhibitions">Exhibitions</a>
               <a mat-menu-item routerLink="/customers">Customers</a>
             }
-            @if (auth.canEdit()) {
+            @if (auth.canStall()) {
               <a mat-menu-item routerLink="/billing">Billing</a>
+            }
+            @if (auth.canEdit()) {
               @if (appInfo.on('costing')) {
                 <a mat-menu-item routerLink="/costing-sheets">Costing sheets</a>
               }

@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { admin } from './auth';
+import { SESSION_KEY, admin, signInViaForm } from './auth';
 
 // Billing (estimate slips): a bill with two lines, its totals, the printed slip, cancel and bring back,
 // and opening stock on a phone. Needs only the master categories, so it may run first.
@@ -90,4 +90,47 @@ test('opening stock on a phone: category and pieces are needed, and nothing scro
   );
   await expect(page.getByRole('region', { name: 'Totals' })).toContainText('46.250');
   expect(await width()).toBeLessThanOrEqual(375);
+});
+
+test('reception makes a bill, and sees no purchases or opening stock', async ({
+  page,
+  browser,
+}) => {
+  await admin(page);
+  const email = `e2e-reception-${Date.now()}@example.com`;
+  const password = `Pw-${crypto.randomUUID()}`;
+  const made = await page.evaluate(
+    async ([key, body]) => {
+      const token = JSON.parse(sessionStorage.getItem(key)!).token;
+      const r = await fetch('/api/v1/users', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body,
+      });
+      return r.status;
+    },
+    [SESSION_KEY, JSON.stringify({ email, name: 'E2E reception', role: 'reception', password })],
+  );
+  expect(made).toBe(201);
+
+  const context = await browser.newContext();
+  const stall = await context.newPage();
+  await signInViaForm(stall, email, password);
+  await stall.getByRole('link', { name: 'Billing', exact: true }).click();
+  await expect(stall.getByRole('heading', { level: 1 })).toHaveText('Billing');
+  await expect(stall.getByRole('link', { name: 'Purchases' })).toHaveCount(0);
+  await expect(stall.getByRole('link', { name: 'Opening stock' })).toHaveCount(0);
+
+  await stall.getByRole('link', { name: 'New bill' }).click();
+  await stall.getByLabel('Party name').fill('Stall customer');
+  await line(stall, 1).getByRole('combobox', { name: 'Item', exact: true }).fill('Chain');
+  await weights(stall, 1, '100', '91.6', '3');
+  await stall.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(stall.getByRole('heading', { level: 1 })).toHaveText(/Bill EST-\d{4}/);
+  const [dl] = await Promise.all([
+    stall.waitForEvent('download'),
+    stall.getByRole('button', { name: 'Print slip' }).click(),
+  ]);
+  expect(dl.suggestedFilename()).toMatch(/^EST-\d{4}\.pdf$/);
+  await context.close();
 });

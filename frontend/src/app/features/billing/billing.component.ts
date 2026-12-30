@@ -10,6 +10,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged, map } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { BILLING_KINDS, BILLING_KIND_LABEL, BillingApi, BillingKind } from '../../core/billing-api';
 import { padPlaces } from '../../core/billing-math';
 
@@ -31,14 +32,16 @@ import { padPlaces } from '../../core/billing-math';
     <div class="page">
       <h1>Billing</h1>
       <nav class="row kinds" aria-label="Kind">
-        @for (k of kinds; track k) {
-          <a
-            [matButton]="k === kind() ? 'filled' : 'outlined'"
-            routerLink="/billing"
-            [queryParams]="{ kind: k }"
-            [attr.aria-current]="k === kind() ? 'page' : null"
-            >{{ tabs[k] }}</a
-          >
+        @if (kinds().length > 1) {
+          @for (k of kinds(); track k) {
+            <a
+              [matButton]="k === kind() ? 'filled' : 'outlined'"
+              routerLink="/billing"
+              [queryParams]="{ kind: k }"
+              [attr.aria-current]="k === kind() ? 'page' : null"
+              >{{ tabs[k] }}</a
+            >
+          }
         }
         <span class="spacer"></span>
         <a matButton="tonal" [routerLink]="['/billing/new', kind()]">New {{ noun() }}</a>
@@ -153,19 +156,23 @@ import { padPlaces } from '../../core/billing-math';
 })
 export class BillingComponent {
   private readonly api = inject(BillingApi);
+  private readonly auth = inject(AuthService);
 
   /** ?kind= */
   readonly kindParam = input<string>(undefined, { alias: 'kind' });
 
   protected readonly pad = padPlaces;
-  protected readonly kinds = BILLING_KINDS;
+  /** Reception makes bills only; the server refuses it the other kinds. */
+  protected readonly kinds = computed<readonly BillingKind[]>(() =>
+    this.auth.isReception() ? ['sale'] : BILLING_KINDS,
+  );
   protected readonly tabs: Record<BillingKind, string> = {
     sale: 'Bills',
     purchase: 'Purchases',
     opening: 'Opening stock',
   };
   protected readonly kind = computed<BillingKind>(
-    () => BILLING_KINDS.find((k) => k === this.kindParam()) ?? 'sale',
+    () => this.kinds().find((k) => k === this.kindParam()) ?? 'sale',
   );
   protected readonly noun = computed(() => BILLING_KIND_LABEL[this.kind()].toLowerCase());
 

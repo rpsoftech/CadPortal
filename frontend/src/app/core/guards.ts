@@ -22,6 +22,12 @@ export const roleGuard =
     return role !== null && roles.includes(role) ? true : inject(Router).createUrlTree(['/']);
   };
 
+/** Reception makes bills only: a new purchase or opening stock sends it back to the bills. */
+export const billingKindGuard: CanActivateFn = (route) =>
+  !inject(AuthService).isReception() || route.paramMap.get('kind') === 'sale'
+    ? true
+    : inject(Router).createUrlTree(['/billing']);
+
 /** Lets a route through only while its module is on in Settings; otherwise back home. */
 export const moduleGuard =
   (m: ModuleKey): CanActivateFn =>

@@ -38,7 +38,7 @@ tags:
   - name: Exports
   - name: Orders
   - name: Billing
-    description: Estimate slips for sale, purchase and opening stock. Admin and designer only. Not tax invoices.
+    description: Estimate slips for sale, purchase and opening stock. Admin and designer; reception for kind `sale` only (403 on the others, and its list holds bills only). Not tax invoices.
   - name: Downloads
   - name: Costing
   - name: Backups
@@ -3210,7 +3210,7 @@ paths:
   /api/v1/billing/docs:
     get:
       tags: [Billing]
-      summary: "List estimate slips, newest first, with totals and without lines (admin, designer)"
+      summary: "List estimate slips, newest first, with totals and without lines (admin, designer; reception for bills only)"
       parameters:
         - {name: kind, in: query, schema: {$ref: "#/components/schemas/BillingKind"}}
         - {name: q, in: query, description: "Text search on number, party name, mobile or notes", schema: {type: string}}
@@ -3231,7 +3231,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
     post:
       tags: [Billing]
-      summary: "Create a sale, purchase or opening stock document (admin, designer)"
+      summary: "Create a sale, purchase or opening stock document (admin, designer; reception for bills only)"
       description: |
         An estimate slip, not a tax invoice: no tax anywhere. Numbers are per kind and gap-free (`EST-0001`,
         `PUR-0001`, `OPN-0001`). The server computes fine weight and labour of every line and ignores any
@@ -3279,7 +3279,7 @@ paths:
   /api/v1/billing/docs/{id}:
     get:
       tags: [Billing]
-      summary: "One document with its lines (admin, designer)"
+      summary: "One document with its lines (admin, designer; reception for bills only)"
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
         "200":
@@ -3291,7 +3291,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
     put:
       tags: [Billing]
-      summary: "Replace the header and lines (admin, designer)"
+      summary: "Replace the header and lines (admin, designer; reception for bills only)"
       description: |
         Kind and number never change. Send `updated_at` as read: if the document changed since, the answer is 409.
         A cancelled document cannot be edited (409). A design deleted after it was billed stays on the document.
@@ -3330,7 +3330,7 @@ paths:
   /api/v1/billing/docs/{id}/status:
     post:
       tags: [Billing]
-      summary: "Cancel a document or bring it back (admin, designer)"
+      summary: "Cancel a document or bring it back (admin, designer; reception for bills only)"
       description: Documents are never deleted.
       parameters: [{$ref: "#/components/parameters/Id"}]
       requestBody:
@@ -3355,7 +3355,7 @@ paths:
   /api/v1/billing/docs/{id}/slip.pdf:
     get:
       tags: [Billing]
-      summary: "Printable estimate slip (admin, designer)"
+      summary: "Printable estimate slip (admin, designer; reception for bills only)"
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
         "200":
@@ -3368,7 +3368,7 @@ paths:
   /api/v1/billing/items:
     get:
       tags: [Billing]
-      summary: "Up to 10 designs for the item box (admin, designer)"
+      summary: "Up to 10 designs for the item box (admin, designer; reception for bills only)"
       parameters:
         - {name: q, in: query, description: "Part of a code or name; codes that start with it come first", schema: {type: string}}
       responses:

@@ -2643,7 +2643,7 @@
       "name": "Billing",
       "item": [
         {
-          "name": "List estimate slips, newest first, with totals and without lines (admin, designer)",
+          "name": "List estimate slips, newest first, with totals and without lines (admin, designer; reception for bills only)",
           "request": {
             "method": "GET",
             "header": [],
@@ -2696,7 +2696,7 @@
           "response": []
         },
         {
-          "name": "Create a sale, purchase or opening stock document (admin, designer)",
+          "name": "Create a sale, purchase or opening stock document (admin, designer; reception for bills only)",
           "request": {
             "method": "POST",
             "header": [
@@ -2732,7 +2732,7 @@
           "response": []
         },
         {
-          "name": "One document with its lines (admin, designer)",
+          "name": "One document with its lines (admin, designer; reception for bills only)",
           "request": {
             "method": "GET",
             "header": [],
@@ -2755,7 +2755,7 @@
           "response": []
         },
         {
-          "name": "Replace the header and lines (admin, designer)",
+          "name": "Replace the header and lines (admin, designer; reception for bills only)",
           "request": {
             "method": "PUT",
             "header": [
@@ -2792,7 +2792,7 @@
           "response": []
         },
         {
-          "name": "Cancel a document or bring it back (admin, designer)",
+          "name": "Cancel a document or bring it back (admin, designer; reception for bills only)",
           "request": {
             "method": "POST",
             "header": [
@@ -2830,7 +2830,7 @@
           "response": []
         },
         {
-          "name": "Printable estimate slip (admin, designer)",
+          "name": "Printable estimate slip (admin, designer; reception for bills only)",
           "request": {
             "method": "GET",
             "header": [],
@@ -2854,7 +2854,7 @@
           "response": []
         },
         {
-          "name": "Up to 10 designs for the item box (admin, designer)",
+          "name": "Up to 10 designs for the item box (admin, designer; reception for bills only)",
           "request": {
             "method": "GET",
             "header": [],
