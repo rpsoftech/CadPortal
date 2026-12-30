@@ -49,6 +49,50 @@ type BackupRun struct {
 	Error        string             `json:"error"`
 }
 
+type BillingDoc struct {
+	ID          int64              `json:"id"`
+	Kind        string             `json:"kind"`
+	Seq         int32              `json:"seq"`
+	Number      string             `json:"number"`
+	DocDate     pgtype.Date        `json:"doc_date"`
+	CustomerID  pgtype.Int8        `json:"customer_id"`
+	PartyName   string             `json:"party_name"`
+	PartyMobile string             `json:"party_mobile"`
+	Notes       string             `json:"notes"`
+	Status      string             `json:"status"`
+	CreatedBy   pgtype.Int8        `json:"created_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type BillingLine struct {
+	ID           int64           `json:"id"`
+	DocID        int64           `json:"doc_id"`
+	Kind         string          `json:"kind"`
+	Position     int32           `json:"position"`
+	DesignID     pgtype.Int8     `json:"design_id"`
+	DesignCode   string          `json:"design_code"`
+	ItemName     string          `json:"item_name"`
+	CategoryID   pgtype.Int8     `json:"category_id"`
+	CategoryName string          `json:"category_name"`
+	Pieces       pgtype.Int4     `json:"pieces"`
+	Purity       string          `json:"purity"`
+	Metal        string          `json:"metal"`
+	GrossWeightG decimal.Decimal `json:"gross_weight_g"`
+	NetWeightG   decimal.Decimal `json:"net_weight_g"`
+	Touch        decimal.Decimal `json:"touch"`
+	WastagePct   decimal.Decimal `json:"wastage_pct"`
+	LabourType   string          `json:"labour_type"`
+	LabourValue  decimal.Decimal `json:"labour_value"`
+	FineG        decimal.Decimal `json:"fine_g"`
+	LabourRs     decimal.Decimal `json:"labour_rs"`
+}
+
+type BillingNumbering struct {
+	Kind    string `json:"kind"`
+	NextSeq int32  `json:"next_seq"`
+}
+
 type CadVariation struct {
 	ID                   int64               `json:"id"`
 	DesignID             int64               `json:"design_id"`
