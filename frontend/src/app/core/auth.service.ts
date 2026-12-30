@@ -29,6 +29,8 @@ export class AuthService {
 
   readonly user = computed(() => this.session()?.user ?? null);
   readonly token = computed(() => this.session()?.token ?? null);
+  /** When the current token runs out (ISO time), or null when signed out. */
+  readonly expiresAt = computed(() => this.session()?.expiresAt ?? null);
   readonly role = computed<Role | null>(() => this.user()?.role ?? null);
   readonly isAuthenticated = computed(() => this.session() !== null);
   /** Can change designs, seats and CAD files, and see costing. */
@@ -45,6 +47,19 @@ export class AuthService {
     return this.http.post<LoginResponse>('/api/v1/auth/login', { email, password }).pipe(
       tap((r) => this.start(r)),
       map((r) => r.user),
+    );
+  }
+
+  /**
+   * Renews this login while it is in use: a new token for the same login, ending later (the server caps how
+   * long a login can be kept going). A 401 here is handled like any other by the interceptor.
+   */
+  renew(): Observable<void> {
+    return this.http.post<LoginResponse>('/api/v1/auth/refresh', null).pipe(
+      tap((r) => {
+        if (this.session()) this.start(r);
+      }),
+      map(() => undefined),
     );
   }
 

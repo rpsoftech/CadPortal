@@ -429,6 +429,14 @@ export interface CustomerImportResult {
 }
 
 /** A design as stall staff see it: no CAD files, costing or net weight. */
+/** A design as a stall phone keeps it for orders made without internet. */
+export interface StallDesignCode {
+  code: string;
+  name: string;
+  size: string;
+  locked_alloy: string;
+}
+
 export interface StallDesign {
   id: number;
   code: string;
@@ -600,6 +608,8 @@ export class ExhibitionsApi {
       lines: ExOrderLineInput[];
       /** Send the slip on WhatsApp when saved (on unless staff turn it off). */
       send_whatsapp?: boolean;
+      /** The phone's own reference for an order saved without internet; sent twice, one order. */
+      client_ref?: string;
     },
   ): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibitions/${exhibitionId}/orders`, body);
@@ -807,6 +817,10 @@ export class ExhibitionsApi {
     return this.http.post(`${BASE}/customers/${id}/remarks`, { body, exhibition_id: exhibitionId });
   }
   /** Design codes that start with or contain the typed text, for the order line suggestions. */
+  /** Every design's code, name, size and alloy lock, for the phone's own copy (orders without internet). */
+  stallDesignCodes(): Observable<StallDesignCode[]> {
+    return this.http.get<StallDesignCode[]>(`${BASE}/stall/design-codes`);
+  }
   suggestDesigns(q: string): Observable<StallDesign[]> {
     const params = new HttpParams().set('q', q).set('limit', 8);
     return this.http.get<StallDesign[]>(`${BASE}/stall/designs`, { params });

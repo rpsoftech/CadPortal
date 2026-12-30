@@ -103,8 +103,17 @@ WHERE r.customer_id = $1 ORDER BY r.id DESC;
 UPDATE exhibition_order_numbering SET next_seq = next_seq + 1 WHERE id RETURNING next_seq;
 
 -- name: CreateExhibitionOrder :one
-INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, created_by)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, created_by, client_ref)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.narg(client_ref)) RETURNING *;
+
+-- name: ExhibitionOrderByClientRef :one
+SELECT id, exhibition_id, customer_id FROM exhibition_orders WHERE client_ref = $1;
+
+-- name: ListStallDesignCodes :many
+-- Every design a stall phone keeps for orders without internet: code, name, size and alloy lock only.
+SELECT d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL ORDER BY d.code LIMIT 20000;
 
 -- name: UpdateExhibitionOrder :one
 UPDATE exhibition_orders SET notes = $2, status = $3 WHERE id = $1 RETURNING *;

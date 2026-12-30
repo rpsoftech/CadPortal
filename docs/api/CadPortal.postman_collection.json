@@ -277,6 +277,28 @@
           "response": []
         },
         {
+          "name": "Renew the caller's login",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ],
+              "query": []
+            },
+            "description": "Keeps a login that is in use going. Returns a new token for the same login that ends `SESSION_HOURS` from now,\nbut never later than `SESSION_MAX_HOURS` after sign-in (then `expires_at` stops moving and the user signs in\nagain). The web app calls it before its token runs out while the user is active. A signed-out, expired or\nidle login is a 401, as on any route; signing out still ends the renewed login at once.\n\nResponses: 200: Signed in; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n"
+          },
+          "response": []
+        },
+        {
           "name": "Sign-in screen configuration",
           "request": {
             "method": "GET",
@@ -3975,7 +3997,7 @@
             "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps. The slip then goes to the customer on WhatsApp in the background, once; `auto_send` in the answer is `sending`, or why it was not sent (switched off with `send_whatsapp: false`, WhatsApp not set up, no mobile number, asked for no messages).\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"client_ref\": \"\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4218,7 +4240,7 @@
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"client_ref\": \"\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4510,6 +4532,28 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Every design's code, name, size and alloy lock, for a stall phone's own copy (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall/design-codes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall",
+                "design-codes"
+              ],
+              "query": []
+            },
+            "description": "The order form keeps this list on the phone, so an order can be taken without internet.\n\nResponses: 200: OK"
           },
           "response": []
         },
