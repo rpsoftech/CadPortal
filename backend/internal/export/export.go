@@ -214,8 +214,11 @@ func placeJobBagPhoto(pdf *fpdf.Fpdf, jpg []byte, y float64) bool {
 	return !pdf.Err()
 }
 
-// CompanyName is printed on every job bag next to the logo.
+// CompanyName is the firm's name on job bags, slips and posters until Settings gives another.
 const CompanyName = "GOLDEN OAK JEWELS LLP"
+
+// FirmName gives the name printed next to the logo; the handlers point it at the Settings screen.
+var FirmName = func() string { return CompanyName }
 
 //go:embed assets/logo.png
 var brandLogoPNG []byte
@@ -237,6 +240,6 @@ func placeJobBagBrand(pdf *fpdf.Fpdf) {
 	}
 	pdf.SetXY(textX, y+logoH/2-3)
 	pdf.SetFont("Helvetica", "B", 11)
-	pdf.CellFormat(0, 6, CompanyName, "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 6, FirmName(), "", 1, "L", false, 0, "")
 	pdf.SetXY(x, y+logoH+4)
 }

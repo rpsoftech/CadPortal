@@ -33,9 +33,12 @@ type H struct {
 	// Session looks up the login a token belongs to and ends it when it has been idle too long or signed out.
 	// Nil means no lookup (tests); main sets it to the service's CheckSession.
 	Session auth.SessionChecker
-	// TokenTTL is how long a login token lives (0 = DefaultTokenTTL). This is the absolute cap on a
-	// session: the idle timeout can end it sooner, but nothing extends it.
+	// TokenTTL is how long a login token lives (0 = DefaultTokenTTL). The idle timeout can end a login
+	// sooner; renewing (POST /auth/refresh) moves its end while it is in use, up to SessionMax.
 	TokenTTL time.Duration
+	// SessionMax is the longest a login can be kept going by renewing it (POST /auth/refresh) while it is in
+	// use; 0 means DefaultSessionMax. Below TokenTTL it counts as TokenTTL, which turns renewing off.
+	SessionMax time.Duration
 	// IdleTimeoutMinutes is told to the web app (GET /auth/config), which signs the user out after this
 	// long without activity. 0 = never. The server does not enforce it: the token expiry does.
 	IdleTimeoutMinutes int
@@ -53,6 +56,7 @@ type H struct {
 const (
 	DefaultMaxUploadBytes = 512 << 20
 	DefaultTokenTTL       = 8 * time.Hour
+	DefaultSessionMax     = 7 * 24 * time.Hour
 	maxJSONBody           = 16 << 10 // auth payloads are tiny; refuse anything bigger
 )
 
@@ -71,8 +75,11 @@ func (h *H) Register(r *gin.Engine) {
 	r.GET("/healthz", h.healthz)
 	r.GET("/readyz", h.readyz)
 
-	// Every API call passes through the audit middleware (see audit.go).
-	v1 := r.Group("/api/v1", h.audit())
+	// Every API call passes through the audit middleware (see audit.go), and the module switches
+	// (modules.go) close the routes of a module turned off in Settings.
+	v1 := r.Group("/api/v1", h.audit(), h.moduleGate())
+	v1.GET("/app-info", signedIn, h.appInfo)
+	h.useFirmName()
 
 	// Audit log (admin only)
 	v1.GET("/audit", admin, h.listAudit)
@@ -82,6 +89,7 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/auth/me", signedIn, h.me)
 	v1.POST("/auth/change-password", signedIn, h.changePassword)
 	v1.POST("/auth/logout", signedIn, h.logout)
+	v1.POST("/auth/refresh", signedIn, h.refresh)
 	v1.GET("/auth/config", h.authConfig)
 	v1.POST("/auth/forgot-password", h.forgotPassword)
 	v1.POST("/auth/reset-password", h.resetWithToken)
@@ -120,6 +128,7 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/designs/:code", anyRole, h.getDesign)
 	v1.PUT("/designs/:id", editor, h.updateDesign)
 	v1.PUT("/designs/:id/alloy-lock", editor, h.setAlloyLock)
+	v1.PUT("/designs/:id/code", admin, h.changeDesignCode)
 	v1.DELETE("/designs/:id", editor, h.deleteDesign)
 	v1.POST("/designs/:id/duplicate", editor, h.duplicateDesign)
 	v1.POST("/designs/:id/variations", editor, h.createVariation)
@@ -502,6 +511,27 @@ func (h *H) updateDesign(c *gin.Context) {
 		return
 	}
 	out, err := h.S.UpdateDesign(c, id, in.input())
+	respond(c, http.StatusOK, out, err)
+}
+
+// changeDesignCode gives a design a new number (admin only): {"code": "Lakshmiji-2-1"}. The earlier
+// number keeps finding the design and stays taken.
+func (h *H) changeDesignCode(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Code string `json:"code"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		badRequest(c, "invalid JSON body")
+		return
+	}
+	out, err := h.S.ChangeDesignCode(c, id, in.Code, uid(c))
+	if err == nil {
+		auditNote(c, "design", idStr(id), fmt.Sprintf("number changed from %s to %s", out.OldCode, out.Design.Code))
+	}
 	respond(c, http.StatusOK, out, err)
 }
 

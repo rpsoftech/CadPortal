@@ -1,9 +1,12 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard, homeGuard, roleGuard } from './core/guards';
+import { authGuard, guestGuard, homeGuard, moduleGuard, roleGuard } from './core/guards';
 import { billingLeaveGuard } from './features/billing/billing-leave.guard';
 
 const portalRoles = roleGuard('admin', 'designer', 'production');
 const stallRoles = roleGuard('admin', 'designer', 'reception');
+const ordersOn = moduleGuard('orders');
+const costingOn = moduleGuard('costing');
+const exhibitionsOn = moduleGuard('exhibitions');
 
 export const routes: Routes = [
   {
@@ -78,28 +81,28 @@ export const routes: Routes = [
       {
         path: 'orders',
         title: 'Orders',
-        canActivate: [portalRoles],
+        canActivate: [portalRoles, ordersOn],
         loadComponent: () =>
           import('./features/orders/orders.component').then((m) => m.OrdersComponent),
       },
       {
         path: 'orders/new',
         title: 'New order',
-        canActivate: [roleGuard('admin', 'designer')],
+        canActivate: [roleGuard('admin', 'designer'), ordersOn],
         loadComponent: () =>
           import('./features/orders/order-new.component').then((m) => m.OrderNewComponent),
       },
       {
         path: 'orders/:id',
         title: 'Order',
-        canActivate: [portalRoles],
+        canActivate: [portalRoles, ordersOn],
         loadComponent: () =>
           import('./features/orders/order-detail.component').then((m) => m.OrderDetailComponent),
       },
       {
         path: 'exhibitions',
         title: 'Exhibitions',
-        canActivate: [stallRoles],
+        canActivate: [stallRoles, exhibitionsOn],
         loadComponent: () =>
           import('./features/exhibitions/exhibitions.component').then(
             (m) => m.ExhibitionsComponent,
@@ -108,7 +111,7 @@ export const routes: Routes = [
       {
         path: 'exhibitions/:id',
         title: 'Exhibition',
-        canActivate: [stallRoles],
+        canActivate: [stallRoles, exhibitionsOn],
         loadComponent: () =>
           import('./features/exhibitions/exhibition-detail.component').then(
             (m) => m.ExhibitionDetailComponent,
@@ -117,28 +120,28 @@ export const routes: Routes = [
       {
         path: 'exhibitions/:id/orders/new',
         title: 'New exhibition order',
-        canActivate: [stallRoles],
+        canActivate: [stallRoles, exhibitionsOn],
         loadComponent: () =>
           import('./features/exhibitions/ex-order.component').then((m) => m.ExOrderComponent),
       },
       {
         path: 'exhibition-orders/:orderId',
         title: 'Exhibition order',
-        canActivate: [stallRoles],
+        canActivate: [stallRoles, exhibitionsOn],
         loadComponent: () =>
           import('./features/exhibitions/ex-order.component').then((m) => m.ExOrderComponent),
       },
       {
         path: 'customers',
         title: 'Customers',
-        canActivate: [stallRoles],
+        canActivate: [stallRoles, exhibitionsOn],
         loadComponent: () =>
           import('./features/customers/customers.component').then((m) => m.CustomersComponent),
       },
       {
         path: 'customers/:id',
         title: 'Customer',
-        canActivate: [stallRoles],
+        canActivate: [stallRoles, exhibitionsOn],
         loadComponent: () =>
           import('./features/customers/customer-detail.component').then(
             (m) => m.CustomerDetailComponent,
@@ -184,7 +187,7 @@ export const routes: Routes = [
       {
         path: 'costing-sheets',
         title: 'Costing sheets',
-        canActivate: [roleGuard('admin', 'designer')],
+        canActivate: [roleGuard('admin', 'designer'), costingOn],
         loadComponent: () =>
           import('./features/costing-sheets/costing-sheets.component').then(
             (m) => m.CostingSheetsComponent,
@@ -193,7 +196,7 @@ export const routes: Routes = [
       {
         path: 'costing-sheets/:id',
         title: 'Costing sheet',
-        canActivate: [roleGuard('admin', 'designer')],
+        canActivate: [roleGuard('admin', 'designer'), costingOn],
         loadComponent: () =>
           import('./features/costing-sheets/costing-sheet-detail.component').then(
             (m) => m.CostingSheetDetailComponent,
@@ -202,7 +205,7 @@ export const routes: Routes = [
       {
         path: 'whatsapp/bulk',
         title: 'Message to many visitors',
-        canActivate: [roleGuard('admin')],
+        canActivate: [roleGuard('admin'), exhibitionsOn],
         loadComponent: () =>
           import('./features/whatsapp/bulk-message.component').then((m) => m.BulkMessageComponent),
       },

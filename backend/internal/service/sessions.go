@@ -97,6 +97,31 @@ func (s *Service) CheckSession(ctx context.Context, c auth.Claims) (auth.Session
 	return auth.SessionActive, nil
 }
 
+// ErrSessionOver is RenewSession's answer for a login that is signed out, expired or not the caller's.
+var ErrSessionOver = errors.New("session is over")
+
+// RenewSession keeps a login in use going: its end moves to ttl from now, but never past max after the
+// login was opened (max below ttl counts as ttl) and never earlier than it was. It returns the new end, by the
+// database clock. Only an open login is renewed, so a signed-out or expired one stays over.
+func (s *Service) RenewSession(ctx context.Context, userID int64, sessionID string, ttl, max time.Duration) (time.Time, error) {
+	if sessionID == "" {
+		return time.Time{}, ErrSessionOver
+	}
+	if max < ttl {
+		max = ttl
+	}
+	end, err := s.Q.RenewSession(ctx, db.RenewSessionParams{
+		TtlSecs: ttl.Seconds(), MaxSecs: max.Seconds(), ID: sessionID, UserID: userID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, ErrSessionOver
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return end.Time, nil
+}
+
 // EndSession signs a login out. Ending one that is already over, or that is not the caller's, does nothing.
 func (s *Service) EndSession(ctx context.Context, userID int64, sessionID string) error {
 	if sessionID == "" {

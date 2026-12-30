@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -27,6 +27,11 @@ import {
   DuplicateDesignDialogComponent,
 } from '../../shared/duplicate-design-dialog.component';
 import { NewDesignData, NewDesignDialogComponent } from '../../shared/new-design-dialog.component';
+import {
+  ChangeDesignCodeData,
+  ChangeDesignCodeDialogComponent,
+  ChangeDesignCodeResult,
+} from '../../shared/change-design-code-dialog.component';
 import { PrintTagsData, PrintTagsDialogComponent } from '../../shared/print-tags-dialog.component';
 import {
   NewVariationData,
@@ -78,6 +83,19 @@ export class DesignDetailComponent {
     params: () => ({ code: this.code() }),
     stream: ({ params }) => this.api.getDesign(params.code),
   });
+
+  constructor() {
+    // Opened by an earlier number (an old tag or bookmark): show the design under its number now.
+    effect(() => {
+      const d = this.design.value();
+      if (d && d.code !== this.code()) {
+        void this.router.navigate(['/designs', d.code], {
+          replaceUrl: true,
+          queryParamsHandling: 'preserve',
+        });
+      }
+    });
+  }
   protected readonly designError = computed(() => {
     const e = this.design.error();
     return e
@@ -358,6 +376,26 @@ export class DesignDetailComponent {
         if (!code) return;
         this.snack.open('Design saved', 'OK', { duration: 3000 });
         this.refresh();
+      });
+  }
+
+  /** Admin only: a new number for the design; the page moves to it. */
+  protected changeCode(): void {
+    const d = this.design.value();
+    if (!d) return;
+    this.dialog
+      .open<ChangeDesignCodeDialogComponent, ChangeDesignCodeData, ChangeDesignCodeResult>(
+        ChangeDesignCodeDialogComponent,
+        { data: { designId: d.id, code: d.code, variations: d.variations.length }, width: '520px' },
+      )
+      .afterClosed()
+      .subscribe((r) => {
+        if (!r) return;
+        const lines = r.orderLines
+          ? ` and ${r.orderLines} stall order line${r.orderLines === 1 ? '' : 's'}`
+          : '';
+        this.snack.open(`${d.code} is now ${r.code}${lines}`, 'OK', { duration: 5000 });
+        void this.router.navigate(['/designs', r.code], { replaceUrl: true });
       });
   }
 

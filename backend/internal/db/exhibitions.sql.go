@@ -481,8 +481,8 @@ func (q *Queries) CreateExhibition(ctx context.Context, arg CreateExhibitionPara
 }
 
 const createExhibitionOrder = `-- name: CreateExhibitionOrder :one
-INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, created_by)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id
+INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, created_by, client_ref)
+VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id, client_ref
 `
 
 type CreateExhibitionOrderParams struct {
@@ -492,6 +492,7 @@ type CreateExhibitionOrderParams struct {
 	CustomerID   int64       `json:"customer_id"`
 	Notes        string      `json:"notes"`
 	CreatedBy    pgtype.Int8 `json:"created_by"`
+	ClientRef    pgtype.Text `json:"client_ref"`
 }
 
 func (q *Queries) CreateExhibitionOrder(ctx context.Context, arg CreateExhibitionOrderParams) (ExhibitionOrder, error) {
@@ -502,6 +503,7 @@ func (q *Queries) CreateExhibitionOrder(ctx context.Context, arg CreateExhibitio
 		arg.CustomerID,
 		arg.Notes,
 		arg.CreatedBy,
+		arg.ClientRef,
 	)
 	var i ExhibitionOrder
 	err := row.Scan(
@@ -517,13 +519,14 @@ func (q *Queries) CreateExhibitionOrder(ctx context.Context, arg CreateExhibitio
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LinkID,
+		&i.ClientRef,
 	)
 	return i, err
 }
 
 const createRequestedOrder = `-- name: CreateRequestedOrder :one
 INSERT INTO exhibition_orders (seq, number, exhibition_id, customer_id, notes, status, link_id)
-VALUES ($1, $2, $3, $4, $5, 'requested', $6) RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id
+VALUES ($1, $2, $3, $4, $5, 'requested', $6) RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id, client_ref
 `
 
 type CreateRequestedOrderParams struct {
@@ -559,6 +562,7 @@ func (q *Queries) CreateRequestedOrder(ctx context.Context, arg CreateRequestedO
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LinkID,
+		&i.ClientRef,
 	)
 	return i, err
 }
@@ -801,10 +805,29 @@ func (q *Queries) ExhibitionDayStats(ctx context.Context, arg ExhibitionDayStats
 	return i, err
 }
 
+const exhibitionOrderByClientRef = `-- name: ExhibitionOrderByClientRef :one
+SELECT id, exhibition_id, customer_id FROM exhibition_orders WHERE client_ref = $1
+`
+
+type ExhibitionOrderByClientRefRow struct {
+	ID           int64 `json:"id"`
+	ExhibitionID int64 `json:"exhibition_id"`
+	CustomerID   int64 `json:"customer_id"`
+}
+
+func (q *Queries) ExhibitionOrderByClientRef(ctx context.Context, clientRef pgtype.Text) (ExhibitionOrderByClientRefRow, error) {
+	row := q.db.QueryRow(ctx, exhibitionOrderByClientRef, clientRef)
+	var i ExhibitionOrderByClientRefRow
+	err := row.Scan(&i.ID, &i.ExhibitionID, &i.CustomerID)
+	return i, err
+}
+
 const findDesignForOrder = `-- name: FindDesignForOrder :one
 SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy
 FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
-WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL
+WHERE d.deleted_at IS NULL
+  AND (lower(d.code) = lower($1) OR d.id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+ORDER BY lower(d.code) = lower($1) DESC LIMIT 1
 `
 
 type FindDesignForOrderRow struct {
@@ -956,6 +979,38 @@ func (q *Queries) GetCustomerByPhone(ctx context.Context, arg GetCustomerByPhone
 	return i, err
 }
 
+const getCustomerOutboxItem = `-- name: GetCustomerOutboxItem :one
+SELECT id, kind, status, error, created_at, sent_at FROM whatsapp_outbox WHERE id = $1 AND customer_id = $2
+`
+
+type GetCustomerOutboxItemParams struct {
+	ID         int64       `json:"id"`
+	CustomerID pgtype.Int8 `json:"customer_id"`
+}
+
+type GetCustomerOutboxItemRow struct {
+	ID        int64              `json:"id"`
+	Kind      string             `json:"kind"`
+	Status    string             `json:"status"`
+	Error     string             `json:"error"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	SentAt    pgtype.Timestamptz `json:"sent_at"`
+}
+
+func (q *Queries) GetCustomerOutboxItem(ctx context.Context, arg GetCustomerOutboxItemParams) (GetCustomerOutboxItemRow, error) {
+	row := q.db.QueryRow(ctx, getCustomerOutboxItem, arg.ID, arg.CustomerID)
+	var i GetCustomerOutboxItemRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Status,
+		&i.Error,
+		&i.CreatedAt,
+		&i.SentAt,
+	)
+	return i, err
+}
+
 const getDesignLink = `-- name: GetDesignLink :one
 SELECT id, token_hash, customer_id, exhibition_id, category_ids, expires_at, revoked_at, opened_at, opens, requests, created_by, created_at FROM customer_design_links WHERE id = $1
 `
@@ -1065,7 +1120,7 @@ func (q *Queries) GetExhibitionByToken(ctx context.Context, visitorToken string)
 }
 
 const getExhibitionOrder = `-- name: GetExhibitionOrder :one
-SELECT id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id FROM exhibition_orders WHERE id = $1
+SELECT id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id, client_ref FROM exhibition_orders WHERE id = $1
 `
 
 func (q *Queries) GetExhibitionOrder(ctx context.Context, id int64) (ExhibitionOrder, error) {
@@ -1084,6 +1139,7 @@ func (q *Queries) GetExhibitionOrder(ctx context.Context, id int64) (ExhibitionO
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LinkID,
+		&i.ClientRef,
 	)
 	return i, err
 }
@@ -1389,7 +1445,7 @@ func (q *Queries) ListCustomerDesignLinks(ctx context.Context, customerID int64)
 }
 
 const listCustomerExhibitionOrders = `-- name: ListCustomerExhibitionOrders :many
-SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, o.link_id, e.name AS exhibition_name FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
+SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, o.link_id, o.client_ref, e.name AS exhibition_name FROM exhibition_orders o JOIN exhibitions e ON e.id = o.exhibition_id
 WHERE o.customer_id = $1 ORDER BY o.seq DESC
 `
 
@@ -1406,6 +1462,7 @@ type ListCustomerExhibitionOrdersRow struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 	LinkID         pgtype.Int8        `json:"link_id"`
+	ClientRef      pgtype.Text        `json:"client_ref"`
 	ExhibitionName string             `json:"exhibition_name"`
 }
 
@@ -1431,6 +1488,7 @@ func (q *Queries) ListCustomerExhibitionOrders(ctx context.Context, customerID i
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LinkID,
+			&i.ClientRef,
 			&i.ExhibitionName,
 		); err != nil {
 			return nil, err
@@ -1768,10 +1826,13 @@ func (q *Queries) ListDesignLocks(ctx context.Context, ids []int64) ([]ListDesig
 }
 
 const listDesignsForTags = `-- name: ListDesignsForTags :many
-SELECT id, code, name, size FROM master_designs
+SELECT id, code, name, size,
+    COALESCE((SELECT array_agg(lower(h.old_code)) FROM design_code_history h WHERE h.design_id = master_designs.id), '{}')::text[] AS old_codes
+FROM master_designs
 WHERE deleted_at IS NULL
   AND (id = ANY($1::bigint[])
        OR lower(code) = ANY(SELECT lower(c) FROM unnest($2::text[]) AS c)
+       OR id IN (SELECT design_id FROM design_code_history WHERE lower(old_code) = ANY(SELECT lower(c) FROM unnest($2::text[]) AS c))
        OR ($3::bigint > 0 AND category_id = $3::bigint))
 ORDER BY code
 `
@@ -1783,13 +1844,15 @@ type ListDesignsForTagsParams struct {
 }
 
 type ListDesignsForTagsRow struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
-	Size string `json:"size"`
+	ID       int64    `json:"id"`
+	Code     string   `json:"code"`
+	Name     string   `json:"name"`
+	Size     string   `json:"size"`
+	OldCodes []string `json:"old_codes"`
 }
 
-// Designs for item tags, in code order: by id, by code (capitals do not count) or a whole category.
+// Designs for item tags, in code order: by id, by code or an earlier number (capitals do not count) or
+// a whole category. old_codes are the design's earlier numbers, in small letters.
 func (q *Queries) ListDesignsForTags(ctx context.Context, arg ListDesignsForTagsParams) ([]ListDesignsForTagsRow, error) {
 	rows, err := q.db.Query(ctx, listDesignsForTags, arg.Ids, arg.Codes, arg.CategoryID)
 	if err != nil {
@@ -1804,6 +1867,7 @@ func (q *Queries) ListDesignsForTags(ctx context.Context, arg ListDesignsForTags
 			&i.Code,
 			&i.Name,
 			&i.Size,
+			&i.OldCodes,
 		); err != nil {
 			return nil, err
 		}
@@ -1852,7 +1916,7 @@ func (q *Queries) ListExhibitionOrderLines(ctx context.Context, orderID int64) (
 }
 
 const listExhibitionOrders = `-- name: ListExhibitionOrders :many
-SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, o.link_id, c.name AS customer_name, c.country_code AS customer_country_code, c.mobile AS customer_mobile, c.city AS customer_city,
+SELECT o.id, o.seq, o.number, o.exhibition_id, o.customer_id, o.status, o.notes, o.whatsapp_sent_at, o.created_by, o.created_at, o.updated_at, o.link_id, o.client_ref, c.name AS customer_name, c.country_code AS customer_country_code, c.mobile AS customer_mobile, c.city AS customer_city,
        c.whatsapp_consent AS customer_consent,
        COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name,
        (SELECT COALESCE(sum(l.pieces), 0) FROM exhibition_order_lines l WHERE l.order_id = o.id)::int AS pieces,
@@ -1887,6 +1951,7 @@ type ListExhibitionOrdersRow struct {
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	LinkID              pgtype.Int8        `json:"link_id"`
+	ClientRef           pgtype.Text        `json:"client_ref"`
 	CustomerName        string             `json:"customer_name"`
 	CustomerCountryCode string             `json:"customer_country_code"`
 	CustomerMobile      string             `json:"customer_mobile"`
@@ -1926,6 +1991,7 @@ func (q *Queries) ListExhibitionOrders(ctx context.Context, arg ListExhibitionOr
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LinkID,
+			&i.ClientRef,
 			&i.CustomerName,
 			&i.CustomerCountryCode,
 			&i.CustomerMobile,
@@ -2306,11 +2372,51 @@ func (q *Queries) ListStallAssets(ctx context.Context, arg ListStallAssetsParams
 	return items, nil
 }
 
+const listStallDesignCodes = `-- name: ListStallDesignCodes :many
+SELECT d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+WHERE d.deleted_at IS NULL ORDER BY d.code LIMIT 20000
+`
+
+type ListStallDesignCodesRow struct {
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Size        string `json:"size"`
+	LockedAlloy string `json:"locked_alloy"`
+}
+
+// Every design a stall phone keeps for orders without internet: code, name, size and alloy lock only.
+func (q *Queries) ListStallDesignCodes(ctx context.Context) ([]ListStallDesignCodesRow, error) {
+	rows, err := q.db.Query(ctx, listStallDesignCodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStallDesignCodesRow
+	for rows.Next() {
+		var i ListStallDesignCodesRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.Name,
+			&i.Size,
+			&i.LockedAlloy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStallDesigns = `-- name: ListStallDesigns :many
 SELECT d.id, d.code, d.name, d.size, COALESCE(m.code, '')::text AS locked_alloy FROM master_designs d
 LEFT JOIN metals m ON m.id = d.locked_metal_id
 WHERE d.deleted_at IS NULL
-  AND ($1::text = '' OR d.code ILIKE '%' || $1 || '%' OR d.name ILIKE '%' || $1 || '%')
+  AND ($1::text = '' OR d.code ILIKE '%' || $1 || '%' OR d.name ILIKE '%' || $1 || '%'
+       OR d.id IN (SELECT h.design_id FROM design_code_history h WHERE lower(h.old_code) = lower($1::text)))
 ORDER BY (lower(d.code) = lower($1::text)) DESC, d.code
 LIMIT $2
 `
@@ -2718,6 +2824,41 @@ func (q *Queries) RemoveLikedDesign(ctx context.Context, arg RemoveLikedDesignPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const requeueFailedOutbox = `-- name: RequeueFailedOutbox :one
+UPDATE whatsapp_outbox SET status = 'queued', error = '', results = '{}', sent_at = NULL
+WHERE id = $1 AND customer_id = $2 AND status = 'failed'
+RETURNING id, kind, status, error, created_at, sent_at
+`
+
+type RequeueFailedOutboxParams struct {
+	ID         int64       `json:"id"`
+	CustomerID pgtype.Int8 `json:"customer_id"`
+}
+
+type RequeueFailedOutboxRow struct {
+	ID        int64              `json:"id"`
+	Kind      string             `json:"kind"`
+	Status    string             `json:"status"`
+	Error     string             `json:"error"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	SentAt    pgtype.Timestamptz `json:"sent_at"`
+}
+
+// Staff send a failed message again by hand; nothing is tried again on its own.
+func (q *Queries) RequeueFailedOutbox(ctx context.Context, arg RequeueFailedOutboxParams) (RequeueFailedOutboxRow, error) {
+	row := q.db.QueryRow(ctx, requeueFailedOutbox, arg.ID, arg.CustomerID)
+	var i RequeueFailedOutboxRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Status,
+		&i.Error,
+		&i.CreatedAt,
+		&i.SentAt,
+	)
+	return i, err
 }
 
 const revokeDesignLink = `-- name: RevokeDesignLink :one
@@ -3372,7 +3513,7 @@ func (q *Queries) UpdateExhibitionMessages(ctx context.Context, arg UpdateExhibi
 }
 
 const updateExhibitionOrder = `-- name: UpdateExhibitionOrder :one
-UPDATE exhibition_orders SET notes = $2, status = $3 WHERE id = $1 RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id
+UPDATE exhibition_orders SET notes = $2, status = $3 WHERE id = $1 RETURNING id, seq, number, exhibition_id, customer_id, status, notes, whatsapp_sent_at, created_by, created_at, updated_at, link_id, client_ref
 `
 
 type UpdateExhibitionOrderParams struct {
@@ -3397,6 +3538,7 @@ func (q *Queries) UpdateExhibitionOrder(ctx context.Context, arg UpdateExhibitio
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LinkID,
+		&i.ClientRef,
 	)
 	return i, err
 }

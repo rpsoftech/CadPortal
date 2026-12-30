@@ -1,3 +1,4 @@
+import { PendingOrdersComponent } from './pending-orders.component';
 import { DatePipe } from '@angular/common';
 import { ExhibitionMessagesComponent } from './exhibition-messages.component';
 import { TopDesignsComponent } from './top-designs.component';
@@ -42,6 +43,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
 @Component({
   selector: 'app-exhibition-detail',
   imports: [
+    PendingOrdersComponent,
     DatePipe,
     DayCounterComponent,
     StallAssetsComponent,
@@ -80,6 +82,7 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
           <a matButton="filled" [routerLink]="['/exhibitions', e.id, 'orders', 'new']">New order</a>
         </div>
 
+        <app-pending-orders [exhibitionId]="e.id" />
         <app-day-counter [exhibitionId]="e.id" [day]="day()" [reload]="reload()" />
         <app-stall-assets [exhibitionId]="e.id" [canManage]="auth.isAdmin()" />
 

@@ -925,6 +925,9 @@ type ExOrderInput struct {
 	// SendWhatsApp, on a new order, is the order form's "Send the slip on WhatsApp" switch: on unless
 	// staff turn it off (missing counts as on).
 	SendWhatsApp *bool `json:"send_whatsapp,omitempty"`
+	// ClientRef, on a new order, is the reference a phone gave an order saved without internet. The
+	// same reference sent again gives back the order already made instead of a second one.
+	ClientRef string `json:"client_ref,omitempty"`
 }
 
 type ExOrderLine struct {
@@ -963,6 +966,8 @@ type ExOrderDetail struct {
 	// AutoSend, on a newly made order only, says whether its slip is on its way on WhatsApp
 	// ("sending") or why not.
 	AutoSend string `json:"auto_send,omitempty"`
+	// Already says that a phone sent an order again that was made before (same client_ref).
+	Already bool `json:"already,omitempty"`
 }
 
 // UnknownDesignsError lists the codes of an order that match no design, so staff can fix them all at once.
@@ -1074,6 +1079,15 @@ func (s *Service) CreateExhibitionOrder(ctx context.Context, exhibitionID int64,
 	if err != nil {
 		return ExOrderDetail{}, err
 	}
+	ref := strings.TrimSpace(in.ClientRef)
+	if ref != "" && !clientRefRE.MatchString(ref) {
+		return ExOrderDetail{}, invalid("client_ref is 8 to 64 letters, digits or hyphens")
+	}
+	if ref != "" {
+		if o, err := s.orderByClientRef(ctx, ref, exhibitionID, in.CustomerID); err != nil || o.ID > 0 {
+			return o, err
+		}
+	}
 	var id int64
 	err = s.inTx(ctx, func(q *db.Queries) error {
 		if _, err := q.GetExhibition(ctx, exhibitionID); err != nil {
@@ -1096,6 +1110,7 @@ func (s *Service) CreateExhibitionOrder(ctx context.Context, exhibitionID int64,
 		o, err := q.CreateExhibitionOrder(ctx, db.CreateExhibitionOrderParams{
 			Seq: seq, Number: FormatExhibitionOrderNumber(seq), ExhibitionID: exhibitionID, CustomerID: in.CustomerID,
 			Notes: notes, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+			ClientRef: pgtype.Text{String: ref, Valid: ref != ""},
 		})
 		if err != nil {
 			return err
@@ -1107,10 +1122,57 @@ func (s *Service) CreateExhibitionOrder(ctx context.Context, exhibitionID int64,
 		_, err = q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: exhibitionID, CustomerID: in.CustomerID, Source: "staff"})
 		return err
 	})
+	if err != nil && ref != "" && errors.Is(err, ErrConflict) {
+		// Two sends of the same phone order at once: the other one made it.
+		if o, e := s.orderByClientRef(ctx, ref, exhibitionID, in.CustomerID); e == nil && o.ID > 0 {
+			return o, nil
+		}
+	}
 	if err != nil {
 		return ExOrderDetail{}, err
 	}
 	return s.GetExhibitionOrder(ctx, id)
+}
+
+var clientRefRE = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+
+// orderByClientRef gives back the order a phone already sent with this reference (Already set), or an
+// empty detail when there is none. The same reference for another exhibition or customer is refused.
+func (s *Service) orderByClientRef(ctx context.Context, ref string, exhibitionID, customerID int64) (ExOrderDetail, error) {
+	r, err := s.Q.ExhibitionOrderByClientRef(ctx, pgtype.Text{String: ref, Valid: true})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExOrderDetail{}, nil
+	}
+	if err != nil {
+		return ExOrderDetail{}, mapErr(err)
+	}
+	if r.ExhibitionID != exhibitionID || r.CustomerID != customerID {
+		return ExOrderDetail{}, conflictf("this phone order was already saved for another exhibition or customer")
+	}
+	o, err := s.GetExhibitionOrder(ctx, r.ID)
+	o.Already = true
+	return o, err
+}
+
+// StallDesignCode is a design as a stall phone keeps it for orders made without internet.
+type StallDesignCode struct {
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Size        string `json:"size"`
+	LockedAlloy string `json:"locked_alloy"`
+}
+
+// StallDesignCodes lists every design for the phone's own copy: codes, names, sizes and alloy locks.
+func (s *Service) StallDesignCodes(ctx context.Context) ([]StallDesignCode, error) {
+	rows, err := s.Q.ListStallDesignCodes(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]StallDesignCode, len(rows))
+	for i, r := range rows {
+		out[i] = StallDesignCode{Code: r.Code, Name: r.Name, Size: r.Size, LockedAlloy: r.LockedAlloy}
+	}
+	return out, nil
 }
 
 // UpdateExhibitionOrder changes the notes, the status (asked or dropped) and, while the order is
@@ -1335,6 +1397,9 @@ func (s *Service) TagItems(ctx context.Context, r TagsRequest) ([]TagItem, error
 	found := map[string]bool{}
 	for _, d := range rows {
 		found[strings.ToLower(d.Code)] = true
+		for _, old := range d.OldCodes {
+			found[old] = true // a printed tag's earlier number
+		}
 	}
 	var unknown []string
 	for _, c := range codes {
