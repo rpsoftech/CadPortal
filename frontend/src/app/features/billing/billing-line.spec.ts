@@ -53,7 +53,13 @@ describe('billing line', () => {
 
   it('takes a locked design alloy, and drops the design when typed over', () => {
     const g = newLine(false, 'gold');
-    applyDesign(g, { code: 'LR0001', name: '', category_id: 2, locked_alloy: '18KR' });
+    applyDesign(g, {
+      code: 'LR0001',
+      name: '',
+      category_id: 2,
+      locked_alloy: '18KR',
+      earlier_code: '',
+    });
     expect(g.getRawValue()).toMatchObject({
       item_name: 'LR0001',
       design_code: 'LR0001',

@@ -28,6 +28,7 @@ import {
   BillingItem,
   BillingKind,
   BillingStatus,
+  isCodeOf,
   newClientRef,
 } from '../../core/billing-api';
 import { AuthService } from '../../core/auth.service';
@@ -651,7 +652,7 @@ export class BillingDocComponent {
     // a saved line nobody typed in is left as it is
     if (!item.dirty || !typed || g.controls.design_code.value || this.cancelled()) return;
     const lookup = firstValueFrom(this.lookUp(typed)).then((ds) => {
-      const d = ds.find((x) => x.code.toLowerCase() === typed.toLowerCase());
+      const d = ds.find((x) => isCodeOf(x, typed));
       if (d && item.value.trim() === typed) applyDesign(g, d);
     });
     this.lookups.add(lookup);
@@ -746,7 +747,7 @@ export class BillingDocComponent {
 
   private restoreLock(g: LineForm, code: string): void {
     this.lookUp(code).subscribe((ds) => {
-      const d = ds.find((x) => x.code === code);
+      const d = ds.find((x) => isCodeOf(x, code));
       // only a purity that already is the design's alloy is fixed: a saved value is never changed
       if (d && d.locked_alloy === g.controls.purity.value) g.controls.lock.setValue(d.locked_alloy);
     });

@@ -48,21 +48,27 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $
 DELETE FROM billing_lines WHERE doc_id = $1;
 
 -- name: FindBillingDesign :one
--- Capitals do not count, deleted designs are not offered.
+-- By code or an earlier number. Capitals do not count, deleted designs are not offered.
 SELECT d.id, d.code, d.name, d.category_id, c.name AS category_name, COALESCE(m.code, '')::text AS locked_alloy
 FROM master_designs d
 JOIN categories c ON c.id = d.category_id
 LEFT JOIN metals m ON m.id = d.locked_metal_id
-WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL;
+WHERE d.deleted_at IS NULL
+  AND (lower(d.code) = lower($1) OR d.id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+ORDER BY lower(d.code) = lower($1) DESC LIMIT 1;
 
 -- name: GetBillingCategoryName :one
 SELECT name FROM categories WHERE id = $1;
 
 -- name: SearchBillingItems :many
--- Codes that start with q come first. q is already escaped for LIKE with '!'.
-SELECT d.code, d.name, d.category_id, COALESCE(m.code, '')::text AS locked_alloy
-FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
+-- Codes that start with q come first. q is already escaped for LIKE with '!'. earlier_code is the design's
+-- earlier number when q is exactly that (an old printed tag).
+SELECT d.code, d.name, d.category_id, COALESCE(m.code, '')::text AS locked_alloy, COALESCE(h.old_code, '')::text AS earlier_code
+FROM master_designs d
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+LEFT JOIN design_code_history h ON h.design_id = d.id AND h.old_code ILIKE sqlc.arg('q')::text ESCAPE '!'
 WHERE d.deleted_at IS NULL
-  AND (d.code ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!' OR d.name ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!')
-ORDER BY (d.code ILIKE sqlc.arg('q')::text || '%' ESCAPE '!') DESC, d.code
+  AND (d.code ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!' OR d.name ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!'
+       OR h.id IS NOT NULL)
+ORDER BY (h.id IS NOT NULL) DESC, (d.code ILIKE sqlc.arg('q')::text || '%' ESCAPE '!') DESC, d.code
 LIMIT 10;

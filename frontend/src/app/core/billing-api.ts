@@ -74,6 +74,14 @@ export interface BillingItem {
   name: string;
   category_id: number | null;
   locked_alloy: string;
+  /** Set when the search was exactly an earlier number of the design (an old printed tag). */
+  earlier_code: string;
+}
+
+/** Whether a typed, scanned or saved code is this design's, by its number of today or an earlier one. */
+export function isCodeOf(d: BillingItem, code: string): boolean {
+  const c = code.toLowerCase();
+  return d.code.toLowerCase() === c || (c !== '' && d.earlier_code.toLowerCase() === c);
 }
 
 /**

@@ -3385,6 +3385,7 @@ paths:
                     name: {type: string}
                     category_id: {type: integer, format: int64}
                     locked_alloy: {type: string, description: Empty when any alloy may be picked}
+                    earlier_code: {type: string, description: "The design's earlier number, when q is exactly that; else empty"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
 components:

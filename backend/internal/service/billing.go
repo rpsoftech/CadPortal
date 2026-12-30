@@ -114,6 +114,7 @@ type BillingItem struct {
 	Name        string `json:"name"`
 	CategoryID  int64  `json:"category_id"`
 	LockedAlloy string `json:"locked_alloy"`
+	EarlierCode string `json:"earlier_code"` // set when the search was exactly an earlier number of the design
 }
 
 func optInt8(v *int64) pgtype.Int8 {
@@ -235,8 +236,11 @@ func billingLines(ctx context.Context, q *db.Queries, kind string, in []BillingL
 				return nil, err
 			default:
 				p.DesignID, p.DesignCode = pgtype.Int8{Int64: d.ID, Valid: true}, d.Code
+				if o, ok := kept[strings.ToLower(code)]; ok {
+					p.DesignCode = o.DesignCode // the number the document was made with, even if the design's has changed
+				}
 				categoryID = &d.CategoryID
-				if was, ok := purities[[2]string{strings.ToLower(d.Code), strings.ToLower(p.Purity)}]; ok {
+				if was, ok := purities[[2]string{strings.ToLower(code), strings.ToLower(p.Purity)}]; ok {
 					p.Purity = was
 				} else if d.LockedAlloy != "" {
 					if p.Purity != "" && !strings.EqualFold(p.Purity, d.LockedAlloy) {

@@ -556,3 +556,54 @@ func TestBillingLockSetAfterBilling(t *testing.T) {
 		}
 	}
 }
+
+// A design whose number was changed: an old printed tag still bills it, and a saved bill keeps the number
+// it was made with.
+func TestBillingAfterDesignCodeChange(t *testing.T) {
+	r, svc := newAuthEnv(t)
+	ctx := context.Background()
+	mkUser(t, svc, "admin@example.com", "admin")
+	admin := bearer(t, r, "admin@example.com")
+	designID, oldCode, _ := mediaDesignOverHTTP(t, svc)
+	const base = "/api/v1/billing/docs"
+	send := func(method, path string, body billMap) (int, service.BillingDoc, string) {
+		w := do(r, method, path, admin, "application/json", jsonBody(body))
+		var d service.BillingDoc
+		json.Unmarshal(w.Body.Bytes(), &d) //nolint:errcheck
+		return w.Code, d, w.Body.String()
+	}
+	c, before, out := send("POST", base, billMap{"kind": "sale", "party_name": "x",
+		"lines": []billMap{billLine(billMap{"design_code": oldCode, "purity": "18KR"})}})
+	if c != 201 {
+		t.Fatalf("create: %d %s", c, out)
+	}
+	admins, err := svc.Q.GetUserByEmail(ctx, "admin@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const newCode = "RENAMED-7"
+	if _, err := svc.ChangeDesignCode(ctx, designID, newCode, admins.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetDesignAlloyLock(ctx, designID, "22KY"); err != nil {
+		t.Fatal(err)
+	}
+	// The old tag finds the design under its number of today, and says which earlier number matched.
+	for q, earlier := range map[string]string{strings.ToLower(oldCode): oldCode, newCode: ""} {
+		w := do(r, "GET", "/api/v1/billing/items?q="+q, admin, "", nil)
+		var items []service.BillingItem
+		if json.Unmarshal(w.Body.Bytes(), &items) != nil || len(items) != 1 || items[0].Code != newCode || items[0].EarlierCode != earlier {
+			t.Errorf("items %q: %d %s", q, w.Code, w.Body.String())
+		}
+	}
+	c, d, out := send("POST", base, billMap{"kind": "sale", "party_name": "x",
+		"lines": []billMap{billLine(billMap{"design_code": oldCode, "purity": ""})}})
+	if c != 201 || d.Lines[0].DesignCode != newCode || d.Lines[0].Purity != "22KY" {
+		t.Errorf("new bill from an old tag: %d %s", c, out)
+	}
+	c, d, out = send("PUT", fmt.Sprintf("%s/%d", base, before.ID), billMap{"party_name": "y", "updated_at": before.UpdatedAt,
+		"lines": []billMap{billLine(billMap{"design_code": oldCode, "purity": "18KR"})}})
+	if c != 200 || d.Lines[0].DesignCode != oldCode || d.Lines[0].Purity != "18KR" {
+		t.Errorf("edit of a bill made before the change: %d %s", c, out)
+	}
+}

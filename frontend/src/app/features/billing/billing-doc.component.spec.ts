@@ -231,7 +231,13 @@ describe('BillingDocComponent', () => {
     expect(t.alert()).toBe('');
   });
 
-  const item: BillingItem = { code: 'LR0001', name: 'Ring', category_id: 1, locked_alloy: '18KR' };
+  const item: BillingItem = {
+    code: 'LR0001',
+    name: 'Ring',
+    category_id: 1,
+    locked_alloy: '18KR',
+    earlier_code: '',
+  };
 
   it.each([
     ['18KR', true],
@@ -261,6 +267,18 @@ describe('BillingDocComponent', () => {
     await saving;
     expect(t.api.create.mock.calls[0][0].lines[0]).toMatchObject({
       design_code: 'LR0001',
+      purity: '18KR',
+    });
+  });
+
+  it('finds a renamed design by the number on its old tag', async () => {
+    const t = await setup({ items: [{ ...item, code: 'NEW-1', earlier_code: 'LR0001' }] });
+    t.fill();
+    t.type('item_name', 'lr0001');
+    t.box('item_name').dispatchEvent(new Event('blur'));
+    await t.c.save();
+    expect(t.api.create.mock.calls[0][0].lines[0]).toMatchObject({
+      design_code: 'NEW-1',
       purity: '18KR',
     });
   });

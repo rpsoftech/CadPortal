@@ -26,7 +26,9 @@ SELECT d.id, d.code, d.name, d.category_id, c.name AS category_name, COALESCE(m.
 FROM master_designs d
 JOIN categories c ON c.id = d.category_id
 LEFT JOIN metals m ON m.id = d.locked_metal_id
-WHERE lower(d.code) = lower($1) AND d.deleted_at IS NULL
+WHERE d.deleted_at IS NULL
+  AND (lower(d.code) = lower($1) OR d.id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+ORDER BY lower(d.code) = lower($1) DESC LIMIT 1
 `
 
 type FindBillingDesignRow struct {
@@ -38,7 +40,7 @@ type FindBillingDesignRow struct {
 	LockedAlloy  string `json:"locked_alloy"`
 }
 
-// Capitals do not count, deleted designs are not offered.
+// By code or an earlier number. Capitals do not count, deleted designs are not offered.
 func (q *Queries) FindBillingDesign(ctx context.Context, lower string) (FindBillingDesignRow, error) {
 	row := q.db.QueryRow(ctx, findBillingDesign, lower)
 	var i FindBillingDesignRow
@@ -384,11 +386,14 @@ func (q *Queries) NextBillingSeq(ctx context.Context, kind string) (int32, error
 }
 
 const searchBillingItems = `-- name: SearchBillingItems :many
-SELECT d.code, d.name, d.category_id, COALESCE(m.code, '')::text AS locked_alloy
-FROM master_designs d LEFT JOIN metals m ON m.id = d.locked_metal_id
+SELECT d.code, d.name, d.category_id, COALESCE(m.code, '')::text AS locked_alloy, COALESCE(h.old_code, '')::text AS earlier_code
+FROM master_designs d
+LEFT JOIN metals m ON m.id = d.locked_metal_id
+LEFT JOIN design_code_history h ON h.design_id = d.id AND h.old_code ILIKE $1::text ESCAPE '!'
 WHERE d.deleted_at IS NULL
-  AND (d.code ILIKE '%' || $1::text || '%' ESCAPE '!' OR d.name ILIKE '%' || $1::text || '%' ESCAPE '!')
-ORDER BY (d.code ILIKE $1::text || '%' ESCAPE '!') DESC, d.code
+  AND (d.code ILIKE '%' || $1::text || '%' ESCAPE '!' OR d.name ILIKE '%' || $1::text || '%' ESCAPE '!'
+       OR h.id IS NOT NULL)
+ORDER BY (h.id IS NOT NULL) DESC, (d.code ILIKE $1::text || '%' ESCAPE '!') DESC, d.code
 LIMIT 10
 `
 
@@ -397,9 +402,11 @@ type SearchBillingItemsRow struct {
 	Name        string `json:"name"`
 	CategoryID  int64  `json:"category_id"`
 	LockedAlloy string `json:"locked_alloy"`
+	EarlierCode string `json:"earlier_code"`
 }
 
-// Codes that start with q come first. q is already escaped for LIKE with '!'.
+// Codes that start with q come first. q is already escaped for LIKE with '!'. earlier_code is the design's
+// earlier number when q is exactly that (an old printed tag).
 func (q *Queries) SearchBillingItems(ctx context.Context, q_ string) ([]SearchBillingItemsRow, error) {
 	rows, err := q.db.Query(ctx, searchBillingItems, q_)
 	if err != nil {
@@ -414,6 +421,7 @@ func (q *Queries) SearchBillingItems(ctx context.Context, q_ string) ([]SearchBi
 			&i.Name,
 			&i.CategoryID,
 			&i.LockedAlloy,
+			&i.EarlierCode,
 		); err != nil {
 			return nil, err
 		}
