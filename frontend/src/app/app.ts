@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, Injector, effect, inject, signal, viewChild } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -12,7 +12,6 @@ import { AuthService } from './core/auth.service';
 import { AppUpdateService } from './core/app-update.service';
 import { IdleService } from './core/idle.service';
 import { SessionRenewService } from './core/session-renew.service';
-import { OfflineOrdersService } from './features/exhibitions/offline-orders.service';
 import { ChangePasswordDialogComponent } from './shared/change-password-dialog.component';
 
 /** The page part of an address: no query or fragment. */
@@ -181,10 +180,19 @@ export class App {
   private readonly updates = inject(AppUpdateService);
   /** Instantiated here so a login in use is renewed before its token runs out, on every screen. */
   private readonly renewal = inject(SessionRenewService);
-  /** Instantiated here so orders kept on the phone without internet are sent from any screen. */
-  private readonly phoneOrders = inject(OfflineOrdersService);
+  private readonly injector = inject(Injector);
 
   constructor() {
+    // Orders kept on a stall phone without internet are sent from any screen. The sender is loaded only
+    // for stall staff once signed in, so it stays out of the first download.
+    let phoneOrders = false;
+    effect(() => {
+      if (phoneOrders || !this.auth.user() || !this.auth.canStall()) return;
+      phoneOrders = true;
+      void import('./features/exhibitions/offline-orders.service').then((m) =>
+        this.injector.get(m.OfflineOrdersService),
+      );
+    });
     // After a route change, move focus to the page heading and announce the page title, so keyboard and
     // screen-reader users start at the top of the new page instead of on a link that no longer exists.
     let first = true;
