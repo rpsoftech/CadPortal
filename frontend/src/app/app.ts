@@ -143,7 +143,7 @@ export function pagePath(url: string): string {
         max-width: 48vw;
       }
     }
-    @media (max-width: 1100px) {
+    @media (max-width: 1200px) {
       .links {
         display: none;
       }

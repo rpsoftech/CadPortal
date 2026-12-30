@@ -346,3 +346,213 @@ func TestBillingOverHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestBillingSecondSends(t *testing.T) {
+	r, svc := newAuthEnv(t)
+	ctx := context.Background()
+	mkUser(t, svc, "admin@example.com", "admin")
+	admin := bearer(t, r, "admin@example.com")
+	const base = "/api/v1/billing/docs"
+	send := func(method, path string, body any) (int, service.BillingDoc, string) {
+		var b []byte
+		if body != nil {
+			b = jsonBody(body)
+		}
+		w := do(r, method, path, admin, "application/json", b)
+		var d service.BillingDoc
+		json.Unmarshal(w.Body.Bytes(), &d) //nolint:errcheck
+		return w.Code, d, w.Body.String()
+	}
+	sale := func(ref any, change billMap) billMap {
+		body := billMap{"kind": "sale", "party_name": "Mehta", "lines": []billMap{billLine(change)}}
+		if ref != nil {
+			body["client_ref"] = ref
+		}
+		return body
+	}
+
+	// The same client_ref again returns the first document, even if it could not be made today.
+	code, first, out := send("POST", base, sale("abc-1", nil))
+	if code != 201 || first.Number != "EST-0001" {
+		t.Fatalf("create: %d %s", code, out)
+	}
+	if code, again, out := send("POST", base, sale("abc-1", billMap{"design_code": "GONE"})); code != 200 || again.ID != first.ID || len(again.Lines) != 1 {
+		t.Errorf("resend: %d %s", code, out)
+	}
+	other := sale("abc-1", nil)
+	other["kind"] = "purchase"
+	if code, _, out := send("POST", base, other); code != 409 {
+		t.Errorf("same ref, other kind: %d %s", code, out)
+	}
+	for _, bad := range []string{"", "a b", "x_y", strings.Repeat("a", 65)} {
+		if code, _, out := send("POST", base, sale(bad, nil)); code != 400 {
+			t.Errorf("client_ref %q: %d %s", bad, code, out)
+		}
+	}
+
+	// Identical creates at once make one document and use one number.
+	const n = 8
+	codes, ids := make([]int, n), make([]int64, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var d service.BillingDoc
+			codes[i], d, _ = send("POST", base, sale("race-1", nil))
+			ids[i] = d.ID
+		}()
+	}
+	wg.Wait()
+	made := 0
+	for i := range n {
+		if codes[i] == 201 {
+			made++
+		} else if codes[i] != 200 {
+			t.Errorf("race: %v", codes)
+		}
+		if ids[i] != ids[0] || ids[i] == 0 {
+			t.Errorf("race ids: %v", ids)
+		}
+	}
+	if made != 1 {
+		t.Errorf("race: %v", codes)
+	}
+	code, next, out := send("POST", base, sale(nil, nil))
+	if code != 201 || next.Number != "EST-0003" {
+		t.Errorf("number after the race: %d %s", code, out)
+	}
+
+	// Two edits from the same reading: one wins.
+	path := fmt.Sprintf("%s/%d", base, first.ID)
+	edit := sale(nil, nil)
+	edit["updated_at"] = first.UpdatedAt
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i], _, _ = send("PUT", path, edit)
+		}()
+	}
+	wg.Wait()
+	if min(codes[0], codes[1]) != 200 || max(codes[0], codes[1]) != 409 {
+		t.Errorf("two edits at once: %v", codes[:2])
+	}
+
+	// NUL characters are refused, not a server error.
+	nul := "a\x00b"
+	for name, body := range map[string]billMap{
+		"party":  {"kind": "sale", "party_name": nul, "lines": []billMap{billLine(nil)}},
+		"mobile": {"kind": "sale", "party_name": "x", "party_mobile": nul, "lines": []billMap{billLine(nil)}},
+		"notes":  {"kind": "sale", "party_name": "x", "notes": nul, "lines": []billMap{billLine(nil)}},
+		"item":   sale(nil, billMap{"item_name": nul}),
+		"design": sale(nil, billMap{"design_code": nul}),
+		"purity": sale(nil, billMap{"purity": nul}),
+	} {
+		if code, _, out := send("POST", base, body); code != 400 {
+			t.Errorf("NUL in %s: %d %s", name, code, out)
+		}
+	}
+	for _, p := range []string{base + "?q=a%00b", "/api/v1/billing/items?q=a%00b", base + "?q=%ff"} {
+		if code, _, out := send("GET", p, nil); code != 400 {
+			t.Errorf("GET %s: %d %s", p, code, out)
+		}
+	}
+
+	// A customer renamed later: saving the bill again keeps the name it was made with.
+	cust := func(name, mobile string) int64 {
+		w := do(r, "POST", "/api/v1/customers", admin, "application/json", jsonBody(billMap{"name": name, "mobile": mobile}))
+		var c struct {
+			ID int64 `json:"id"`
+		}
+		if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &c) != nil {
+			t.Fatalf("customer: %d %s", w.Code, w.Body)
+		}
+		return c.ID
+	}
+	asha, ravi := cust("Asha", "9876543210"), cust("Ravi", "9876543211")
+	body := billMap{"kind": "sale", "customer_id": asha, "notes": "Deliver at counter 7", "lines": []billMap{billLine(nil)}}
+	code, d, out := send("POST", base, body)
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, out)
+	}
+	if w := do(r, "GET", base+"?q=counter+7", admin, "", nil); w.Header().Get("X-Total-Count") != "1" {
+		t.Errorf("search notes: %s", w.Body)
+	}
+	if _, err := svc.Pool.Exec(ctx, "UPDATE customers SET name = 'Asha Renamed', mobile = '9000000000' WHERE id = $1", asha); err != nil {
+		t.Fatal(err)
+	}
+	path = fmt.Sprintf("%s/%d", base, d.ID)
+	body["updated_at"], body["party_name"] = d.UpdatedAt, "typed"
+	code, d, out = send("PUT", path, body)
+	if code != 200 || d.PartyName != "Asha" || d.PartyMobile != "+91 9876543210" {
+		t.Errorf("same customer: %d %s", code, out)
+	}
+	body["updated_at"], body["customer_id"] = d.UpdatedAt, ravi
+	code, d, out = send("PUT", path, body)
+	if code != 200 || d.PartyName != "Ravi" || d.PartyMobile != "+91 9876543211" {
+		t.Errorf("another customer: %d %s", code, out)
+	}
+	// Deleting the customer keeps the bill and its name.
+	if _, err := svc.Pool.Exec(ctx, "DELETE FROM customers WHERE id = $1", ravi); err != nil {
+		t.Fatal(err)
+	}
+	if code, got, out := send("GET", path, nil); code != 200 || got.CustomerID != nil || got.PartyName != "Ravi" || len(got.Lines) != 1 {
+		t.Errorf("customer deleted: %d %s", code, out)
+	}
+}
+
+// A design locked to an alloy after it was billed: the old line stays as it was.
+func TestBillingLockSetAfterBilling(t *testing.T) {
+	r, svc := newAuthEnv(t)
+	ctx := context.Background()
+	mkUser(t, svc, "admin@example.com", "admin")
+	admin := bearer(t, r, "admin@example.com")
+	designID, code, _ := mediaDesignOverHTTP(t, svc)
+	const base = "/api/v1/billing/docs"
+	line := func(purity string) billMap { return billLine(billMap{"design_code": code, "purity": purity}) }
+	send := func(method, path string, body billMap) (int, service.BillingDoc, string) {
+		w := do(r, method, path, admin, "application/json", jsonBody(body))
+		var d service.BillingDoc
+		json.Unmarshal(w.Body.Bytes(), &d) //nolint:errcheck
+		return w.Code, d, w.Body.String()
+	}
+	purities := []string{"18KR", ""}
+	var docs []service.BillingDoc
+	for _, purity := range purities {
+		c, d, out := send("POST", base, billMap{"kind": "sale", "party_name": "x", "lines": []billMap{line(purity)}})
+		if c != 201 {
+			t.Fatalf("create: %d %s", c, out)
+		}
+		docs = append(docs, d)
+	}
+	if err := svc.SetDesignAlloyLock(ctx, designID, "22KY"); err != nil {
+		t.Fatal(err)
+	}
+	for i, purity := range purities {
+		path := fmt.Sprintf("%s/%d", base, docs[i].ID)
+		body := billMap{"party_name": "y", "updated_at": docs[i].UpdatedAt, "lines": []billMap{line(purity)}}
+		c, d, out := send("PUT", path, body)
+		if c != 200 || d.Lines[0].Purity != purity {
+			t.Fatalf("unchanged %q: %d %s", purity, c, out)
+		}
+		// A changed line follows the lock.
+		body["updated_at"], body["lines"] = d.UpdatedAt, []billMap{line("14KY")}
+		if c, _, out := send("PUT", path, body); c != 400 || !strings.Contains(out, "made only in 22KY") {
+			t.Errorf("changed line of %q: %d %s", purity, c, out)
+		}
+		// So does a new one: the other purity is refused, or filled in when empty.
+		if purity == "" {
+			body["lines"] = []billMap{line(purity), line("18KR")}
+			if c, _, out := send("PUT", path, body); c != 400 {
+				t.Errorf("new line in another alloy: %d %s", c, out)
+			}
+		} else {
+			body["lines"] = []billMap{line(purity), line("")}
+			c, d, out := send("PUT", path, body)
+			if c != 200 || d.Lines[0].Purity != purity || d.Lines[1].Purity != "22KY" {
+				t.Errorf("new empty line: %d %s", c, out)
+			}
+		}
+	}
+}

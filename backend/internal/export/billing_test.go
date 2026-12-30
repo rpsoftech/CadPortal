@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -168,6 +170,30 @@ func TestEstimateSlipNonLatinText(t *testing.T) {
 	doc.Lines[0].Item = strings.Repeat("सोने की चूड़ी ", 14)
 	doc.Lines[0].Purity = "२२"
 	renderSlip(t, "nonlatin", doc)
+}
+
+func TestEstimateSlipLongNotesBreakPages(t *testing.T) {
+	doc := slipDoc("sale", 1)
+	var lines []string
+	for i := 1; i <= 60; i++ {
+		lines = append(lines, fmt.Sprintf("note-%d", i))
+	}
+	doc.Notes = strings.Join(lines, "\n")
+	text, pages := renderSlip(t, "notes", doc)
+	if len(pages) < 2 {
+		t.Fatalf("%d pages", len(pages))
+	}
+	// Every line once, above the footer (y is in points from the foot of the page).
+	for _, l := range lines {
+		m := regexp.MustCompile(`([0-9.]+) Td \(`+l+`\)`).FindAllStringSubmatch(text, -1)
+		if len(m) != 1 {
+			t.Fatalf("%s appears %d times", l, len(m))
+		}
+		if y, _ := strconv.ParseFloat(m[0][1], 64); y < 45 {
+			t.Errorf("%s is off the page or in the footer: y = %v", l, y)
+		}
+	}
+	wantText(t, text, "(Item-1)", "(Totals)")
 }
 
 func TestIndianNumber(t *testing.T) {

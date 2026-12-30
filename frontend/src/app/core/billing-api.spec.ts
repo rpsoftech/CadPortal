@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BillingApi } from './billing-api';
+import { BillingApi, newClientRef } from './billing-api';
 
 describe('billing endpoints', () => {
   let api: BillingApi;
@@ -13,6 +13,19 @@ describe('billing endpoints', () => {
     });
     api = TestBed.inject(BillingApi);
     http = TestBed.inject(HttpTestingController);
+  });
+
+  it('makes a new key each time, with or without randomUUID', () => {
+    const shape = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(newClientRef()).toMatch(shape);
+    const real = crypto.randomUUID;
+    try {
+      Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+      expect(newClientRef()).toMatch(shape);
+      expect(newClientRef()).not.toBe(newClientRef());
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', { value: real, configurable: true });
+    }
   });
 
   it('lists one kind with the filters, and reads the total from the header', () => {

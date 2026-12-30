@@ -15,6 +15,8 @@ CREATE TABLE billing_docs (
     kind         text NOT NULL CHECK (kind IN ('sale', 'purchase', 'opening')),
     seq          int NOT NULL,
     number       text NOT NULL UNIQUE,
+    -- Set by the caller, so a create sent again after a lost answer finds the document it made.
+    client_ref   text UNIQUE CHECK (client_ref ~ '^[A-Za-z0-9-]{1,64}$'),
     doc_date     date NOT NULL,
     customer_id  bigint REFERENCES customers (id) ON DELETE SET NULL,
     party_name   text NOT NULL DEFAULT '' CHECK (length(party_name) <= 200),

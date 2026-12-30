@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
@@ -62,6 +64,7 @@ type BillingInput struct {
 	PartyMobile string             `json:"party_mobile"`
 	Notes       string             `json:"notes"`
 	Lines       []BillingLineInput `json:"lines"`
+	ClientRef   *string            `json:"client_ref"` // on create only, optional
 	UpdatedAt   *time.Time         `json:"updated_at"` // on update: as read
 }
 
@@ -120,8 +123,29 @@ func optInt8(v *int64) pgtype.Int8 {
 	return pgtype.Int8{Int64: *v, Valid: true}
 }
 
-// billingHeader checks the header and fills the party from the customer.
-func billingHeader(ctx context.Context, q *db.Queries, kind string, in BillingInput) (db.UpdateBillingDocParams, error) {
+var billClientRef = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+// cleanText refuses what the database cannot store: NUL characters and broken UTF-8.
+func cleanText(texts ...string) error {
+	for _, t := range texts {
+		if !utf8.ValidString(t) || strings.ContainsRune(t, 0) {
+			return invalid("text cannot contain NUL or invalid characters")
+		}
+	}
+	return nil
+}
+
+func (in BillingInput) checkText() error {
+	texts := []string{in.Kind, in.DocDate, in.PartyName, in.PartyMobile, in.Notes}
+	for _, l := range in.Lines {
+		texts = append(texts, l.DesignCode, l.ItemName, l.Purity, l.Metal, l.LabourType)
+	}
+	return cleanText(texts...)
+}
+
+// billingHeader checks the header and fills the party from the customer. cur is the stored document on
+// an edit: while the customer stays the same, so do the name and mobile copied from them.
+func billingHeader(ctx context.Context, q *db.Queries, kind string, in BillingInput, cur *db.BillingDoc) (db.UpdateBillingDocParams, error) {
 	var h db.UpdateBillingDocParams
 	notes, err := checkNotes(in.Notes)
 	if err != nil {
@@ -139,7 +163,12 @@ func billingHeader(ctx context.Context, q *db.Queries, kind string, in BillingIn
 		return h, nil // opening stock has no party
 	}
 	name, mobile := strings.TrimSpace(in.PartyName), strings.TrimSpace(in.PartyMobile)
-	if in.CustomerID != nil {
+	switch {
+	case in.CustomerID == nil:
+	case cur != nil && cur.CustomerID.Valid && cur.CustomerID.Int64 == *in.CustomerID:
+		name, mobile = cur.PartyName, cur.PartyMobile
+		h.CustomerID = cur.CustomerID
+	default:
 		c, err := q.GetCustomer(ctx, *in.CustomerID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return h, invalid("unknown customer")
@@ -161,15 +190,19 @@ func billingHeader(ctx context.Context, q *db.Queries, kind string, in BillingIn
 }
 
 // billingLines checks the lines against the catalog and computes fine weight and labour. old are the
-// document's lines before an edit: a design deleted since then stays on the line it was on.
+// document's lines before an edit: a design deleted since then stays on the line it was on, and a line
+// with the same design and purity as before keeps that purity whatever the design is locked to now.
 func billingLines(ctx context.Context, q *db.Queries, kind string, in []BillingLineInput, old []db.BillingLine) ([]db.InsertBillingLineParams, error) {
 	if len(in) == 0 || len(in) > MaxBillingLines {
 		return nil, invalid("a document has 1 to %d lines", MaxBillingLines)
 	}
 	kept := map[string]db.BillingLine{}
+	purities := map[[2]string]string{} // design code and purity, as stored
 	for _, l := range old {
 		if l.DesignCode != "" {
-			kept[strings.ToLower(l.DesignCode)] = l
+			code := strings.ToLower(l.DesignCode)
+			kept[code] = l
+			purities[[2]string{code, strings.ToLower(l.Purity)}] = l.Purity
 		}
 	}
 	out := make([]db.InsertBillingLineParams, 0, len(in))
@@ -203,7 +236,9 @@ func billingLines(ctx context.Context, q *db.Queries, kind string, in []BillingL
 			default:
 				p.DesignID, p.DesignCode = pgtype.Int8{Int64: d.ID, Valid: true}, d.Code
 				categoryID = &d.CategoryID
-				if d.LockedAlloy != "" {
+				if was, ok := purities[[2]string{strings.ToLower(d.Code), strings.ToLower(p.Purity)}]; ok {
+					p.Purity = was
+				} else if d.LockedAlloy != "" {
 					if p.Purity != "" && !strings.EqualFold(p.Purity, d.LockedAlloy) {
 						return nil, invalid("line %d (%s): this design is made only in %s", n, d.Code, d.LockedAlloy)
 					}
@@ -276,14 +311,44 @@ func writeBillingLines(ctx context.Context, q *db.Queries, docID int64, lines []
 	return nil
 }
 
-// CreateBillingDoc numbers and stores a document; a failed create uses no number.
-func (s *Service) CreateBillingDoc(ctx context.Context, in BillingInput, uid int64) (BillingDoc, error) {
+// billingByRef is the document already made with this client_ref, if there is one.
+func (s *Service) billingByRef(ctx context.Context, ref, kind string) (BillingDoc, bool, error) {
+	r, err := s.Q.GetBillingDocByClientRef(ctx, pgText(ref))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BillingDoc{}, false, nil
+	}
+	if err != nil {
+		return BillingDoc{}, false, mapErr(err)
+	}
+	if r.Kind != kind {
+		return BillingDoc{}, false, conflictf("this client_ref was used for a %s document", r.Kind)
+	}
+	d, err := s.GetBillingDoc(ctx, r.ID)
+	return d, err == nil, err
+}
+
+// CreateBillingDoc numbers and stores a document; a failed create uses no number. A client_ref seen
+// before returns that document, with created false.
+func (s *Service) CreateBillingDoc(ctx context.Context, in BillingInput, uid int64) (doc BillingDoc, created bool, err error) {
+	if err := in.checkText(); err != nil {
+		return doc, false, err
+	}
 	if billPrefix[in.Kind] == "" {
-		return BillingDoc{}, invalid("kind is sale, purchase or opening")
+		return doc, false, invalid("kind is sale, purchase or opening")
+	}
+	var ref string
+	if in.ClientRef != nil {
+		if ref = *in.ClientRef; !billClientRef.MatchString(ref) {
+			return doc, false, invalid("client_ref is 1 to 64 letters, digits or dashes")
+		}
+		if d, found, err := s.billingByRef(ctx, ref, in.Kind); found || err != nil {
+			return d, false, err
+		}
 	}
 	var id int64
-	err := s.inTx(ctx, func(q *db.Queries) error {
-		h, err := billingHeader(ctx, q, in.Kind, in)
+	raced := false // the same client_ref was saved while this one was being made
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		h, err := billingHeader(ctx, q, in.Kind, in, nil)
 		if err != nil {
 			return err
 		}
@@ -305,17 +370,25 @@ func (s *Service) CreateBillingDoc(ctx context.Context, in BillingInput, uid int
 		id, err = q.InsertBillingDoc(ctx, db.InsertBillingDocParams{
 			Kind: in.Kind, Seq: seq, Number: FormatBillingNumber(in.Kind, seq), DocDate: h.DocDate, CustomerID: h.CustomerID,
 			PartyName: h.PartyName, PartyMobile: h.PartyMobile, Notes: h.Notes,
-			CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+			CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0}, ClientRef: pgText(ref),
 		})
 		if err != nil {
-			return mapErr(err)
+			var pe *pgconn.PgError
+			raced = errors.As(err, &pe) && pe.ConstraintName == "billing_docs_client_ref_key"
+			return err
 		}
 		return writeBillingLines(ctx, q, id, lines)
 	})
-	if err != nil {
-		return BillingDoc{}, err
+	if raced { // rolled back, so the number is free again
+		if d, found, err := s.billingByRef(ctx, ref, in.Kind); found || err != nil {
+			return d, false, err
+		}
 	}
-	return s.GetBillingDoc(ctx, id)
+	if err != nil {
+		return doc, false, err
+	}
+	doc, err = s.GetBillingDoc(ctx, id)
+	return doc, err == nil, err
 }
 
 // UpdateBillingDoc replaces the header and the lines. The kind and number never change. in.UpdatedAt
@@ -323,6 +396,9 @@ func (s *Service) CreateBillingDoc(ctx context.Context, in BillingInput, uid int
 func (s *Service) UpdateBillingDoc(ctx context.Context, id int64, in BillingInput) (BillingDoc, error) {
 	if in.UpdatedAt == nil {
 		return BillingDoc{}, invalid("updated_at is required: send it as read")
+	}
+	if err := in.checkText(); err != nil {
+		return BillingDoc{}, err
 	}
 	err := s.inTx(ctx, func(q *db.Queries) error {
 		cur, err := q.GetBillingDocForUpdate(ctx, id)
@@ -335,7 +411,7 @@ func (s *Service) UpdateBillingDoc(ctx context.Context, id int64, in BillingInpu
 		if !cur.UpdatedAt.Time.Equal(*in.UpdatedAt) {
 			return conflictf("changed by someone else, reload")
 		}
-		h, err := billingHeader(ctx, q, cur.Kind, in)
+		h, err := billingHeader(ctx, q, cur.Kind, in, &cur)
 		if err != nil {
 			return err
 		}
@@ -430,6 +506,9 @@ func (s *Service) ListBillingDocs(ctx context.Context, kind, status, q string, l
 	if status != "" && status != BillActive && status != BillCancelled {
 		return nil, 0, invalid("unknown status %q", status)
 	}
+	if err := cleanText(q); err != nil {
+		return nil, 0, err
+	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
@@ -468,6 +547,9 @@ func (s *Service) ListBillingDocs(ctx context.Context, kind, status, q string, l
 
 // SearchBillingItems offers up to 10 designs for the item box.
 func (s *Service) SearchBillingItems(ctx context.Context, q string) ([]BillingItem, error) {
+	if err := cleanText(q); err != nil {
+		return nil, err
+	}
 	rows, err := s.Q.SearchBillingItems(ctx, likeEscaper.Replace(strings.TrimSpace(q)))
 	if err != nil {
 		return nil, mapErr(err)

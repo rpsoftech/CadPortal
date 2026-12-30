@@ -21,7 +21,7 @@ test('a bill: type the lines, save, print the slip, cancel and bring back', asyn
   await page.getByRole('link', { name: 'New bill' }).click();
   await page.getByLabel('Party name').fill(party);
 
-  await line(page, 1).getByLabel('Item', { exact: true }).fill('Chain');
+  await line(page, 1).getByRole('combobox', { name: 'Item', exact: true }).fill('Chain');
   await weights(page, 1, '100', '91.6', '3');
   const value = line(page, 1).getByLabel('Labour value');
   await value.fill('50');
@@ -31,8 +31,8 @@ test('a bill: type the lines, save, print the slip, cancel and bring back', asyn
 
   // Enter in the last box starts the next line
   await value.press('Enter');
-  await expect(line(page, 2).getByLabel('Item', { exact: true })).toBeFocused();
-  await line(page, 2).getByLabel('Item', { exact: true }).fill('Ring');
+  await expect(line(page, 2).getByRole('combobox', { name: 'Item', exact: true })).toBeFocused();
+  await line(page, 2).getByRole('combobox', { name: 'Item', exact: true }).fill('Ring');
   await weights(page, 2, '10', '91.6', '3');
 
   const totals = page.getByRole('region', { name: 'Totals' });
@@ -75,8 +75,9 @@ test('opening stock on a phone: category and pieces are needed, and nothing scro
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('not complete');
 
-  await line(page, 1).getByRole('combobox', { name: 'Category' }).click();
-  await page.getByRole('option', { name: 'Rings' }).click();
+  // by keyboard: the empty field's label sits over the middle of the box
+  await line(page, 1).getByRole('combobox', { name: 'Category' }).press('Enter');
+  await page.getByRole('option', { name: 'Rings', exact: true }).click();
   await line(page, 1).getByLabel('Pieces').fill('4');
   const width = () => page.evaluate(() => document.documentElement.scrollWidth);
   expect(await width()).toBeLessThanOrEqual(375);
@@ -84,7 +85,9 @@ test('opening stock on a phone: category and pieces are needed, and nothing scro
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Opening stock OPN-\d{4}/);
   // the empty name took the category's
-  await expect(line(page, 1).getByLabel('Item', { exact: true })).toHaveValue('Rings');
+  await expect(line(page, 1).getByRole('combobox', { name: 'Item', exact: true })).toHaveValue(
+    'Rings',
+  );
   await expect(page.getByRole('region', { name: 'Totals' })).toContainText('46.250');
   expect(await width()).toBeLessThanOrEqual(375);
 });

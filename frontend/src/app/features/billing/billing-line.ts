@@ -1,5 +1,11 @@
 import { AbstractControl, FormControl, FormGroup, ValidationErrors } from '@angular/forms';
-import { BillingItem, BillingLine, BillingLineInput } from '../../core/billing-api';
+import {
+  BillingDoc,
+  BillingInput,
+  BillingItem,
+  BillingLine,
+  BillingLineInput,
+} from '../../core/billing-api';
 import {
   LabourType,
   Metal,
@@ -136,6 +142,45 @@ export function dropDesign(g: LineForm, opening: boolean): void {
   c.design_code.setValue('');
   c.lock.setValue('');
   if (!opening) c.category_id.setValue(null);
+}
+
+/**
+ * Whether the returned document holds what was entered, decimals compared by value. With a customer
+ * the server fills the party itself, so only the customer is compared.
+ */
+export function sameAsSent(doc: BillingDoc, sent: BillingInput): boolean {
+  const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '');
+  const sameNumber = (a: string, b: string) => parseScaled(a, 3) === parseScaled(b, 3);
+  if (sent.doc_date && !same(doc.doc_date, sent.doc_date)) return false;
+  if (!same(doc.notes, sent.notes) || !same(doc.customer_id, sent.customer_id)) return false;
+  if (
+    !sent.customer_id &&
+    (!same(doc.party_name, sent.party_name) || !same(doc.party_mobile, sent.party_mobile))
+  )
+    return false;
+  const words = [
+    'design_code',
+    'item_name',
+    'category_id',
+    'pieces',
+    'purity',
+    'metal',
+    'labour_type',
+  ] as const;
+  const numbers = [
+    'gross_weight_g',
+    'net_weight_g',
+    'touch',
+    'wastage_pct',
+    'labour_value',
+  ] as const;
+  return (
+    doc.lines.length === sent.lines.length &&
+    sent.lines.every((s, i) => {
+      const d = doc.lines[i];
+      return words.every((k) => same(d[k], s[k])) && numbers.every((k) => sameNumber(d[k], s[k]));
+    })
+  );
 }
 
 /** What the server is sent; numbers in one plain form, never as floating point. */

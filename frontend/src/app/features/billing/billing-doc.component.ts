@@ -9,7 +9,15 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router, RouterLink } from '@angular/router';
-import { catchError, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
+import {
+  catchError,
+  debounceTime,
+  distinctUntilChanged,
+  firstValueFrom,
+  map,
+  of,
+  switchMap,
+} from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import {
   BILLING_KINDS,
@@ -20,7 +28,9 @@ import {
   BillingItem,
   BillingKind,
   BillingStatus,
+  newClientRef,
 } from '../../core/billing-api';
+import { AuthService } from '../../core/auth.service';
 import { LabourType, computeLine, computeTotals } from '../../core/billing-math';
 import { toApiError } from '../../core/errors';
 import {
@@ -30,7 +40,18 @@ import {
   formatMobile,
 } from '../../core/exhibitions-api';
 import { saveBlob } from '../../shared/download';
-import { LineForm, applyDesign, dropDesign, isBlank, lineInput, newLine } from './billing-line';
+import {
+  LineForm,
+  applyDesign,
+  dropDesign,
+  isBlank,
+  lineInput,
+  newLine,
+  sameAsSent,
+} from './billing-line';
+
+/** No answer came back (or a proxy answered for a server that did not): it may have been done. */
+const UNANSWERED = [0, 502, 504];
 
 /**
  * A bill, a purchase or opening stock: the same lines for all three. A new one is typed line by line
@@ -39,6 +60,7 @@ import { LineForm, applyDesign, dropDesign, isBlank, lineInput, newLine } from '
  */
 @Component({
   selector: 'app-billing-doc',
+  host: { '(window:beforeunload)': 'warnUnload($event)' },
   imports: [
     ReactiveFormsModule,
     RouterLink,
@@ -87,7 +109,9 @@ import { LineForm, applyDesign, dropDesign, isBlank, lineInput, newLine } from '
                   </div>
                   <span class="spacer"></span>
                   @if (!cancelled()) {
-                    <button matButton type="button" (click)="clearCustomer()">Change party</button>
+                    <button matButton type="button" (click)="clearCustomer()" [disabled]="busy()">
+                      Change party
+                    </button>
                   }
                 </div>
               } @else {
@@ -272,7 +296,7 @@ import { LineForm, applyDesign, dropDesign, isBlank, lineInput, newLine } from '
                     type="button"
                     class="rm"
                     (click)="removeLine(i)"
-                    [disabled]="lines.length === 1"
+                    [disabled]="lines.length === 1 || busy()"
                     [attr.aria-label]="'Remove line ' + (i + 1)"
                   >
                     ✕
@@ -282,7 +306,9 @@ import { LineForm, applyDesign, dropDesign, isBlank, lineInput, newLine } from '
             }
           </div>
           @if (!cancelled()) {
-            <button matButton type="button" (click)="addLine()">+ Add line</button>
+            <button matButton type="button" (click)="addLine()" [disabled]="busy()">
+              + Add line
+            </button>
           }
 
           <section aria-label="Totals">
@@ -474,6 +500,13 @@ export class BillingDocComponent {
   private readonly masters = inject(ApiService);
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
+  private readonly auth = inject(AuthService);
+  /** Sent with every try to create this form's document. */
+  private clientRef = '';
+  /** A create was tried and not seen to succeed: the answer to the next may be that older one. */
+  private tried = false;
+  /** Design lookups still on their way; Save waits for them. */
+  private readonly lookups = new Set<Promise<void>>();
 
   /** /billing/new/:kind */
   readonly kind = input<string>();
@@ -576,8 +609,11 @@ export class BillingDocComponent {
           this.load(+id);
           return;
         }
+        this.clientRef = newClientRef();
+        this.tried = false;
         this.lines.clear();
         this.addLine(false);
+        this.form.markAsPristine();
       });
     });
   }
@@ -610,12 +646,16 @@ export class BillingDocComponent {
 
   /** A design code typed (or scanned) in full without picking it from the list. */
   protected matchCode(g: LineForm): void {
-    const typed = g.controls.item_name.value.trim();
-    if (!typed || g.controls.design_code.value || this.cancelled()) return;
-    this.lookUp(typed).subscribe((ds) => {
+    const item = g.controls.item_name;
+    const typed = item.value.trim();
+    // a saved line nobody typed in is left as it is
+    if (!item.dirty || !typed || g.controls.design_code.value || this.cancelled()) return;
+    const lookup = firstValueFrom(this.lookUp(typed)).then((ds) => {
       const d = ds.find((x) => x.code.toLowerCase() === typed.toLowerCase());
-      if (d && g.controls.item_name.value.trim() === typed) applyDesign(g, d);
+      if (d && item.value.trim() === typed) applyDesign(g, d);
     });
+    this.lookups.add(lookup);
+    void lookup.finally(() => this.lookups.delete(lookup));
   }
 
   protected pickCustomer(c: Customer): void {
@@ -686,6 +726,7 @@ export class BillingDocComponent {
     this.customer.set(
       d.customer_id ? { id: d.customer_id, name: d.party_name, mobile: d.party_mobile } : null,
     );
+    this.search.enable();
     this.form.enable();
     this.lines.clear();
     for (const l of d.lines) {
@@ -706,29 +747,46 @@ export class BillingDocComponent {
   private restoreLock(g: LineForm, code: string): void {
     this.lookUp(code).subscribe((ds) => {
       const d = ds.find((x) => x.code === code);
-      if (d) g.controls.lock.setValue(d.locked_alloy);
+      // only a purity that already is the design's alloy is fixed: a saved value is never changed
+      if (d && d.locked_alloy === g.controls.purity.value) g.controls.lock.setValue(d.locked_alloy);
     });
   }
 
-  protected save(): void {
+  protected async save(): Promise<void> {
     if (this.cancelled() || this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.stale.set(false);
+    if (this.lookups.size) await Promise.all(this.lookups);
+    const body = this.entered();
+    if (!body) {
+      this.busy.set(false);
+      return;
+    }
+    this.lock();
+    const d = this.doc();
+    if (d) this.put(d, body);
+    else this.post(body);
+  }
+
+  /** What was typed, or null (with the reason on screen) while it is not complete. */
+  private entered(): BillingInput | null {
     for (let i = this.lines.length - 1; i >= 0 && this.lines.length > 1; i--) {
       if (isBlank(this.lines.at(i))) this.lines.removeAt(i);
     }
     const opening = this.docKind() === 'opening';
     const v = this.form.getRawValue();
-    this.stale.set(false);
-    if (!opening && !this.customer() && !v.party_name.trim()) {
+    const c = this.customer();
+    if (!opening && !c && !v.party_name.trim()) {
       this.error.set('Pick a customer or type the party name.');
-      return;
+      return null;
     }
     if (this.lines.invalid) {
       this.lines.markAllAsTouched();
       this.error.set('Some lines are not complete. Fix the marked boxes.');
-      return;
+      return null;
     }
-    const c = this.customer();
-    const body: BillingInput = {
+    return {
       doc_date: v.doc_date || undefined,
       notes: v.notes.trim(),
       lines: this.lines.controls.map(lineInput),
@@ -740,40 +798,97 @@ export class BillingDocComponent {
             party_mobile: v.party_mobile.trim(),
           }),
     };
-    const d = this.doc();
-    this.busy.set(true);
-    this.error.set('');
-    const req = d
-      ? this.api.update(d.id, { ...body, updated_at: d.updated_at })
-      : this.api.create({ ...body, kind: this.docKind() });
-    req.subscribe({
+  }
+
+  private post(body: BillingInput): void {
+    const again = this.tried;
+    this.tried = true;
+    this.api.create({ ...body, kind: this.docKind(), client_ref: this.clientRef }).subscribe({
       next: (saved) => {
-        this.busy.set(false);
-        this.snack.open(`${saved.number} saved`, 'OK', { duration: 3000 });
-        if (d) this.apply(saved);
-        else this.router.navigate(['/billing', saved.id]);
+        // An earlier try got through and the lines changed since: save the change as an edit.
+        if (again && !sameAsSent(saved, body)) {
+          this.doc.set(saved);
+          this.put(saved, body);
+          return;
+        }
+        void this.done(saved);
       },
-      error: async (e) => this.failed(e),
+      error: (e) =>
+        this.failed(
+          e,
+          'The server could not be reached. It may have been saved; pressing Save again is safe.',
+        ),
     });
   }
 
-  private async failed(e: unknown): Promise<void> {
+  private put(d: BillingDoc, body: BillingInput): void {
+    this.api.update(d.id, { ...body, updated_at: d.updated_at }).subscribe({
+      next: (saved) => void this.done(saved),
+      error: (e) =>
+        this.failed(
+          e,
+          'The server could not be reached. It may have been saved: if Save then says it was changed, reload.',
+        ),
+    });
+  }
+
+  private async done(saved: BillingDoc): Promise<void> {
+    this.snack.open(`${saved.number} saved`, 'OK', { duration: 3000 });
+    if (this.id()) {
+      this.apply(saved);
+    } else {
+      // stays busy and locked until the saved document's own page has taken over
+      this.doc.set(saved);
+      this.form.markAsPristine();
+      if (!(await this.router.navigate(['/billing', saved.id]))) this.apply(saved);
+    }
+    this.busy.set(false);
+  }
+
+  private async failed(e: unknown, unanswered?: string): Promise<void> {
     const err = await toApiError(e);
-    this.error.set(err.message);
+    this.unlock();
+    this.error.set((UNANSWERED.includes(err.status) && unanswered) || err.message);
     this.stale.set(err.status === 409);
     this.busy.set(false);
+  }
+
+  /** Nothing can be typed while a request is out, so nothing typed gets lost. */
+  private lock(): void {
+    this.form.disable();
+    this.search.disable();
+  }
+
+  private unlock(): void {
+    this.search.enable();
+    if (this.cancelled()) this.form.disable();
+    else this.form.enable();
+  }
+
+  canLeave(): boolean {
+    return !this.unsaved() || confirm('Leave without saving? What you typed will be lost.');
+  }
+
+  protected warnUnload(e: Event): void {
+    if (this.unsaved()) e.preventDefault();
+  }
+
+  /** Not once signed out: nothing may hold back the sign-in screen. */
+  private unsaved(): boolean {
+    return !!this.auth.user() && this.form.dirty;
   }
 
   protected setStatus(d: BillingDoc, status: BillingStatus): void {
     const lost = this.form.dirty ? ' Changes not saved will be lost.' : '';
     if (status === 'cancelled' && !confirm(`Cancel ${d.number}?${lost}`)) return;
     this.busy.set(true);
+    this.lock();
     this.api.setStatus(d.id, status).subscribe({
       next: (saved) => {
         this.apply(saved);
         this.busy.set(false);
       },
-      error: async (e) => this.failed(e),
+      error: (e) => this.failed(e),
     });
   }
 

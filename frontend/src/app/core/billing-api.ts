@@ -76,6 +76,19 @@ export interface BillingItem {
   locked_alloy: string;
 }
 
+/**
+ * One key per new form, sent with every try to create it, so a repeat returns the document already
+ * made. randomUUID is only there on https and localhost, hence the second way.
+ */
+export function newClientRef(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 @Injectable({ providedIn: 'root' })
 export class BillingApi {
   private readonly http = inject(HttpClient);
@@ -100,7 +113,7 @@ export class BillingApi {
   get(id: number): Observable<BillingDoc> {
     return this.http.get<BillingDoc>(`${BASE}/docs/${id}`);
   }
-  create(body: BillingInput & { kind: BillingKind }): Observable<BillingDoc> {
+  create(body: BillingInput & { kind: BillingKind; client_ref: string }): Observable<BillingDoc> {
     return this.http.post<BillingDoc>(`${BASE}/docs`, body);
   }
   /** updated_at is the value read: the server refuses (409) when someone else saved since. */

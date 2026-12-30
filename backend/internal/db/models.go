@@ -54,6 +54,7 @@ type BillingDoc struct {
 	Kind        string             `json:"kind"`
 	Seq         int32              `json:"seq"`
 	Number      string             `json:"number"`
+	ClientRef   pgtype.Text        `json:"client_ref"`
 	DocDate     pgtype.Date        `json:"doc_date"`
 	CustomerID  pgtype.Int8        `json:"customer_id"`
 	PartyName   string             `json:"party_name"`

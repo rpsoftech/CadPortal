@@ -48,11 +48,15 @@ func (h *H) createBillingDoc(c *gin.Context) {
 	if !bindBilling(c, &in) {
 		return
 	}
-	d, err := h.S.CreateBillingDoc(c, in, currentUserID(c))
+	d, created, err := h.S.CreateBillingDoc(c, in, currentUserID(c))
+	status := http.StatusOK // the same client_ref again
+	if created {
+		status = http.StatusCreated
+	}
 	if err == nil {
 		auditNote(c, "billing_doc", idStr(d.ID), d.Number)
 	}
-	respond(c, http.StatusCreated, d, err)
+	respond(c, status, d, err)
 }
 
 func (h *H) listBillingDocs(c *gin.Context) {

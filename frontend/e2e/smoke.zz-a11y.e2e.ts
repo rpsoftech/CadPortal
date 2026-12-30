@@ -279,7 +279,8 @@ for (const scheme of SCHEMES) {
       await s.scan('new bill: errors');
       await s.go('/billing/new/opening', 'new opening stock');
       await s.overlay('opening stock: category list', async () => {
-        await page.getByRole('combobox', { name: 'Category' }).click();
+        // by keyboard: the empty field's label sits over the middle of the narrow box
+        await page.getByRole('combobox', { name: 'Category' }).press('Enter');
         await page.getByRole('option').first().waitFor();
       });
       await s.go('/billing', 'billing list again');

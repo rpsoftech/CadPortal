@@ -65,7 +65,7 @@ func (q *Queries) GetBillingCategoryName(ctx context.Context, id int64) (string,
 }
 
 const getBillingDoc = `-- name: GetBillingDoc :one
-SELECT d.id, d.kind, d.seq, d.number, d.doc_date, d.customer_id, d.party_name, d.party_mobile, d.notes, d.status, d.created_by, d.created_at, d.updated_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name
+SELECT d.id, d.kind, d.seq, d.number, d.client_ref, d.doc_date, d.customer_id, d.party_name, d.party_mobile, d.notes, d.status, d.created_by, d.created_at, d.updated_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name
 FROM billing_docs d LEFT JOIN users u ON u.id = d.created_by
 WHERE d.id = $1
 `
@@ -75,6 +75,7 @@ type GetBillingDocRow struct {
 	Kind          string             `json:"kind"`
 	Seq           int32              `json:"seq"`
 	Number        string             `json:"number"`
+	ClientRef     pgtype.Text        `json:"client_ref"`
 	DocDate       pgtype.Date        `json:"doc_date"`
 	CustomerID    pgtype.Int8        `json:"customer_id"`
 	PartyName     string             `json:"party_name"`
@@ -95,6 +96,7 @@ func (q *Queries) GetBillingDoc(ctx context.Context, id int64) (GetBillingDocRow
 		&i.Kind,
 		&i.Seq,
 		&i.Number,
+		&i.ClientRef,
 		&i.DocDate,
 		&i.CustomerID,
 		&i.PartyName,
@@ -109,8 +111,24 @@ func (q *Queries) GetBillingDoc(ctx context.Context, id int64) (GetBillingDocRow
 	return i, err
 }
 
+const getBillingDocByClientRef = `-- name: GetBillingDocByClientRef :one
+SELECT id, kind FROM billing_docs WHERE client_ref = $1
+`
+
+type GetBillingDocByClientRefRow struct {
+	ID   int64  `json:"id"`
+	Kind string `json:"kind"`
+}
+
+func (q *Queries) GetBillingDocByClientRef(ctx context.Context, clientRef pgtype.Text) (GetBillingDocByClientRefRow, error) {
+	row := q.db.QueryRow(ctx, getBillingDocByClientRef, clientRef)
+	var i GetBillingDocByClientRefRow
+	err := row.Scan(&i.ID, &i.Kind)
+	return i, err
+}
+
 const getBillingDocForUpdate = `-- name: GetBillingDocForUpdate :one
-SELECT id, kind, seq, number, doc_date, customer_id, party_name, party_mobile, notes, status, created_by, created_at, updated_at FROM billing_docs WHERE id = $1 FOR UPDATE
+SELECT id, kind, seq, number, client_ref, doc_date, customer_id, party_name, party_mobile, notes, status, created_by, created_at, updated_at FROM billing_docs WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetBillingDocForUpdate(ctx context.Context, id int64) (BillingDoc, error) {
@@ -121,6 +139,7 @@ func (q *Queries) GetBillingDocForUpdate(ctx context.Context, id int64) (Billing
 		&i.Kind,
 		&i.Seq,
 		&i.Number,
+		&i.ClientRef,
 		&i.DocDate,
 		&i.CustomerID,
 		&i.PartyName,
@@ -135,8 +154,8 @@ func (q *Queries) GetBillingDocForUpdate(ctx context.Context, id int64) (Billing
 }
 
 const insertBillingDoc = `-- name: InsertBillingDoc :one
-INSERT INTO billing_docs (kind, seq, number, doc_date, customer_id, party_name, party_mobile, notes, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id
+INSERT INTO billing_docs (kind, seq, number, doc_date, customer_id, party_name, party_mobile, notes, created_by, client_ref)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id
 `
 
 type InsertBillingDocParams struct {
@@ -149,6 +168,7 @@ type InsertBillingDocParams struct {
 	PartyMobile string      `json:"party_mobile"`
 	Notes       string      `json:"notes"`
 	CreatedBy   pgtype.Int8 `json:"created_by"`
+	ClientRef   pgtype.Text `json:"client_ref"`
 }
 
 func (q *Queries) InsertBillingDoc(ctx context.Context, arg InsertBillingDocParams) (int64, error) {
@@ -162,6 +182,7 @@ func (q *Queries) InsertBillingDoc(ctx context.Context, arg InsertBillingDocPara
 		arg.PartyMobile,
 		arg.Notes,
 		arg.CreatedBy,
+		arg.ClientRef,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -222,13 +243,14 @@ func (q *Queries) InsertBillingLine(ctx context.Context, arg InsertBillingLinePa
 }
 
 const listBillingDocs = `-- name: ListBillingDocs :many
-SELECT d.id, d.kind, d.seq, d.number, d.doc_date, d.customer_id, d.party_name, d.party_mobile, d.notes, d.status, d.created_by, d.created_at, d.updated_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name, count(*) OVER () AS total_count
+SELECT d.id, d.kind, d.seq, d.number, d.client_ref, d.doc_date, d.customer_id, d.party_name, d.party_mobile, d.notes, d.status, d.created_by, d.created_at, d.updated_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS created_by_name, count(*) OVER () AS total_count
 FROM billing_docs d LEFT JOIN users u ON u.id = d.created_by
 WHERE ($1::text = '' OR d.kind = $1::text)
   AND ($2::text = '' OR d.status = $2::text)
   AND ($3::text = '' OR d.number ILIKE '%' || $3::text || '%' ESCAPE '!'
        OR d.party_name ILIKE '%' || $3::text || '%' ESCAPE '!'
-       OR d.party_mobile ILIKE '%' || $3::text || '%' ESCAPE '!')
+       OR d.party_mobile ILIKE '%' || $3::text || '%' ESCAPE '!'
+       OR d.notes ILIKE '%' || $3::text || '%' ESCAPE '!')
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT $5 OFFSET $4
 `
@@ -246,6 +268,7 @@ type ListBillingDocsRow struct {
 	Kind          string             `json:"kind"`
 	Seq           int32              `json:"seq"`
 	Number        string             `json:"number"`
+	ClientRef     pgtype.Text        `json:"client_ref"`
 	DocDate       pgtype.Date        `json:"doc_date"`
 	CustomerID    pgtype.Int8        `json:"customer_id"`
 	PartyName     string             `json:"party_name"`
@@ -280,6 +303,7 @@ func (q *Queries) ListBillingDocs(ctx context.Context, arg ListBillingDocsParams
 			&i.Kind,
 			&i.Seq,
 			&i.Number,
+			&i.ClientRef,
 			&i.DocDate,
 			&i.CustomerID,
 			&i.PartyName,

@@ -3,8 +3,11 @@
 UPDATE billing_numbering SET next_seq = next_seq + 1 WHERE kind = $1 RETURNING next_seq;
 
 -- name: InsertBillingDoc :one
-INSERT INTO billing_docs (kind, seq, number, doc_date, customer_id, party_name, party_mobile, notes, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id;
+INSERT INTO billing_docs (kind, seq, number, doc_date, customer_id, party_name, party_mobile, notes, created_by, client_ref)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id;
+
+-- name: GetBillingDocByClientRef :one
+SELECT id, kind FROM billing_docs WHERE client_ref = $1;
 
 -- name: UpdateBillingDoc :exec
 UPDATE billing_docs SET doc_date = $2, customer_id = $3, party_name = $4, party_mobile = $5, notes = $6 WHERE id = $1;
@@ -28,7 +31,8 @@ WHERE (sqlc.arg('kind')::text = '' OR d.kind = sqlc.arg('kind')::text)
   AND (sqlc.arg('status')::text = '' OR d.status = sqlc.arg('status')::text)
   AND (sqlc.arg('q')::text = '' OR d.number ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!'
        OR d.party_name ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!'
-       OR d.party_mobile ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!')
+       OR d.party_mobile ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!'
+       OR d.notes ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!')
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 

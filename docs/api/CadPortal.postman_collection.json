@@ -2610,7 +2610,7 @@
                   "key": "q",
                   "value": "",
                   "disabled": true,
-                  "description": "Text search on number, party name or mobile"
+                  "description": "Text search on number, party name, mobile or notes"
                 },
                 {
                   "key": "status",
@@ -2659,10 +2659,10 @@
               ],
               "query": []
             },
-            "description": "An estimate slip, not a tax invoice: no tax anywhere. Numbers are per kind and gap-free (`EST-0001`,\n`PUR-0001`, `OPN-0001`). The server computes fine weight and labour of every line and ignores any\n`fine_g` or `labour_rs` sent. Percent labour: fine = net x (touch + wastage + labour) / 100. Fine labour:\nfine = net x (touch + wastage) / 100 + labour grams. Per gram: rupees = net x labour. Fixed: rupees =\nlabour. Each line is rounded once, half away from zero (fine 3 dp, rupees 2 dp); totals are the sums of\nthe rounded lines. A design locked to an alloy takes only that purity (empty is filled in).\n\nResponses: 201: Created; 400: Invalid input; 403: The role may not do this; 413: Request or file too large; 422: Design codes that match no design (all listed, nothing is saved)",
+            "description": "An estimate slip, not a tax invoice: no tax anywhere. Numbers are per kind and gap-free (`EST-0001`,\n`PUR-0001`, `OPN-0001`). The server computes fine weight and labour of every line and ignores any\n`fine_g` or `labour_rs` sent. Percent labour: fine = net x (touch + wastage + labour) / 100. Fine labour:\nfine = net x (touch + wastage) / 100 + labour grams. Per gram: rupees = net x labour. Fixed: rupees =\nlabour. Each line is rounded once, half away from zero (fine 3 dp, rupees 2 dp); totals are the sums of\nthe rounded lines. A design locked to an alloy takes only that purity (empty is filled in).\n\nSend a fresh `client_ref` with each new document: if the answer is lost, sending the same request again\nreturns the document already made (200) instead of a second one.\n\nResponses: 200: This client_ref was already used; the document it made; 201: Created; 400: Invalid input; 403: The role may not do this; 409: Conflict (duplicate code or checksum, state does not allow it); 413: Request or file too large; 422: Design codes that match no design (all listed, nothing is saved)",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"kind\": \"sale\",\n  \"party_name\": \"Mehta Jewellers\",\n  \"lines\": [\n    {\n      \"item_name\": \"Ring\",\n      \"metal\": \"gold\",\n      \"purity\": \"22KY\",\n      \"gross_weight_g\": \"101\",\n      \"net_weight_g\": \"100\",\n      \"touch\": \"91.6\",\n      \"wastage_pct\": \"3\",\n      \"labour_type\": \"per_gram\",\n      \"labour_value\": \"50\"\n    }\n  ]\n}",
+              "raw": "{\n  \"kind\": \"sale\",\n  \"client_ref\": \"7b0c2c1e-4a2f-4f0d-9a1e-2f5c8d0b1a11\",\n  \"party_name\": \"Mehta Jewellers\",\n  \"lines\": [\n    {\n      \"item_name\": \"Ring\",\n      \"metal\": \"gold\",\n      \"purity\": \"22KY\",\n      \"gross_weight_g\": \"101\",\n      \"net_weight_g\": \"100\",\n      \"touch\": \"91.6\",\n      \"wastage_pct\": \"3\",\n      \"labour_type\": \"per_gram\",\n      \"labour_value\": \"50\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2719,7 +2719,7 @@
               ],
               "query": []
             },
-            "description": "Kind and number never change. Send `updated_at` as read: if the document changed since, the answer is 409.\nA cancelled document cannot be edited (409). A design deleted after it was billed stays on the document.\nAn empty `doc_date` keeps the stored date.\n\nResponses: 200: Document; 400: Invalid input; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it); 413: Request or file too large; 422: Design codes that match no design (all listed, nothing is saved)",
+            "description": "Kind and number never change. Send `updated_at` as read: if the document changed since, the answer is 409.\nA cancelled document cannot be edited (409). A design deleted after it was billed stays on the document.\nA line with the same design and purity as before keeps them even if the design is locked to an alloy\nsince. With the same `customer_id`, the stored party name and mobile are kept.\nAn empty `doc_date` keeps the stored date.\n\nResponses: 200: Document; 400: Invalid input; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it); 413: Request or file too large; 422: Design codes that match no design (all listed, nothing is saved)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"updated_at\": \"2026-12-30T10:00:00.123456Z\",\n  \"party_name\": \"Mehta Jewellers\",\n  \"lines\": [\n    {\n      \"item_name\": \"Ring\",\n      \"metal\": \"gold\",\n      \"gross_weight_g\": \"101\",\n      \"net_weight_g\": \"100\",\n      \"touch\": \"91.6\",\n      \"labour_type\": \"fixed\",\n      \"labour_value\": \"1500\"\n    }\n  ]\n}",

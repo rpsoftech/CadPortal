@@ -125,12 +125,42 @@ func RenderEstimateSlip(d SlipDoc) ([]byte, error) {
 	kv("Date", d.Date)
 	kv("Party", d.PartyName)
 	kv("Mobile", d.PartyMobile)
-	kv("Notes", d.Notes)
+	billNotes(pdf, tr, d.Notes, addPage)
 	pdf.Ln(2)
 
 	billTable(pdf, tr, d, addPage)
 	billTotals(pdf, d, addPage)
 	return output(pdf)
+}
+
+// billNotes prints the notes line by line, going to a new page when one is full.
+func billNotes(pdf *fpdf.Fpdf, tr func(string) string, notes string, addPage func()) {
+	if strings.TrimSpace(notes) == "" {
+		return
+	}
+	const labelW = 20.0
+	pdf.SetFont("Helvetica", "", 10)
+	var lines []string
+	for _, para := range strings.Split(strings.ReplaceAll(notes, "\r", ""), "\n") {
+		parts := pdf.SplitLines([]byte(tr(para)), billWidth-labelW)
+		if len(parts) == 0 {
+			lines = append(lines, "")
+		}
+		for _, p := range parts {
+			lines = append(lines, string(p))
+		}
+	}
+	label := "Notes"
+	for _, line := range lines {
+		if pdf.GetY()+5.5 > billBottom {
+			addPage()
+		}
+		pdf.SetFont("Helvetica", "B", 10)
+		pdf.CellFormat(labelW, 5.5, label, "", 0, "L", false, 0, "")
+		pdf.SetFont("Helvetica", "", 10)
+		pdf.CellFormat(0, 5.5, line, "", 1, "L", false, 0, "")
+		label = ""
+	}
 }
 
 func billColumns(d SlipDoc) []billCol {
