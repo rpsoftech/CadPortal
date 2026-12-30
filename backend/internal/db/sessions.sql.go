@@ -66,6 +66,36 @@ func (q *Queries) GetSessionState(ctx context.Context, arg GetSessionStateParams
 	return i, err
 }
 
+const renewSession = `-- name: RenewSession :one
+UPDATE sessions
+SET expires_at   = GREATEST(expires_at, LEAST(now() + ($1::float8 * interval '1 second'),
+                                               created_at + ($2::float8 * interval '1 second'))),
+    last_seen_at = now()
+WHERE id = $3 AND user_id = $4 AND revoked_at IS NULL AND expires_at > now()
+RETURNING expires_at
+`
+
+type RenewSessionParams struct {
+	TtlSecs float64 `json:"ttl_secs"`
+	MaxSecs float64 `json:"max_secs"`
+	ID      string  `json:"id"`
+	UserID  int64   `json:"user_id"`
+}
+
+// Moves an open login's end to ttl_secs from now, never past max_secs after it was opened and never earlier
+// than it already was, and counts as use. No row: the login is signed out, expired or not the caller's.
+func (q *Queries) RenewSession(ctx context.Context, arg RenewSessionParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, renewSession,
+		arg.TtlSecs,
+		arg.MaxSecs,
+		arg.ID,
+		arg.UserID,
+	)
+	var expires_at pgtype.Timestamptz
+	err := row.Scan(&expires_at)
+	return expires_at, err
+}
+
 const revokeSession = `-- name: RevokeSession :exec
 UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
 `

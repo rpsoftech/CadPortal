@@ -12,6 +12,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { toApiError } from '../../core/errors';
+import { AppInfoService } from '../../core/app-info.service';
 import { ExhibitionsApi, WhatsAppTestResult } from '../../core/exhibitions-api';
 
 const KIND_LABELS: Record<string, string> = {
@@ -40,6 +41,10 @@ export interface PortalSettings {
   public_base_url: string;
   env_whatsapp: boolean;
   env_public_base_url: string;
+  firm_name: string;
+  firm_short_name: string;
+  modules: Record<string, boolean>;
+  module_list: { key: string; label: string }[];
 }
 
 /**
@@ -68,6 +73,32 @@ export interface PortalSettings {
       }
       @if (settings.value(); as s) {
         <form class="col" (submit)="$event.preventDefault(); save()">
+          <h2>Firm</h2>
+          <mat-form-field appearance="outline">
+            <mat-label>Firm name</mat-label>
+            <input matInput [formControl]="firmName" placeholder="Golden Oak Jewels LLP" />
+            <mat-hint
+              >Printed on job bags, slips and posters. Empty uses Golden Oak Jewels LLP.</mat-hint
+            >
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Short name in the top bar</mat-label>
+            <input matInput [formControl]="firmShort" placeholder="Golden Oak" />
+            <mat-hint>Empty uses Golden Oak. The logo picture stays as it is.</mat-hint>
+          </mat-form-field>
+
+          <h2>Modules</h2>
+          <p class="muted small">
+            A module that is off is gone from the menu for everyone, and its screens and data cannot
+            be opened, even by address. Nothing is deleted: turn it on again to get it back.
+            Designs, master data, users and settings are always on.
+          </p>
+          @for (m of s.module_list; track m.key) {
+            <mat-checkbox [checked]="moduleOn(m.key)" (change)="setModule(m.key, $event.checked)">
+              {{ m.label }}
+            </mat-checkbox>
+          }
+
           <h2>WhatsApp</h2>
           <p class="muted">Order slips and chat bot messages go through your WhatsApp server.</p>
           <mat-form-field appearance="outline">
@@ -333,6 +364,11 @@ export class SettingsComponent {
   protected readonly cardNumbers = new FormControl('', { nonNullable: true });
   protected readonly interval = new FormControl(20, { nonNullable: true });
   protected readonly staffOtp = new FormControl(false, { nonNullable: true });
+  protected readonly firmName = new FormControl('', { nonNullable: true });
+  protected readonly firmShort = new FormControl('', { nonNullable: true });
+  /** The module switches as ticked, saved with the rest. */
+  protected readonly modules = signal<Record<string, boolean>>({});
+  private readonly appInfo = inject(AppInfoService);
   private readonly api = inject(ExhibitionsApi);
   protected readonly testCc = new FormControl('91', { nonNullable: true });
   protected readonly testMobile = new FormControl('', { nonNullable: true });
@@ -368,9 +404,20 @@ export class SettingsComponent {
     this.cardNumbers.setValue(s.contact_numbers);
     this.interval.setValue(s.send_interval_seconds);
     this.staffOtp.setValue(s.staff_otp_required);
+    this.firmName.setValue(s.firm_name ?? '');
+    this.firmShort.setValue(s.firm_short_name ?? '');
+    this.modules.set({ ...(s.modules ?? {}) });
   }
 
-  private put(body: Record<string, string | number | boolean>): void {
+  protected moduleOn(key: string): boolean {
+    return this.modules()[key] !== false;
+  }
+
+  protected setModule(key: string, on: boolean): void {
+    this.modules.update((m) => ({ ...m, [key]: on }));
+  }
+
+  private put(body: Record<string, unknown>): void {
     this.busy.set(true);
     this.error.set('');
     this.http.put<PortalSettings>('/api/v1/settings', body).subscribe({
@@ -378,6 +425,7 @@ export class SettingsComponent {
         this.fill(s);
         this.settings.set(s);
         this.busy.set(false);
+        this.appInfo.reload();
         this.snack.open('Settings saved', 'OK', { duration: 3000 });
       },
       error: async (e) => {
@@ -388,7 +436,10 @@ export class SettingsComponent {
   }
 
   save(): void {
-    const body: Record<string, string | number | boolean> = {
+    const body: Record<string, unknown> = {
+      firm_name: this.firmName.value.trim(),
+      firm_short_name: this.firmShort.value.trim(),
+      modules: this.modules(),
       whatsapp_api_url: this.waUrl.value.trim(),
       whatsapp_api_version: this.waVersion.value,
       public_base_url: this.baseUrl.value.trim(),

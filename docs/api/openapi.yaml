@@ -139,6 +139,18 @@ paths:
       responses:
         "204": {description: Signed out}
         "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Renew the caller's login
+      description: |
+        Keeps a login that is in use going. Returns a new token for the same login that ends `SESSION_HOURS` from now,
+        but never later than `SESSION_MAX_HOURS` after sign-in (then `expires_at` stops moving and the user signs in
+        again). The web app calls it before its token runs out while the user is active. A signed-out, expired or
+        idle login is a 401, as on any route; signing out still ends the renewed login at once.
+      responses:
+        "200": {$ref: "#/components/responses/Token"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /api/v1/auth/config:
     get:
       tags: [Auth]
@@ -788,6 +800,34 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/designs/{id}/code:
+    put:
+      tags: [Designs]
+      summary: "Change a design's number (admin only)"
+      description: "The new number follows the rules of a typed code. It may not be, or have been, another design's number (capitals do not count). Variation codes follow it (<new>-V1) and stall order lines take it. The earlier number is kept: printed tags, typed codes, searches and GET /designs/{code} still find the design, and no other design can take it. Already printed tags, sent WhatsApp messages and production order snapshots keep the old number."
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string, example: "Lakshmiji-2-1"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  design: {$ref: "#/components/schemas/Design"}
+                  old_code: {type: string}
+                  variations_renamed: {type: integer}
+                  order_lines_moved: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/designs/{id}/duplicate:
     post:
       tags: [Designs]
@@ -2325,13 +2365,13 @@ paths:
     post:
       tags: [Exhibitions]
       summary: "Make a customer's own design link (stall roles)"
-      description: "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer."
+      description: "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer. With send true the link also goes to the customer through the WhatsApp send queue (queue_id in the answer); that is refused, and no link is made, when WhatsApp is not set up, the customer asked for no messages or the public address is not set."
       parameters: [{$ref: "#/components/parameters/Id"}]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [exhibition_id, category_ids], properties: {exhibition_id: {type: integer, format: int64}, category_ids: {type: array, items: {type: integer, format: int64}}, days: {type: integer, minimum: 1, maximum: 30}}}
+            schema: {type: object, required: [exhibition_id, category_ids], properties: {exhibition_id: {type: integer, format: int64}, category_ids: {type: array, items: {type: integer, format: int64}}, days: {type: integer, minimum: 1, maximum: 30}, send: {type: boolean}}}
       responses:
         "201":
           description: Created
@@ -2340,6 +2380,33 @@ paths:
               schema: {$ref: "#/components/schemas/DesignLink"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/customers/{id}/queue/{qid}:
+    get:
+      tags: [Exhibitions]
+      summary: "Whether one of a customer's queued WhatsApp messages went, and why not (stall roles)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: qid, in: path, required: true, schema: {type: integer, format: int64}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueuedStatus"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/customers/{id}/queue/{qid}/retry:
+    post:
+      tags: [Exhibitions]
+      summary: "Send a failed WhatsApp message again, on a staff press (stall roles)"
+      description: "Only a failed message can go again; nothing is retried on its own."
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: qid, in: path, required: true, schema: {type: integer, format: int64}}]
+      responses:
+        "202":
+          description: Queued again
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueuedStatus"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/design-links/{id}/revoke:
     post:
       tags: [Exhibitions]
@@ -2560,6 +2627,25 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/stall/design-codes:
+    get:
+      tags: [Exhibitions]
+      summary: "Every design's code, name, size and alloy lock, for a stall phone's own copy (stall roles)"
+      description: "The order form keeps this list on the phone, so an order can be taken without internet."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code: {type: string}
+                    name: {type: string}
+                    size: {type: string}
+                    locked_alloy: {type: string}
   /api/v1/stall/designs:
     get:
       tags: [Exhibitions]
@@ -2584,6 +2670,18 @@ paths:
                       type: array
                       items: {type: object, properties: {metal: {type: string, example: 22KY}, gross_g: {type: string, example: "3.550", description: "Empty when not known"}}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/app-info:
+    get:
+      tags: [Exhibitions]
+      summary: "The firm's name and which modules are on (any signed-in user)"
+      description: "A module turned off in Settings is gone from the menu, and its API routes answer 404."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppInfo"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /api/v1/settings:
     get:
       tags: [Exhibitions]
@@ -2617,6 +2715,9 @@ paths:
                 contact_numbers: {type: string}
                 send_interval_seconds: {type: integer, description: "0 resets to the default (20)"}
                 staff_otp_required: {type: boolean, description: "Staff must check a new customer's number with a WhatsApp code (no save without it)"}
+                firm_name: {type: string, description: "The firm's full name, printed on job bags, slips and posters; empty uses Golden Oak Jewels LLP"}
+                firm_short_name: {type: string, description: "The short name in the top bar; empty uses Golden Oak"}
+                modules: {type: object, additionalProperties: {type: boolean}, description: "Module key to on (true) or off (false): orders, costing, exhibitions. A module left out keeps its switch. Designs, master data, users and settings are always on."}
       responses:
         "200":
           description: OK
@@ -3687,6 +3788,16 @@ components:
                             net_weight_g: {$ref: "#/components/schemas/Decimal"}
                             gross_weight_g: {$ref: "#/components/schemas/NullableDecimal"}
             media: {type: array, items: {$ref: "#/components/schemas/MediaItem"}}
+            earlier_codes:
+              type: array
+              description: The design's earlier numbers, newest first; they still find it
+              items:
+                type: object
+                properties:
+                  old_code: {type: string}
+                  new_code: {type: string}
+                  changed_at: {type: string, format: date-time}
+                  changed_by: {type: string}
     BaseInput:
       type: object
       description: Either `volume_mm3`, or `ref_weight_g` with `ref_metal_code`.
@@ -4264,6 +4375,16 @@ components:
         staff_otp_required: {type: boolean}
         built_in: {type: object}
         placeholders: {type: array, items: {type: object}}
+        firm_name: {type: string}
+        firm_short_name: {type: string}
+        modules: {type: object, additionalProperties: {type: boolean}}
+        module_list: {type: array, items: {type: object, properties: {key: {type: string}, label: {type: string}}}}
+    AppInfo:
+      type: object
+      properties:
+        firm_name: {type: string, example: "Golden Oak Jewels LLP"}
+        firm_short_name: {type: string, example: "Golden Oak"}
+        modules: {type: object, additionalProperties: {type: boolean}, example: {orders: true, costing: true, exhibitions: true}}
     CustomerInput:
       type: object
       required: [name, mobile]
@@ -4301,6 +4422,7 @@ components:
         customer_id: {type: integer, format: int64}
         notes: {type: string}
         status: {type: string, enum: [asked, dropped], description: "PUT only. asked also confirms a visitor's request."}
+        client_ref: {type: string, description: "POST only: a phone's own reference for an order saved without internet (8 to 64 letters, digits or hyphens). The same reference again answers 200 with the order made before and already true, and sends nothing again."}
         lines:
           type: array
           items:
@@ -4360,3 +4482,12 @@ components:
         created_at: {type: string, format: date-time}
         path: {type: string, description: "/pick/<token>, only in the answer that makes the link"}
         url: {type: string, description: "The same with the public base address, when it is set"}
+        queue_id: {type: integer, format: int64, description: "The queued WhatsApp message carrying the link, when it was sent"}
+    QueuedStatus:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string}
+        status: {type: string, enum: [queued, sent, failed, skipped]}
+        error: {type: string, description: "The WhatsApp server's reason when it failed"}
+        sent_at: {type: string, format: date-time}

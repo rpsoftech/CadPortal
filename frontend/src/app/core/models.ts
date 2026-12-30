@@ -227,6 +227,15 @@ export interface DesignDetail {
   tags: Tag[];
   variations: Variation[];
   media: MediaItem[];
+  /** Numbers the design had before, newest first; printed tags with them still find it. */
+  earlier_codes?: EarlierCode[];
+}
+
+export interface EarlierCode {
+  old_code: string;
+  new_code: string;
+  changed_at: string;
+  changed_by?: string;
 }
 
 export interface BaseInput {

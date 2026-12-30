@@ -179,6 +179,15 @@ type CustomerRemark struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type DesignCodeHistory struct {
+	ID        int64              `json:"id"`
+	DesignID  int64              `json:"design_id"`
+	OldCode   string             `json:"old_code"`
+	NewCode   string             `json:"new_code"`
+	ChangedBy pgtype.Int8        `json:"changed_by"`
+	ChangedAt pgtype.Timestamptz `json:"changed_at"`
+}
+
 type DesignMedium struct {
 	ID          int64              `json:"id"`
 	DesignID    int64              `json:"design_id"`
@@ -236,6 +245,7 @@ type ExhibitionOrder struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 	LinkID         pgtype.Int8        `json:"link_id"`
+	ClientRef      pgtype.Text        `json:"client_ref"`
 }
 
 type ExhibitionOrderLine struct {

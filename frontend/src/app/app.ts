@@ -7,9 +7,12 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
+import { AppInfoService } from './core/app-info.service';
 import { AuthService } from './core/auth.service';
 import { AppUpdateService } from './core/app-update.service';
 import { IdleService } from './core/idle.service';
+import { SessionRenewService } from './core/session-renew.service';
+import { OfflineOrdersService } from './features/exhibitions/offline-orders.service';
 import { ChangePasswordDialogComponent } from './shared/change-password-dialog.component';
 
 /** The page part of an address: no query or fragment. */
@@ -24,21 +27,23 @@ export function pagePath(url: string): string {
     <a class="skip-link" href="#main" (click)="skipToContent($event)">Skip to content</a>
     <header>
       <mat-toolbar>
-        <a routerLink="/" class="brand" aria-label="Golden Oak Jewels LLP, home">
+        <a routerLink="/" class="brand" [attr.aria-label]="appInfo.firmName() + ', home'">
           <img src="brand/mark-cream.png" alt="" class="brand-mark" />
-          <span>Golden Oak</span>
+          <span>{{ appInfo.firmShort() }}</span>
         </a>
         @if (auth.user(); as u) {
           <nav class="links" aria-label="Main">
-            @if (!auth.isReception()) {
+            @if (!auth.isReception() && appInfo.on('orders')) {
               <a matButton routerLink="/orders">Orders</a>
             }
-            @if (auth.canStall()) {
+            @if (auth.canStall() && appInfo.on('exhibitions')) {
               <a matButton routerLink="/exhibitions">Exhibitions</a>
               <a matButton routerLink="/customers">Customers</a>
             }
             @if (auth.canEdit()) {
-              <a matButton routerLink="/costing-sheets">Costing sheets</a>
+              @if (appInfo.on('costing')) {
+                <a matButton routerLink="/costing-sheets">Costing sheets</a>
+              }
               <a matButton routerLink="/removed">Removed</a>
             }
             @if (auth.isAdmin()) {
@@ -53,15 +58,17 @@ export function pagePath(url: string): string {
           <!-- On a phone the links do not fit beside the account button, so they live in a menu. -->
           <button matButton class="nav-menu" [matMenuTriggerFor]="nav">Menu</button>
           <mat-menu #nav="matMenu">
-            @if (!auth.isReception()) {
+            @if (!auth.isReception() && appInfo.on('orders')) {
               <a mat-menu-item routerLink="/orders">Orders</a>
             }
-            @if (auth.canStall()) {
+            @if (auth.canStall() && appInfo.on('exhibitions')) {
               <a mat-menu-item routerLink="/exhibitions">Exhibitions</a>
               <a mat-menu-item routerLink="/customers">Customers</a>
             }
             @if (auth.canEdit()) {
-              <a mat-menu-item routerLink="/costing-sheets">Costing sheets</a>
+              @if (appInfo.on('costing')) {
+                <a mat-menu-item routerLink="/costing-sheets">Costing sheets</a>
+              }
               <a mat-menu-item routerLink="/removed">Removed</a>
             }
             @if (auth.isAdmin()) {
@@ -163,6 +170,7 @@ export function pagePath(url: string): string {
 })
 export class App {
   protected readonly auth = inject(AuthService);
+  protected readonly appInfo = inject(AppInfoService);
   private readonly router = inject(Router);
   private readonly title = inject(Title);
   private readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
@@ -173,6 +181,10 @@ export class App {
   private readonly idle = inject(IdleService);
   /** Instantiated here so an installed app offers to reload into a new deploy. */
   private readonly updates = inject(AppUpdateService);
+  /** Instantiated here so a login in use is renewed before its token runs out, on every screen. */
+  private readonly renewal = inject(SessionRenewService);
+  /** Instantiated here so orders kept on the phone without internet are sent from any screen. */
+  private readonly phoneOrders = inject(OfflineOrdersService);
 
   constructor() {
     // After a route change, move focus to the page heading and announce the page title, so keyboard and

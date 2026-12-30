@@ -148,7 +148,8 @@ SELECT * FROM categories WHERE id = $1;
 
 -- name: DesignCodeTaken :one
 -- Capitals do not count: Lakshmiji-1-1 and LAKSHMIJI-1-1 are the same code.
-SELECT EXISTS (SELECT 1 FROM master_designs WHERE lower(code) = lower($1));
+SELECT (EXISTS (SELECT 1 FROM master_designs WHERE lower(code) = lower($1))
+    OR EXISTS (SELECT 1 FROM design_code_history WHERE lower(old_code) = lower($1)))::boolean AS taken;
 
 -- name: ClaimMaintenanceSlot :execrows
 -- Takes the slot when nobody claimed it within the last min_gap_seconds. Exactly one concurrent caller gets 1.

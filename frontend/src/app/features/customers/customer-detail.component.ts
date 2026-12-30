@@ -186,6 +186,7 @@ import {
           [name]="c.name"
           [countryCode]="c.country_code"
           [mobile]="c.mobile"
+          [optOut]="c.whatsapp_opt_out"
         />
 
         <h2>Orders</h2>
@@ -268,8 +269,11 @@ import {
         <ul>
           @for (q of c.queue; track q.id) {
             <li>
-              {{ q.created_at | date: 'd MMM HH:mm' }} · {{ kinds[q.kind] }} · {{ q.status
-              }}{{ q.error ? ': ' + q.error : '' }}
+              {{ q.created_at | date: 'd MMM HH:mm' }} · {{ kinds[q.kind] ?? q.kind }} ·
+              {{ q.status }}{{ q.error ? ': ' + q.error : '' }}
+              @if (q.status === 'failed') {
+                <button matButton type="button" (click)="retryQueued(c, q.id)">Send again</button>
+              }
             </li>
           } @empty {
             <li class="muted">Nothing queued.</li>
@@ -339,6 +343,7 @@ export class CustomerDetailComponent {
     greeting: 'welcome',
     contact_card: 'contact card',
     liked_designs: 'liked designs list',
+    design_link: 'design link',
   };
   protected readonly likeCode = new FormControl('', { nonNullable: true });
   protected readonly liked = rxResource({
@@ -456,6 +461,19 @@ export class CustomerDetailComponent {
     this.api.sendLikedDesigns(c.id).subscribe({
       next: () => {
         this.snack.open('The list will go out with the next queued messages', 'OK', {
+          duration: 4000,
+        });
+        this.refresh();
+      },
+      error: this.done.error,
+    });
+  }
+
+  /** A failed message goes again only when staff press for it (no retry on its own). */
+  retryQueued(c: CustomerDetail, id: number): void {
+    this.api.retryQueued(c.id, id).subscribe({
+      next: () => {
+        this.snack.open('Queued again: it goes with the next queued messages', 'OK', {
           duration: 4000,
         });
         this.refresh();

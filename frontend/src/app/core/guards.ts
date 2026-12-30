@@ -1,5 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
+import { map } from 'rxjs';
+import { AppInfoService, ModuleKey } from './app-info.service';
 import { AuthService, Role } from './auth.service';
 
 /** Requires a signed-in user whose session the server still accepts. */
@@ -18,6 +20,16 @@ export const roleGuard =
     const auth = inject(AuthService);
     const role = auth.role();
     return role !== null && roles.includes(role) ? true : inject(Router).createUrlTree(['/']);
+  };
+
+/** Lets a route through only while its module is on in Settings; otherwise back home. */
+export const moduleGuard =
+  (m: ModuleKey): CanActivateFn =>
+  () => {
+    const router = inject(Router);
+    return inject(AppInfoService)
+      .load()
+      .pipe(map((i) => (i.modules[m] !== false ? true : router.createUrlTree(['/']))));
   };
 
 /** Keeps signed-in users off the login page. */
@@ -39,5 +51,12 @@ export function safeReturnUrl(url: string | null | undefined): string {
 /** Stall staff have no catalog: their home is the exhibitions list. */
 export const homeGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
-  return auth.role() === 'reception' ? inject(Router).createUrlTree(['/exhibitions']) : true;
+  if (auth.role() !== 'reception') return true;
+  const router = inject(Router);
+  // Only while exhibitions are on: otherwise /exhibitions would send reception straight back here.
+  return inject(AppInfoService)
+    .load()
+    .pipe(
+      map((i) => (i.modules.exhibitions !== false ? router.createUrlTree(['/exhibitions']) : true)),
+    );
 };

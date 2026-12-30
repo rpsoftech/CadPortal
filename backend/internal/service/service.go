@@ -108,6 +108,8 @@ type Service struct {
 	WhatsApp WhatsAppSender
 	// Bot is the WhatsApp chat bot module, when it is set up; the portal is its host (bot_host.go).
 	Bot *chatbot.Engine
+
+	info appInfoCache // firm name and module switches, see AppInfo
 	// SettingsKey encrypts secrets kept on the Settings screen (main sets it from JWT_SECRET).
 	SettingsKey []byte
 

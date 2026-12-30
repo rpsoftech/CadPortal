@@ -277,6 +277,28 @@
           "response": []
         },
         {
+          "name": "Renew the caller's login",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ],
+              "query": []
+            },
+            "description": "Keeps a login that is in use going. Returns a new token for the same login that ends `SESSION_HOURS` from now,\nbut never later than `SESSION_MAX_HOURS` after sign-in (then `expires_at` stops moving and the user signs in\nagain). The web app calls it before its token runs out while the user is active. A signed-out, expired or\nidle login is a 401, as on any route; signing out still ends the renewed login at once.\n\nResponses: 200: Signed in; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n"
+          },
+          "response": []
+        },
+        {
           "name": "Sign-in screen configuration",
           "request": {
             "method": "GET",
@@ -1405,6 +1427,43 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"metal_code\": \"925\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Change a design's number (admin only)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/designs/{{id}}/code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "designs",
+                "{{id}}",
+                "code"
+              ],
+              "query": []
+            },
+            "description": "The new number follows the rules of a typed code. It may not be, or have been, another design's number (capitals do not count). Variation codes follow it (<new>-V1) and stall order lines take it. The earlier number is kept: printed tags, typed codes, searches and GET /designs/{code} still find the design, and no other design can take it. Already printed tags, sent WhatsApp messages and production order snapshots keep the old number.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"Lakshmiji-2-1\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3938,7 +3997,7 @@
             "description": "Design codes are matched ignoring capitals; the customer is recorded as a visitor. Numbered EXO-0001 without gaps. The slip then goes to the customer on WhatsApp in the background, once; `auto_send` in the answer is `sending`, or why it was not sent (switched off with `send_whatsapp: false`, WhatsApp not set up, no mobile number, asked for no messages).\n\nResponses: 201: OK; 400: Invalid input; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"client_ref\": \"\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4048,16 +4107,65 @@
               ],
               "query": []
             },
-            "description": "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found",
+            "description": "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer. With send true the link also goes to the customer through the WhatsApp send queue (queue_id in the answer); that is refused, and no link is made, when WhatsApp is not set up, the customer asked for no messages or the public address is not set.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"exhibition_id\": 1,\n  \"category_ids\": [\n    1\n  ],\n  \"days\": 1\n}",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"category_ids\": [\n    1\n  ],\n  \"days\": 1,\n  \"send\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Whether one of a customer's queued WhatsApp messages went, and why not (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/queue/{{qid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "queue",
+                "{{qid}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Send a failed WhatsApp message again, on a staff press (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/queue/{{qid}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "queue",
+                "{{qid}}",
+                "retry"
+              ],
+              "query": []
+            },
+            "description": "Only a failed message can go again; nothing is retried on its own.\n\nResponses: 202: Queued again; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)"
           },
           "response": []
         },
@@ -4132,7 +4240,7 @@
             "description": "Responses: 200: OK; 400: Invalid input; 404: Not found; 422: Codes that match no design, all listed in `unknown_codes`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
+              "raw": "{\n  \"customer_id\": 1,\n  \"notes\": \"\",\n  \"status\": \"asked\",\n  \"client_ref\": \"\",\n  \"lines\": [\n    {\n      \"design_code\": \"Lakshmiji-1-1\",\n      \"pieces\": 1,\n      \"purity\": \"999\",\n      \"size\": \"\",\n      \"photo_key\": \"\",\n      \"notes\": \"\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4428,6 +4536,28 @@
           "response": []
         },
         {
+          "name": "Every design's code, name, size and alloy lock, for a stall phone's own copy (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/stall/design-codes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stall",
+                "design-codes"
+              ],
+              "query": []
+            },
+            "description": "The order form keeps this list on the phone, so an order can be taken without internet.\n\nResponses: 200: OK"
+          },
+          "response": []
+        },
+        {
           "name": "Design lookup for stall staff (stall roles)",
           "request": {
             "method": "GET",
@@ -4459,6 +4589,27 @@
               ]
             },
             "description": "Code, name, default size and the gross weight per metal of the first variation, heaviest alloy first. No CAD files, costing, stones or net weight, so Reception can use it.\n\nResponses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "The firm's name and which modules are on (any signed-in user)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/app-info",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "app-info"
+              ],
+              "query": []
+            },
+            "description": "A module turned off in Settings is gone from the menu, and its API routes answer 404.\n\nResponses: 200: OK; 401: Missing, expired, signed-out or invalid token (or wrong credentials). A login that went idle answers with\n`code: idle_timeout`, so the web app can say why.\n"
           },
           "response": []
         },
@@ -4508,7 +4659,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_version\": \"v1\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_version\": \"v1\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {}\n}",
               "options": {
                 "raw": {
                   "language": "json"

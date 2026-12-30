@@ -149,6 +149,52 @@ func (h *H) logout(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+func (h *H) sessionMax() time.Duration {
+	if h.SessionMax > 0 {
+		return h.SessionMax
+	}
+	return DefaultSessionMax
+}
+
+// refresh keeps a login that is in use going: the web app calls it before its token runs out while the user
+// is active, and gets a new token for the same login that ends SESSION_HOURS from now (at most
+// SESSION_MAX_HOURS after sign-in). The login is the same row, so signing out still ends it at once, and the
+// idle limit still ends it when nobody uses it. Past the maximum the expiry stops moving and the user signs in
+// again. A signed-out, expired or idle login is refused by the middleware before it gets here.
+func (h *H) refresh(c *gin.Context) {
+	id, ok := callerID(c)
+	if !ok {
+		return
+	}
+	end, err := h.S.RenewSession(c.Request.Context(), id, auth.SessionIDFrom(c), h.ttl(), h.sessionMax())
+	if errors.Is(err, service.ErrSessionOver) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
+		return
+	}
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	u, err := h.S.GetUser(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	now := time.Now()
+	if !end.After(now) { // the login ran out between the check and the renewal
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
+		return
+	}
+	tok, exp, err := auth.IssueSessionUntil(h.JWTSecret, strconv.FormatInt(u.ID, 10), auth.SessionIDFrom(c),
+		auth.Role(u.Role), now, end)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, tokenResponse{Token: tok, ExpiresAt: exp, User: u})
+}
+
 func (h *H) listUsers(c *gin.Context) {
 	out, err := h.S.ListUsers(c)
 	respond(c, http.StatusOK, out, err)

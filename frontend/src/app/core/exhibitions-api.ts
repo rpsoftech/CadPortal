@@ -256,6 +256,17 @@ export interface DesignLink {
   created_at: string;
   path?: string;
   url?: string;
+  /** The queued WhatsApp message that carries the link, when it was sent. */
+  queue_id?: number;
+}
+
+/** Where one queued WhatsApp message stands; error is the WhatsApp server's reason when it failed. */
+export interface QueuedStatus {
+  id: number;
+  kind: string;
+  status: 'queued' | 'sent' | 'failed' | 'skipped';
+  error?: string;
+  sent_at?: string;
 }
 
 export interface WhatsAppMessage {
@@ -357,7 +368,7 @@ export interface ShopContact {
 
 export interface QueuedMessage {
   id: number;
-  kind: 'greeting' | 'contact_card' | 'liked_designs';
+  kind: 'greeting' | 'contact_card' | 'liked_designs' | 'design_link';
   to_numbers: string[];
   status: 'queued' | 'sent' | 'failed' | 'skipped';
   error: string;
@@ -429,6 +440,14 @@ export interface CustomerImportResult {
 }
 
 /** A design as stall staff see it: no CAD files, costing or net weight. */
+/** A design as a stall phone keeps it for orders made without internet. */
+export interface StallDesignCode {
+  code: string;
+  name: string;
+  size: string;
+  locked_alloy: string;
+}
+
 export interface StallDesign {
   id: number;
   code: string;
@@ -534,9 +553,16 @@ export class ExhibitionsApi {
   }
   makeDesignLink(
     customerId: number,
-    body: { exhibition_id: number; category_ids: number[]; days: number },
+    body: { exhibition_id: number; category_ids: number[]; days: number; send?: boolean },
   ): Observable<DesignLink> {
     return this.http.post<DesignLink>(`${BASE}/customers/${customerId}/design-links`, body);
+  }
+  queuedStatus(customerId: number, id: number): Observable<QueuedStatus> {
+    return this.http.get<QueuedStatus>(`${BASE}/customers/${customerId}/queue/${id}`);
+  }
+  /** Sends a failed message again; only on a staff press, never on its own. */
+  retryQueued(customerId: number, id: number): Observable<QueuedStatus> {
+    return this.http.post<QueuedStatus>(`${BASE}/customers/${customerId}/queue/${id}/retry`, {});
   }
   revokeDesignLink(id: number): Observable<DesignLink> {
     return this.http.post<DesignLink>(`${BASE}/design-links/${id}/revoke`, {});
@@ -593,6 +619,8 @@ export class ExhibitionsApi {
       lines: ExOrderLineInput[];
       /** Send the slip on WhatsApp when saved (on unless staff turn it off). */
       send_whatsapp?: boolean;
+      /** The phone's own reference for an order saved without internet; sent twice, one order. */
+      client_ref?: string;
     },
   ): Observable<ExOrder> {
     return this.http.post<ExOrder>(`${BASE}/exhibitions/${exhibitionId}/orders`, body);
@@ -808,6 +836,10 @@ export class ExhibitionsApi {
     return this.http.post(`${BASE}/customers/${id}/remarks`, { body, exhibition_id: exhibitionId });
   }
   /** Design codes that start with or contain the typed text, for the order line suggestions. */
+  /** Every design's code, name, size and alloy lock, for the phone's own copy (orders without internet). */
+  stallDesignCodes(): Observable<StallDesignCode[]> {
+    return this.http.get<StallDesignCode[]>(`${BASE}/stall/design-codes`);
+  }
   suggestDesigns(q: string): Observable<StallDesign[]> {
     const params = new HttpParams().set('q', q).set('limit', 8);
     return this.http.get<StallDesign[]>(`${BASE}/stall/designs`, { params });
