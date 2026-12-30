@@ -32,10 +32,12 @@ const (
 )
 
 // DesignLinkInput is what staff choose: the categories to show and how many days the link lasts.
+// With Send the link also goes to the customer through the WhatsApp send queue.
 type DesignLinkInput struct {
 	ExhibitionID int64   `json:"exhibition_id"`
 	CategoryIDs  []int64 `json:"category_ids"`
 	Days         int     `json:"days"`
+	Send         bool    `json:"send"`
 }
 
 // DesignLink is a link as staff see it. URL holds the token and is given only when the link is made.
@@ -53,6 +55,16 @@ type DesignLink struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	Path           string     `json:"path,omitempty"` // /pick/<token>, only when made
 	URL            string     `json:"url,omitempty"`  // with the public base address, when it is set
+	QueueID        int64      `json:"queue_id,omitempty"`
+}
+
+// DesignLinkMessage is the WhatsApp message that carries a customer's design link.
+func DesignLinkMessage(name, exhibition, url string) string {
+	hi := "Hi, "
+	if n := strings.TrimSpace(name); n != "" && n != "Visitor" {
+		hi = "Hi " + n + ", "
+	}
+	return hi + "thank you for visiting us at " + exhibition + ". Pick the designs you like here and send us your order: " + url
 }
 
 func linkView(l db.CustomerDesignLink, now time.Time) DesignLink {
@@ -84,10 +96,25 @@ func (s *Service) CreateDesignLink(ctx context.Context, customerID int64, in Des
 	if len(cats) == 0 || len(cats) > 50 {
 		return DesignLink{}, invalid("pick 1 to 50 categories to show")
 	}
-	if _, err := s.Q.GetCustomer(ctx, customerID); err != nil {
+	cust, err := s.Q.GetCustomer(ctx, customerID)
+	if err != nil {
 		return DesignLink{}, mapErr(err)
 	}
-	if _, err := s.Q.GetExhibition(ctx, in.ExhibitionID); err != nil {
+	base := s.publicBaseURL(ctx)
+	if in.Send {
+		// Everything that would stop the send is checked before the link is made.
+		if s.whatsApp(ctx) == nil {
+			return DesignLink{}, ErrWhatsAppOff
+		}
+		if cust.WhatsappOptOut {
+			return DesignLink{}, conflictf("%s asked for no WhatsApp messages", cust.Name)
+		}
+		if base == "" {
+			return DesignLink{}, conflictf("the portal's public address is not set, so the link cannot be sent; an admin sets it on the Settings screen")
+		}
+	}
+	ex, err := s.Q.GetExhibition(ctx, in.ExhibitionID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return DesignLink{}, invalid("unknown exhibition")
 		}
@@ -105,7 +132,13 @@ func (s *Service) CreateDesignLink(ctx context.Context, customerID int64, in Des
 		return DesignLink{}, err
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
-	l, err := s.Q.CreateDesignLink(ctx, db.CreateDesignLinkParams{
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return DesignLink{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	q := db.New(tx)
+	l, err := q.CreateDesignLink(ctx, db.CreateDesignLinkParams{
 		TokenHash: hashToken(token), CustomerID: customerID, ExhibitionID: in.ExhibitionID, CategoryIds: cats,
 		ExpiresAt: pgtype.Timestamptz{Time: now.Add(time.Duration(in.Days) * 24 * time.Hour), Valid: true},
 		CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
@@ -115,10 +148,67 @@ func (s *Service) CreateDesignLink(ctx context.Context, customerID int64, in Des
 	}
 	v := linkView(l, now)
 	v.Path = "/pick/" + token
-	if base := s.publicBaseURL(ctx); base != "" {
+	if base != "" {
 		v.URL = base + v.Path
 	}
+	if in.Send {
+		v.QueueID, err = q.QueueWhatsapp(ctx, db.QueueWhatsappParams{
+			CustomerID: pgtype.Int8{Int64: cust.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: ex.ID, Valid: true},
+			Kind: "design_link", ToNumbers: []string{WhatsAppNumber(cust.CountryCode, cust.Mobile)},
+			Body: DesignLinkMessage(cust.Name, ex.Name, v.URL), CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+		})
+		if err != nil {
+			return DesignLink{}, mapErr(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return DesignLink{}, err
+	}
 	return v, nil
+}
+
+// QueuedMessage is where one message in the WhatsApp send queue stands: queued, sent, failed (with
+// the reason the WhatsApp server gave) or skipped.
+type QueuedMessage struct {
+	ID     int64      `json:"id"`
+	Kind   string     `json:"kind"`
+	Status string     `json:"status"`
+	Error  string     `json:"error,omitempty"`
+	SentAt *time.Time `json:"sent_at,omitempty"`
+}
+
+func queuedView(id int64, kind, status, errText string, sent pgtype.Timestamptz) QueuedMessage {
+	m := QueuedMessage{ID: id, Kind: kind, Status: status, Error: errText}
+	if sent.Valid {
+		t := sent.Time
+		m.SentAt = &t
+	}
+	return m
+}
+
+// CustomerQueuedMessage reads one of a customer's queued messages, so the screen can show whether it went.
+func (s *Service) CustomerQueuedMessage(ctx context.Context, customerID, id int64) (QueuedMessage, error) {
+	r, err := s.Q.GetCustomerOutboxItem(ctx, db.GetCustomerOutboxItemParams{ID: id, CustomerID: pgtype.Int8{Int64: customerID, Valid: true}})
+	if err != nil {
+		return QueuedMessage{}, mapErr(err)
+	}
+	return queuedView(r.ID, r.Kind, r.Status, r.Error, r.SentAt), nil
+}
+
+// RetryQueuedMessage puts a failed message back in the send queue when staff press Send again. Only a
+// failed one can go again: nothing is retried on its own (Keyur, Dec 26).
+func (s *Service) RetryQueuedMessage(ctx context.Context, customerID, id int64) (QueuedMessage, error) {
+	if s.whatsApp(ctx) == nil {
+		return QueuedMessage{}, ErrWhatsAppOff
+	}
+	r, err := s.Q.RequeueFailedOutbox(ctx, db.RequeueFailedOutboxParams{ID: id, CustomerID: pgtype.Int8{Int64: customerID, Valid: true}})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return QueuedMessage{}, conflictf("only a message that failed can be sent again")
+	}
+	if err != nil {
+		return QueuedMessage{}, mapErr(err)
+	}
+	return queuedView(r.ID, r.Kind, r.Status, r.Error, r.SentAt), nil
 }
 
 // CustomerDesignLinks lists a customer's latest links (without their tokens).

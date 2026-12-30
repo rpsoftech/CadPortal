@@ -956,6 +956,38 @@ func (q *Queries) GetCustomerByPhone(ctx context.Context, arg GetCustomerByPhone
 	return i, err
 }
 
+const getCustomerOutboxItem = `-- name: GetCustomerOutboxItem :one
+SELECT id, kind, status, error, created_at, sent_at FROM whatsapp_outbox WHERE id = $1 AND customer_id = $2
+`
+
+type GetCustomerOutboxItemParams struct {
+	ID         int64       `json:"id"`
+	CustomerID pgtype.Int8 `json:"customer_id"`
+}
+
+type GetCustomerOutboxItemRow struct {
+	ID        int64              `json:"id"`
+	Kind      string             `json:"kind"`
+	Status    string             `json:"status"`
+	Error     string             `json:"error"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	SentAt    pgtype.Timestamptz `json:"sent_at"`
+}
+
+func (q *Queries) GetCustomerOutboxItem(ctx context.Context, arg GetCustomerOutboxItemParams) (GetCustomerOutboxItemRow, error) {
+	row := q.db.QueryRow(ctx, getCustomerOutboxItem, arg.ID, arg.CustomerID)
+	var i GetCustomerOutboxItemRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Status,
+		&i.Error,
+		&i.CreatedAt,
+		&i.SentAt,
+	)
+	return i, err
+}
+
 const getDesignLink = `-- name: GetDesignLink :one
 SELECT id, token_hash, customer_id, exhibition_id, category_ids, expires_at, revoked_at, opened_at, opens, requests, created_by, created_at FROM customer_design_links WHERE id = $1
 `
@@ -2718,6 +2750,41 @@ func (q *Queries) RemoveLikedDesign(ctx context.Context, arg RemoveLikedDesignPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const requeueFailedOutbox = `-- name: RequeueFailedOutbox :one
+UPDATE whatsapp_outbox SET status = 'queued', error = '', results = '{}', sent_at = NULL
+WHERE id = $1 AND customer_id = $2 AND status = 'failed'
+RETURNING id, kind, status, error, created_at, sent_at
+`
+
+type RequeueFailedOutboxParams struct {
+	ID         int64       `json:"id"`
+	CustomerID pgtype.Int8 `json:"customer_id"`
+}
+
+type RequeueFailedOutboxRow struct {
+	ID        int64              `json:"id"`
+	Kind      string             `json:"kind"`
+	Status    string             `json:"status"`
+	Error     string             `json:"error"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	SentAt    pgtype.Timestamptz `json:"sent_at"`
+}
+
+// Staff send a failed message again by hand; nothing is tried again on its own.
+func (q *Queries) RequeueFailedOutbox(ctx context.Context, arg RequeueFailedOutboxParams) (RequeueFailedOutboxRow, error) {
+	row := q.db.QueryRow(ctx, requeueFailedOutbox, arg.ID, arg.CustomerID)
+	var i RequeueFailedOutboxRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Status,
+		&i.Error,
+		&i.CreatedAt,
+		&i.SentAt,
+	)
+	return i, err
 }
 
 const revokeDesignLink = `-- name: RevokeDesignLink :one

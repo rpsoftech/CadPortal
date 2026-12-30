@@ -4048,16 +4048,65 @@
               ],
               "query": []
             },
-            "description": "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found",
+            "description": "The visitor's page shows the designs of the chosen categories (photo, code, name, size; no prices or weights), lets them pick pieces and alloy and send up to 5 order requests. The link lasts 1 to 30 days (7 when left out) and can be turned off. The token is only in this answer. With send true the link also goes to the customer through the WhatsApp send queue (queue_id in the answer); that is refused, and no link is made, when WhatsApp is not set up, the customer asked for no messages or the public address is not set.\n\nResponses: 201: Created; 400: Invalid input; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"exhibition_id\": 1,\n  \"category_ids\": [\n    1\n  ],\n  \"days\": 1\n}",
+              "raw": "{\n  \"exhibition_id\": 1,\n  \"category_ids\": [\n    1\n  ],\n  \"days\": 1,\n  \"send\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Whether one of a customer's queued WhatsApp messages went, and why not (stall roles)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/queue/{{qid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "queue",
+                "{{qid}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Send a failed WhatsApp message again, on a staff press (stall roles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/customers/{{id}}/queue/{{qid}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "customers",
+                "{{id}}",
+                "queue",
+                "{{qid}}",
+                "retry"
+              ],
+              "query": []
+            },
+            "description": "Only a failed message can go again; nothing is retried on its own.\n\nResponses: 202: Queued again; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)"
           },
           "response": []
         },
