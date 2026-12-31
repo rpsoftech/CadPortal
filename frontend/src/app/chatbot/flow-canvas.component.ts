@@ -73,12 +73,7 @@ interface Box {
             [class.start]="graph().start === b.node.id"
             tabindex="0"
             role="button"
-            [attr.aria-label]="
-              b.node.id +
-              ', ' +
-              labels[b.node.type] +
-              (graph().start === b.node.id ? ', first step' : '')
-            "
+            [attr.aria-label]="boxLabel(b)"
             (keydown)="key($event, b)"
           >
             <rect
@@ -292,6 +287,17 @@ export class FlowCanvasComponent {
     }
     return out;
   });
+
+  /** What a box says to a screen reader: all the text it shows, in its order, so voice control finds it. */
+  protected boxLabel(b: Box): string {
+    const words = [
+      b.node.id,
+      this.labels[b.node.type],
+      this.reached(b.node.id) || '',
+      ...b.exits.map((e) => e.label),
+    ].filter(Boolean);
+    return words.join(' ') + (this.graph().start === b.node.id ? ', first step' : '');
+  }
 
   protected reached(id: string): number {
     return this.counts().get(id)?.reached ?? 0;
