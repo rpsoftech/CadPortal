@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, inject, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { finalize } from 'rxjs';
+import { Observable, finalize } from 'rxjs';
 import { Brand, BrandPicture } from '../../core/brand.service';
 import { toApiError } from '../../core/errors';
 
@@ -118,11 +118,11 @@ export class BrandPicturesComponent {
     this.send(kind, this.http.delete<Brand>(`/api/v1/settings/brand/${kind}`));
   }
 
-  private send(kind: BrandPicture, req: ReturnType<HttpClient['put']>): void {
+  private send(kind: BrandPicture, req: Observable<Brand>): void {
     this.busy.set(kind);
     this.error.set('');
     req.pipe(finalize(() => this.busy.set(''))).subscribe({
-      next: (b) => this.changed.emit(b as Brand),
+      next: (b) => this.changed.emit(b),
       error: async (e) => this.error.set((await toApiError(e)).message),
     });
   }

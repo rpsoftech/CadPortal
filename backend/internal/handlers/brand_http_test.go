@@ -14,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/rpsoftech/cad-portal/backend/internal/auth"
-	"github.com/rpsoftech/cad-portal/backend/internal/export"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 )
 
@@ -67,12 +66,24 @@ func TestBrand(t *testing.T) {
 	if b := read(); b.FirmName != "CAD Portal" || b.FirmShort != "CAD Portal" || b.LogoURL+b.MarkURL+b.PaperURL+b.IconURL != "" {
 		t.Errorf("fresh install = %+v", b)
 	}
-	if export.Logo() != nil {
+	paperLogo := func() []byte { _, logo := svc.PaperBrand(t.Context()); return logo }
+	if paperLogo() != nil {
 		t.Error("PDFs have a logo nobody set")
 	}
 	before := manifest()
-	if before.Display != "standalone" || before.StartURL != "/" || before.ID != "/" || len(before.Icons) != 3 || before.Icons[2].Purpose != "maskable" {
-		t.Errorf("manifest = %+v", before)
+	if before.Display != "standalone" || before.StartURL != "/" || before.ID != "/" || len(before.Icons) != 3 {
+		t.Fatalf("manifest = %+v", before)
+	}
+	// What a phone needs to install the app, and each icon really has the size it claims.
+	for i, want := range []struct {
+		sizes, purpose string
+		side           int
+	}{{"192x192", "any", 192}, {"512x512", "any", 512}, {"512x512", "maskable", 512}} {
+		icon := before.Icons[i]
+		cfg, err := png.DecodeConfig(do(r, "GET", icon.Src, "", "", nil).Body)
+		if icon.Sizes != want.sizes || icon.Purpose != want.purpose || icon.Type != "image/png" || err != nil || cfg.Width != want.side || cfg.Height != want.side {
+			t.Errorf("icon %d = %+v, picture %d x %d, %v", i, icon, cfg.Width, cfg.Height, err)
+		}
 	}
 	for _, p := range []string{before.Icons[0].Src, before.Icons[1].Src, before.Icons[2].Src, "/api/v1/brand/images/icon-32.png", "/api/v1/brand/images/icon-180.png"} {
 		w := do(r, "GET", p, "", "", nil)
@@ -115,10 +126,11 @@ func TestBrand(t *testing.T) {
 		}
 	}
 	for name, w := range map[string]*httptest.ResponseRecorder{
-		"icon not square": putPicture(r, admin, "icon", brandPicture(t, 300, 200, red)),
-		"icon too small":  putPicture(r, admin, "icon", brandPicture(t, 100, 100, red)),
-		"not a picture":   putPicture(r, admin, "logo", []byte("<svg onload=alert(1)>")),
-		"no file":         do(r, "PUT", "/api/v1/settings/brand/logo", admin, "application/json", []byte("{}")),
+		"icon not square":     putPicture(r, admin, "icon", brandPicture(t, 300, 200, red)),
+		"icon off by a pixel": putPicture(r, admin, "icon", brandPicture(t, 2000, 1999, red)),
+		"icon too small":      putPicture(r, admin, "icon", brandPicture(t, 100, 100, red)),
+		"not a picture":       putPicture(r, admin, "logo", []byte("<svg onload=alert(1)>")),
+		"no file":             do(r, "PUT", "/api/v1/settings/brand/logo", admin, "application/json", []byte("{}")),
 	} {
 		if w.Code != 400 {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
@@ -153,13 +165,13 @@ func TestBrand(t *testing.T) {
 	}
 
 	// PDFs draw the logo, and none once it is removed.
-	if len(export.Logo()) == 0 || export.FirmName() != "SILVER LINE EXPORTS" {
-		t.Errorf("PDF brand: %d bytes, %q", len(export.Logo()), export.FirmName())
+	if name, logo := svc.PaperBrand(t.Context()); len(logo) == 0 || name != "Silver Line Exports" {
+		t.Errorf("PDF brand: %d bytes, %q", len(logo), name)
 	}
 	if w := do(r, "DELETE", "/api/v1/settings/brand/paper", designer, "", nil); w.Code != 403 {
 		t.Errorf("designer removes a picture: %d", w.Code)
 	}
-	if w := do(r, "DELETE", "/api/v1/settings/brand/paper", admin, "", nil); w.Code != 200 || export.Logo() != nil {
+	if w := do(r, "DELETE", "/api/v1/settings/brand/paper", admin, "", nil); w.Code != 200 || paperLogo() != nil {
 		t.Errorf("remove: %d %s", w.Code, w.Body)
 	}
 	if c, _ := save(map[string]any{"brand_color": "", "brand_text_color": ""}); c != 200 || read().Color != service.DefaultBrandColor {
@@ -168,5 +180,22 @@ func TestBrand(t *testing.T) {
 	audit, _ := fetchAudit(t, r, admin, "?action=settings.brand")
 	if findAction(audit, "settings.brand_image") == nil || findAction(audit, "settings.brand_image_remove") == nil {
 		t.Error("the picture changes are not in the audit log")
+	}
+}
+
+func TestBrandImageNotModified(t *testing.T) {
+	r, _, _ := newHTTPEnv(t)
+	const path = "/api/v1/brand/images/icon-32.png"
+	etag := do(r, "GET", path, "", "", nil).Header().Get("ETag")
+	for header, want := range map[string]int{
+		etag: 304, "W/" + etag: 304, `"old", W/` + etag: 304, "*": 304, `"old"`: 200, "": 200, strings.Trim(etag, `"`): 200,
+	} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("If-None-Match", header)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != want || w.Header().Get("ETag") != etag {
+			t.Errorf("If-None-Match %s = %d, ETag %s", header, w.Code, w.Header().Get("ETag"))
+		}
 	}
 }

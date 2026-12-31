@@ -28,7 +28,7 @@ func (h *H) orderSummaryPDF(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	pdf, err := export.RenderOrderSummaryPDF(d, service.ComputeOrderTotals(d), h.S.OrderQR(d), time.Now().UTC().Format("2006-01-02 15:04"))
+	pdf, err := export.RenderOrderSummaryPDF(h.paperBrand(c), d, service.ComputeOrderTotals(d), h.S.OrderQR(d), time.Now().UTC().Format("2006-01-02 15:04"))
 	if err != nil {
 		fail(c, err)
 		return
@@ -64,7 +64,7 @@ func (h *H) orderJobBags(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	b := export.NewJobBagsPDF(fmt.Sprintf("%s job bags", d.Number))
+	b := export.NewJobBagsPDF(h.paperBrand(c), fmt.Sprintf("%s job bags", d.Number))
 	photos := map[int64][]byte{} // one read per variation, however many pieces
 	for _, jb := range bags {
 		if jb.VariationID != 0 {

@@ -70,6 +70,16 @@ func TestOrderPrefixChangesOnlyNewOrders(t *testing.T) {
 	if err := set(strp("ORD-"), strp("SHOW-")); err != nil {
 		t.Errorf("back to the first letters: %v", err)
 	}
+	if _, n, err := nextExhibitionOrderNumber(ctx, f.s.Q); err != nil || n != "SHOW-0001" {
+		t.Errorf("the next exhibition order is %q, %v", n, err)
+	}
+	// Without its counter row nothing would hold new orders back, so the letters stay as they are.
+	if _, err := f.s.Pool.Exec(ctx, "DELETE FROM exhibition_order_numbering"); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(strp("Z-"), nil); err == nil {
+		t.Error("the letters changed without a lock")
+	}
 }
 
 // Orders saved while the prefix changes each get their own number, with no gap.

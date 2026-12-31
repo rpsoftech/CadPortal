@@ -43,24 +43,36 @@ func (h *H) brandImage(c *gin.Context) {
 		fail(c, service.ErrNotFound)
 		return
 	}
-	cache, etag := "no-cache", `"`+version+`"`
-	if c.Query("v") == version {
-		cache = "public, max-age=31536000, immutable"
-	}
-	if c.GetHeader("If-None-Match") == etag {
+	head := func(version string) {
+		cache := "no-cache"
+		if c.Query("v") == version {
+			cache = "public, max-age=31536000, immutable"
+		}
 		c.Header("Cache-Control", cache)
-		c.Header("ETag", etag)
+		c.Header("ETag", `"`+version+`"`)
+	}
+	if etagMatches(c.GetHeader("If-None-Match"), `"`+version+`"`) {
+		head(version)
 		c.Status(http.StatusNotModified)
 		return
 	}
-	data, err := h.S.BrandImage(c, name)
+	data, version, err := h.S.BrandImage(c, name)
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.Header("Cache-Control", cache)
-	c.Header("ETag", etag)
+	head(version)
 	c.Data(http.StatusOK, "image/png", data)
+}
+
+// etagMatches reads an If-None-Match header: "*", or a list of tags that may be marked weak (W/).
+func etagMatches(header, etag string) bool {
+	for tag := range strings.SplitSeq(header, ",") {
+		if tag = strings.TrimSpace(tag); tag == "*" || strings.TrimPrefix(tag, "W/") == etag {
+			return true
+		}
+	}
+	return false
 }
 
 // setBrandImage stores a picture of the brand: multipart with a "file" part.

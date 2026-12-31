@@ -177,7 +177,7 @@ func (h *H) billingSlip(c *gin.Context) {
 		return
 	}
 	auditNote(c, "billing_doc", "", d.Number)
-	pdf, err := export.RenderEstimateSlip(slipDoc(d, h.S.BillingPrintedAt(time.Now())))
+	pdf, err := export.RenderEstimateSlip(h.paperBrand(c), slipDoc(d, h.S.BillingPrintedAt(time.Now())))
 	if err != nil {
 		fail(c, err)
 		return

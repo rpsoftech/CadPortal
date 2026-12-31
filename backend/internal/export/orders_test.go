@@ -47,7 +47,7 @@ func TestOrderSummaryPDFPaginatesAndStaysModestForFiveHundredLines(t *testing.T)
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	pdf, err := RenderOrderSummaryPDF(o, tot, "ORD-0042", "2026-10-24 10:00")
+	pdf, err := RenderOrderSummaryPDF(testBrand, o, tot, "ORD-0042", "2026-10-24 10:00")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestOrderSummaryPDFPaginatesAndStaysModestForFiveHundredLines(t *testing.T)
 
 func TestOrderSummaryPDFWithoutLinesStillRenders(t *testing.T) {
 	o := bigOrder(0)
-	if _, err := RenderOrderSummaryPDF(o, service.ComputeOrderTotals(o), "ORD-0042", "now"); err != nil {
+	if _, err := RenderOrderSummaryPDF(testBrand, o, service.ComputeOrderTotals(o), "ORD-0042", "now"); err != nil {
 		t.Fatal(err)
 	}
 }

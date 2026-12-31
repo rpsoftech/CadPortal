@@ -13,6 +13,7 @@ const silver: Brand = {
   color: '#003366',
   text_color: '#ffee99',
   logo_url: '/api/v1/brand/images/logo.png?v=1',
+  icon_url: '/api/v1/brand/images/icon.png?v=0a1b',
 };
 
 function setup(title = NEUTRAL_BRAND.firm_name) {
@@ -42,6 +43,10 @@ describe('BrandService', () => {
     expect(document.querySelector('meta[name=theme-color]')?.getAttribute('content')).toBe(
       '#003366',
     );
+    expect(style.getPropertyValue('--brand-text-color')).toBe('#ffee99');
+    expect(
+      document.querySelector('meta[name=apple-mobile-web-app-title]')?.getAttribute('content'),
+    ).toBe('Silver Line');
 
     const next = setup();
     expect(next.brand.name()).toBe('Silver Line Exports');
@@ -49,6 +54,23 @@ describe('BrandService', () => {
     next.brand.load();
     next.http.expectOne('/api/v1/brand').flush('', { status: 502, statusText: 'Bad Gateway' });
     expect(next.brand.logo()).toBe(silver.logo_url);
+  });
+
+  it('follows a change from one firm to another, in the title and the icons', () => {
+    for (const rel of ['icon', 'apple-touch-icon']) {
+      const link = document.createElement('link');
+      link.rel = rel;
+      document.head.append(link);
+    }
+    const href = (rel: string) =>
+      document.querySelector(`link[rel="${rel}"]`)?.getAttribute('href');
+    const t = setup();
+    t.brand.set(silver);
+    expect(href('icon')).toBe('/api/v1/brand/images/icon-32.png?v=0a1b-003366');
+    expect(href('apple-touch-icon')).toBe('/api/v1/brand/images/icon-180.png?v=0a1b-003366');
+    t.brand.set({ ...silver, firm_name: 'Moon Gems', icon_url: '' });
+    expect(t.title.getTitle()).toBe('Moon Gems');
+    expect(href('icon')).toBe('/api/v1/brand/images/icon-32.png?v=default-003366');
   });
 
   it('leaves the title of a page that has its own', () => {

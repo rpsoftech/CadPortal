@@ -74,8 +74,18 @@ export class BrandService {
     style.setProperty('--brand-text-color', b.text_color);
     this.meta.updateTag({ name: 'theme-color', content: b.color });
     this.meta.updateTag({ name: 'apple-mobile-web-app-title', content: b.firm_short_name });
+    this.showIcon('icon', 'icon-32', b);
+    this.showIcon('apple-touch-icon', 'icon-180', b);
     // Pages with a title of their own keep it.
     if (this.title.getTitle() === before) this.title.setTitle(b.firm_name);
+  }
+
+  /** The version is the server's: the icon's own and the colour behind it. A new one shows the new icon. */
+  private showIcon(rel: string, name: string, b: Brand): void {
+    const link = this.document.querySelector(`link[rel="${rel}"]`);
+    const version = `${b.icon_url.split('?v=')[1] ?? 'default'}-${b.color.slice(1)}`;
+    const href = `/api/v1/brand/images/${name}.png?v=${version}`;
+    if (link && link.getAttribute('href') !== href) link.setAttribute('href', href);
   }
 
   private kept(): Brand {

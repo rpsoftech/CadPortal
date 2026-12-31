@@ -371,7 +371,7 @@ func (h *H) visitorPoster(c *gin.Context) {
 	if e.EndsOn != e.StartsOn {
 		dates += " to " + e.EndsOn
 	}
-	pdf, err := export.RenderVisitorPoster(e.Name, e.Place, dates, link)
+	pdf, err := export.RenderVisitorPoster(h.paperBrand(c), e.Name, e.Place, dates, link)
 	if err != nil {
 		fail(c, err)
 		return
@@ -552,7 +552,7 @@ func (h *H) slipPDF(ctx context.Context, d service.ExOrderDetail) ([]byte, error
 			photos[l.Position] = b
 		}
 	}
-	return export.RenderExOrderSlip(d, photos, printedAt())
+	return export.RenderExOrderSlip(h.paperBrand(ctx), d, photos, printedAt())
 }
 
 func (h *H) exOrderSlip(c *gin.Context) {
@@ -603,7 +603,7 @@ func (h *H) exOrdersDayPDF(c *gin.Context) {
 		}
 		orders = append(orders, d)
 	}
-	pdf, err := export.RenderExOrdersDay(e.Name, day, orders, printedAt())
+	pdf, err := export.RenderExOrdersDay(h.paperBrand(c), e.Name, day, orders, printedAt())
 	if err != nil {
 		fail(c, err)
 		return

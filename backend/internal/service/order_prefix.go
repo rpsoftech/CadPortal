@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/rpsoftech/cad-portal/backend/internal/db"
@@ -67,7 +69,9 @@ func saveOrderPrefixes(ctx context.Context, q *db.Queries, in SettingsInput, by 
 	if in.OrderPrefix == nil && in.ExhibitionOrderPrefix == nil {
 		return nil
 	}
-	if err := q.LockOrderCounters(ctx); err != nil {
+	if _, err := q.LockOrderCounters(ctx); errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("an order counter has no row: the order letters were not changed")
+	} else if err != nil {
 		return err
 	}
 	st, err := readSettings(ctx, q)

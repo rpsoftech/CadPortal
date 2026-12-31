@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -112,8 +113,10 @@ func brandImagePath(name, version string) string {
 }
 
 // iconVersion changes with the icon and with the colour drawn behind it.
-func (b Brand) iconVersion() string {
-	return orDefault(b.versions[BrandIcon], "default") + "-" + strings.TrimPrefix(b.Color, "#")
+func (b Brand) iconVersion() string { return iconVersion(b.versions[BrandIcon], b.Color) }
+
+func iconVersion(picture, color string) string {
+	return orDefault(picture, "default") + "-" + strings.TrimPrefix(color, "#")
 }
 
 // Manifest is the installed app's description in this brand.
@@ -141,38 +144,72 @@ func (b Brand) ImageVersion(name string) (string, bool) {
 	return v, v != ""
 }
 
-// BrandImage draws an icon, or reads one of the four pictures.
-func (s *Service) BrandImage(ctx context.Context, name string) ([]byte, error) {
+// drawnImage is a brand picture or icon as it is sent, with its version.
+type drawnImage struct {
+	version string
+	data    []byte
+}
+
+// brandImageCache keeps each picture and icon in its last version: the addresses are public, and drawing
+// an icon takes work. There are only a few names, so it stays small.
+type brandImageCache struct {
+	mu     sync.Mutex
+	byName map[string]drawnImage
+}
+
+// BrandImage gives one of the four pictures, or an icon drawn from one, with the version of exactly what
+// it returns: a picture changed a moment ago never goes out under the old version.
+func (s *Service) BrandImage(ctx context.Context, name string) ([]byte, string, error) {
+	b, err := s.Brand(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	version, ok := b.ImageVersion(name)
+	if !ok {
+		return nil, "", ErrNotFound
+	}
+	c := &s.brandImages
+	c.mu.Lock()
+	defer c.mu.Unlock() // held while drawing, so a burst of requests draws once
+	if kept := c.byName[name]; kept.version == version {
+		return kept.data, version, nil
+	}
+
 	size, isIcon := brandIcons[name]
 	kind := name
 	if isIcon {
 		kind = BrandIcon
 	}
-	data, err := s.Q.GetBrandImage(ctx, kind)
+	row, err := s.Q.GetBrandImage(ctx, kind)
 	if errors.Is(err, pgx.ErrNoRows) && isIcon {
-		data, err = defaultIcon, nil
+		row, err = db.GetBrandImageRow{Png: defaultIcon}, nil
 	}
-	if err != nil || !isIcon {
-		return data, mapErr(err)
-	}
-	b, err := s.Brand(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", mapErr(err)
 	}
-	r, g, bl, _ := parseHexColor(b.Color)
-	return media.AppIcon(data, size.side, size.share, color.RGBA{r, g, bl, 255})
+	out := drawnImage{version: row.Version, data: row.Png}
+	if isIcon {
+		out.version = iconVersion(row.Version, b.Color)
+		if kept := c.byName[name]; kept.version == out.version {
+			return kept.data, kept.version, nil
+		}
+		r, g, bl, _ := parseHexColor(b.Color)
+		if out.data, err = media.AppIcon(row.Png, size.side, size.share, color.RGBA{r, g, bl, 255}); err != nil {
+			return nil, "", err
+		}
+	}
+	if c.byName == nil {
+		c.byName = map[string]drawnImage{}
+	}
+	c.byName[name] = out
+	return out.data, out.version, nil
 }
 
-// PaperLogo is the picture for PDFs, or nil when there is none.
-func (s *Service) PaperLogo(ctx context.Context) []byte {
-	if b, err := s.Brand(ctx); err != nil || b.PaperURL == "" {
-		return nil
-	}
-	data, err := s.Q.GetBrandImage(ctx, BrandPaper)
-	if err != nil {
-		return nil // the logo is decoration: the PDF still carries the name
-	}
-	return data
+// PaperBrand is what PDFs print: the firm's name and its logo, or nil when there is none. The logo is
+// decoration, so a PDF is made without it when it cannot be read.
+func (s *Service) PaperBrand(ctx context.Context) (name string, logo []byte) {
+	logo, _, _ = s.BrandImage(ctx, BrandPaper)
+	return s.FirmName(ctx), logo
 }
 
 // SetBrandImage stores one of the four pictures.

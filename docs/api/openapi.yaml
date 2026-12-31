@@ -4415,6 +4415,7 @@ components:
         icon_url: {type: string}
     AppInfo:
       type: object
+      description: "The web app reads the names from GET /brand; they stay here for installed apps of an earlier version."
       properties:
         firm_name: {type: string, example: "Silver Line Exports"}
         firm_short_name: {type: string, example: "Silver Line"}

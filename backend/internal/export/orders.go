@@ -77,7 +77,7 @@ const orderRowH = 6.0
 // RenderOrderSummaryPDF draws the order summary: a first block with the number, QR, status, dates, notes
 // and totals, then the lines in a table that continues over as many pages as it needs, repeating its
 // header. qr is the text the QR code holds (see Service.OrderQR).
-func RenderOrderSummaryPDF(d service.OrderDetail, totals service.OrderTotals, qr string, generated string) ([]byte, error) {
+func RenderOrderSummaryPDF(brand Brand, d service.OrderDetail, totals service.OrderTotals, qr string, generated string) ([]byte, error) {
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.SetCompression(compress)
 	pdf.SetMargins(15, 15, 15)
@@ -98,7 +98,7 @@ func RenderOrderSummaryPDF(d service.OrderDetail, totals service.OrderTotals, qr
 	}
 	pdf.SetXY(15, 15)
 	pdf.SetRightMargin(15 + qrBoxMM + 3)
-	placeJobBagBrand(pdf)
+	placeJobBagBrand(pdf, brand)
 	pdf.SetFont("Helvetica", "B", 20)
 	pdf.CellFormat(0, 10, "ORDER SUMMARY", "", 1, "L", false, 0, "")
 	pdf.SetFont("Helvetica", "B", 16)

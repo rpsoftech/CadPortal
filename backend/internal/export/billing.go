@@ -66,7 +66,7 @@ type billCol struct {
 
 // RenderEstimateSlip draws one estimate slip on A4 landscape: the header, a row per line (the table
 // heading repeats on every page) and the totals in weight, fine weight and rupees.
-func RenderEstimateSlip(d SlipDoc) ([]byte, error) {
+func RenderEstimateSlip(brand Brand, d SlipDoc) ([]byte, error) {
 	title, notice := "ESTIMATE", billNotice
 	switch d.Kind {
 	case "purchase":
@@ -98,7 +98,7 @@ func RenderEstimateSlip(d SlipDoc) ([]byte, error) {
 	addPage := func() { pdf.AddPageFormat("L", a4) }
 	addPage()
 
-	placeJobBagBrand(pdf)
+	placeJobBagBrand(pdf, brand)
 	pdf.SetFont("Helvetica", "B", 18)
 	pdf.CellFormat(pdf.GetStringWidth(title)+8, 9, title, "", 0, "L", false, 0, "")
 	if d.Cancelled {

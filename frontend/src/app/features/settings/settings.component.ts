@@ -102,9 +102,9 @@ export interface PortalSettings {
 
           <h2>Order numbers</h2>
           <p class="muted small">
-            Letters in front of the number of new orders: letters, digits and dashes, not ending in
-            a digit. Empty means the number alone. Saved orders keep their number, and the counting
-            goes on.
+            Letters in front of the number of new orders: letters, digits and dashes, not starting
+            with a dash and not ending in a digit. Empty means the number alone. Saved orders keep
+            their number, and the counting goes on.
           </p>
           <mat-form-field appearance="outline">
             <mat-label>Orders</mat-label>
@@ -492,8 +492,8 @@ export class SettingsComponent {
       modules: this.modules(),
       brand_color: this.brandColor.value,
       brand_text_color: this.brandText.value,
-      order_prefix: this.orderPrefix.value,
-      exhibition_order_prefix: this.exOrderPrefix.value,
+      order_prefix: this.orderPrefix.value.trim(),
+      exhibition_order_prefix: this.exOrderPrefix.value.trim(),
       whatsapp_api_url: this.waUrl.value.trim(),
       public_base_url: this.baseUrl.value.trim(),
       otp_template: this.otp.value,

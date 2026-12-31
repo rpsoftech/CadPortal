@@ -13,13 +13,14 @@ import (
 )
 
 // BrandPNG reads a logo (PNG, JPEG or WebP) and returns it as a plain 8-bit PNG no larger than maxSide,
-// which every browser and the PDF writer can draw, with its size.
+// which every browser and the PDF writer can draw. width and height are the size of the picture given.
 func BrandPNG(data []byte, maxSide int) (out []byte, width, height int, err error) {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	known := format == "png" || format == "jpeg" || format == "webp"
+	if err != nil || !known || cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, 0, 0, errors.New("the picture must be a PNG, JPEG or WebP image")
 	}
-	if cfg.Width*cfg.Height > MaxPixels {
+	if tooManyPixels(cfg) {
 		return nil, 0, 0, errors.New("the picture has too many pixels")
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
@@ -28,13 +29,16 @@ func BrandPNG(data []byte, maxSide int) (out []byte, width, height int, err erro
 	}
 	b := img.Bounds()
 	scale := math.Min(1, float64(maxSide)/float64(max(b.Dx(), b.Dy())))
-	width = max(1, int(math.Round(float64(b.Dx())*scale)))
-	height = max(1, int(math.Round(float64(b.Dy())*scale)))
-	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
+	w := max(1, int(math.Round(float64(b.Dx())*scale)))
+	h := max(1, int(math.Round(float64(b.Dy())*scale)))
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
 	out, err = encodePNG(dst)
-	return out, width, height, err
+	return out, cfg.Width, cfg.Height, err
 }
+
+// tooManyPixels divides instead of multiplying: the product of two crafted sizes can overflow an int.
+func tooManyPixels(cfg image.Config) bool { return cfg.Width > MaxPixels/cfg.Height }
 
 // AppIcon draws a picture in the middle of a filled square, share (0..1) of its side. Phones cut the
 // corners off some icons, which is why those need room around the picture.

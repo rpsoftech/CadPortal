@@ -8,6 +8,11 @@ CREATE TABLE brand_images (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- "Has this kind of order ever used these letters?" is asked while new orders wait, so it must not read
+-- the whole table. The expression is the one in the queries.
+CREATE INDEX orders_number_prefix_idx ON orders (rtrim(number, '0123456789'));
+CREATE INDEX exhibition_orders_number_prefix_idx ON exhibition_orders (rtrim(number, '0123456789'));
+
 -- An order prefix row may hold an empty value: no letters at all. No row means the built-in letters.
 ALTER TABLE app_settings DROP CONSTRAINT app_settings_key_check;
 ALTER TABLE app_settings ADD CONSTRAINT app_settings_key_check CHECK (key IN (

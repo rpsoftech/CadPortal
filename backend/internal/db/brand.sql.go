@@ -32,14 +32,19 @@ func (q *Queries) ExhibitionOrderPrefixUsed(ctx context.Context, prefix string) 
 }
 
 const getBrandImage = `-- name: GetBrandImage :one
-SELECT png FROM brand_images WHERE kind = $1
+SELECT png, version FROM brand_images WHERE kind = $1
 `
 
-func (q *Queries) GetBrandImage(ctx context.Context, kind string) ([]byte, error) {
+type GetBrandImageRow struct {
+	Png     []byte `json:"png"`
+	Version string `json:"version"`
+}
+
+func (q *Queries) GetBrandImage(ctx context.Context, kind string) (GetBrandImageRow, error) {
 	row := q.db.QueryRow(ctx, getBrandImage, kind)
-	var png []byte
-	err := row.Scan(&png)
-	return png, err
+	var i GetBrandImageRow
+	err := row.Scan(&i.Png, &i.Version)
+	return i, err
 }
 
 const listBrandImages = `-- name: ListBrandImages :many
@@ -71,14 +76,17 @@ func (q *Queries) ListBrandImages(ctx context.Context) ([]ListBrandImagesRow, er
 	return items, nil
 }
 
-const lockOrderCounters = `-- name: LockOrderCounters :exec
+const lockOrderCounters = `-- name: LockOrderCounters :one
 SELECT 1 FROM order_numbering o, exhibition_order_numbering e FOR UPDATE OF o, e
 `
 
-// Holds back new orders of both kinds while a prefix changes.
-func (q *Queries) LockOrderCounters(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockOrderCounters)
-	return err
+// Holds back new orders of both kinds while a prefix changes. Each counter table has one row; without
+// both there is no row to lock and so none is returned, which the caller must treat as an error.
+func (q *Queries) LockOrderCounters(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, lockOrderCounters)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const orderPrefix = `-- name: OrderPrefix :one
@@ -102,6 +110,7 @@ const orderPrefixUsed = `-- name: OrderPrefixUsed :one
 SELECT EXISTS (SELECT 1 FROM orders WHERE rtrim(number, '0123456789') = $1::text)
 `
 
+// Served by orders_number_prefix_idx, as the next one is by its own index.
 func (q *Queries) OrderPrefixUsed(ctx context.Context, prefix string) (bool, error) {
 	row := q.db.QueryRow(ctx, orderPrefixUsed, prefix)
 	var exists bool

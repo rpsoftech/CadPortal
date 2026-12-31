@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/rpsoftech/cad-portal/backend/internal/auth"
-	"github.com/rpsoftech/cad-portal/backend/internal/export"
 	"github.com/rpsoftech/cad-portal/backend/internal/service"
 )
 
@@ -46,7 +45,7 @@ func TestModuleSwitchesAndFirmName(t *testing.T) {
 			t.Errorf("%s = %d %s", p, w.Code, w.Body)
 		}
 	}
-	if got := export.FirmName(); got != "SILVER LINE EXPORTS" {
+	if got, _ := svc.PaperBrand(ctx); got != "Silver Line Exports" {
 		t.Errorf("PDF firm name = %q", got)
 	}
 
