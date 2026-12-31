@@ -7,6 +7,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
+import { BrandService } from '../../core/brand.service';
 import { toApiError } from '../../core/errors';
 import { safeReturnUrl } from '../../core/guards';
 
@@ -24,7 +25,11 @@ import { safeReturnUrl } from '../../core/guards';
   template: `
     <div class="wrap">
       <mat-card appearance="outlined">
-        <img src="brand/logo-maroon.png" alt="Golden Oak Jewels LLP" class="logo" />
+        @if (brand.logo(); as src) {
+          <img [src]="src" [alt]="brand.name()" class="logo" />
+        } @else {
+          <p class="firm">{{ brand.name() }}</p>
+        }
         <mat-card-header>
           <h1 mat-card-title>Sign in</h1>
         </mat-card-header>
@@ -93,6 +98,11 @@ import { safeReturnUrl } from '../../core/guards';
       height: auto;
       margin: 24px auto 8px;
     }
+    .firm {
+      margin: 24px 16px 8px;
+      text-align: center;
+      font: var(--mat-sys-title-large);
+    }
     .info-box {
       padding: 10px 12px;
       border-radius: 4px;
@@ -116,6 +126,7 @@ export class LoginComponent {
   readonly reason = input<string>();
 
   private readonly auth = inject(AuthService);
+  protected readonly brand = inject(BrandService);
   private readonly router = inject(Router);
 
   protected readonly busy = signal(false);

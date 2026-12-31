@@ -72,7 +72,7 @@ func TestEstimateSlipOneLine(t *testing.T) {
 	// A4 landscape.
 	wantText(t, text, "/MediaBox [0 0 841.89 595.28]", "(ESTIMATE)", billNotice, "(EST-0001)", "(2027-01-01)",
 		"(Asha Jewellers)", "(Item-1)", "(101.250)", "(100.000)", "(91.6)", "(50/g)", "(94.600)", "(5,000.00)",
-		"(Totals)", "(94.600 g)", "(Rs 5,000.00)", CompanyName)
+		"(Totals)", "(94.600 g)", "(Rs 5,000.00)", FirmName())
 	for _, no := range []string{"(Category)", "(Pcs)", "(Pieces)", "(Fine silver)", "CANCELLED", "INVOICE", "GST"} {
 		if strings.Contains(text, no) {
 			t.Errorf("PDF should not have %q", no)

@@ -79,7 +79,13 @@ func (h *H) Register(r *gin.Engine) {
 	// (modules.go) close the routes of a module turned off in Settings.
 	v1 := r.Group("/api/v1", h.audit(), h.moduleGate())
 	v1.GET("/app-info", signedIn, h.appInfo)
-	h.useFirmName()
+	h.useBrand()
+	// The brand is shown before sign-in too: the sign-in page, visitor pages and the installed app.
+	v1.GET("/brand", h.brand)
+	v1.GET("/brand/manifest.webmanifest", h.brandManifest)
+	v1.GET("/brand/images/:name", h.brandImage)
+	v1.PUT("/settings/brand/:kind", admin, h.setBrandImage)
+	v1.DELETE("/settings/brand/:kind", admin, h.clearBrandImage)
 
 	// Audit log (admin only)
 	v1.GET("/audit", admin, h.listAudit)

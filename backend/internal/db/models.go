@@ -94,6 +94,14 @@ type BillingNumbering struct {
 	NextSeq int32  `json:"next_seq"`
 }
 
+type BrandImage struct {
+	Kind      string             `json:"kind"`
+	Png       []byte             `json:"png"`
+	Version   string             `json:"version"`
+	UpdatedBy pgtype.Int8        `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CadVariation struct {
 	ID                   int64               `json:"id"`
 	DesignID             int64               `json:"design_id"`

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -122,13 +123,24 @@ func TestJobBagPDFShowsThePhotoWhenThereIsOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The company logo is a PNG; only a design photo is a JPEG (DCTDecode).
-	if !bytes.Contains(without, []byte("/Subtype /Image")) {
-		t.Error("the job bag should carry the company logo")
+	images := func(pdf []byte) int { return bytes.Count(pdf, []byte("/Subtype /Image")) }
+	if !bytes.Contains(without, []byte(FirmName())) {
+		t.Error("the job bag should carry the firm's name")
 	}
-	if !bytes.Contains(without, []byte(CompanyName)) {
-		t.Error("the job bag should carry the company name")
+	// The firm's logo is a PNG from Settings; only a design photo is a JPEG (DCTDecode).
+	defer func(old func() []byte) { Logo = old }(Logo)
+	var logo bytes.Buffer
+	png.Encode(&logo, image.NewNRGBA(image.Rect(0, 0, 40, 50))) //nolint:errcheck
+	Logo = logo.Bytes
+	branded, err := RenderJobBagPDF(jobBagFixture())
+	if err != nil || images(branded) <= images(without) {
+		t.Errorf("the job bag should carry the logo: %d images, %d without one, %v", images(branded), images(without), err)
 	}
+	Logo = func() []byte { return []byte("not a picture") }
+	if broken, err := RenderJobBagPDF(jobBagFixture()); err != nil || !bytes.Contains(broken, []byte(FirmName())) {
+		t.Errorf("a broken logo spoils the job bag: %v", err)
+	}
+	Logo = func() []byte { return nil }
 	if bytes.Contains(without, []byte("/DCTDecode")) {
 		t.Error("a job bag without a photo should hold no JPEG")
 	}

@@ -4,7 +4,6 @@ package export
 import (
 	"bytes"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/csv"
 	"fmt"
 	"image/jpeg"
@@ -214,26 +213,29 @@ func placeJobBagPhoto(pdf *fpdf.Fpdf, jpg []byte, y float64) bool {
 	return !pdf.Err()
 }
 
-// CompanyName is the firm's name on job bags, slips and posters until Settings gives another.
-const CompanyName = "GOLDEN OAK JEWELS LLP"
-
-// FirmName gives the name printed next to the logo; the handlers point it at the Settings screen.
-var FirmName = func() string { return CompanyName }
-
-//go:embed assets/logo.png
-var brandLogoPNG []byte
+// The firm's name and logo on job bags, slips, bills and posters come from the Settings screen: the
+// handlers set both. Logo gives an 8-bit PNG, or nothing when the firm has none.
+var (
+	FirmName = func() string { return strings.ToUpper(service.DefaultFirmName) }
+	Logo     = func() []byte { return nil }
+)
 
 // placeJobBagBrand draws the logo and company name at the top left and moves the cursor below them.
-// The logo is decoration: if fpdf cannot use it the name is still printed.
+// The logo is decoration: without one, or if fpdf cannot use it, the name is still printed.
 func placeJobBagBrand(pdf *fpdf.Fpdf) {
 	const logoH = 14.0
 	x, y := pdf.GetX(), pdf.GetY()
 	opts := fpdf.ImageOptions{ImageType: "PNG"}
-	pdf.RegisterImageOptionsReader("brand-logo", opts, bytes.NewReader(brandLogoPNG))
+	info := pdf.GetImageInfo("brand-logo") // one copy, however many pages show it
+	if info == nil {
+		if logo := Logo(); len(logo) > 0 {
+			info = pdf.RegisterImageOptionsReader("brand-logo", opts, bytes.NewReader(logo))
+		}
+	}
 	textX := x
 	if pdf.Err() {
 		pdf.ClearError()
-	} else if info := pdf.GetImageInfo("brand-logo"); info != nil {
+	} else if info != nil {
 		w := logoH * info.Width() / info.Height()
 		pdf.ImageOptions("brand-logo", x, y, w, logoH, false, opts, 0, "")
 		textX = x + w + 3

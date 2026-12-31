@@ -1351,6 +1351,12 @@ func (h *H) updateSettings(c *gin.Context) {
 		if in.OTPTemplate != nil || in.WelcomeTemplate != nil || in.ContactName != nil || in.ContactNumbers != nil || in.SendIntervalSeconds != nil {
 			changed = append(changed, "message defaults")
 		}
+		if in.FirmName != nil || in.FirmShortName != nil || in.BrandColor != nil || in.BrandTextColor != nil {
+			changed = append(changed, "firm name and colours")
+		}
+		if in.OrderPrefix != nil || in.ExhibitionOrderPrefix != nil {
+			changed = append(changed, "order numbers")
+		}
 		auditNote(c, "settings", "exhibitions", strings.Join(changed, ", "))
 	}
 	respond(c, http.StatusOK, out, err)

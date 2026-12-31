@@ -18,7 +18,7 @@ func TestModuleSwitchesAndFirmName(t *testing.T) {
 
 	var info service.AppInfo
 	w := do(r, "GET", "/api/v1/app-info", admin, "", nil)
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &info) != nil || info.FirmName != "Golden Oak Jewels LLP" || !info.Modules["orders"] {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &info) != nil || info.FirmName != service.DefaultFirmName || !info.Modules["orders"] {
 		t.Fatalf("app info = %d %s", w.Code, w.Body)
 	}
 	if w := do(r, "GET", "/api/v1/orders", admin, "", nil); w.Code != 200 {
@@ -50,7 +50,7 @@ func TestModuleSwitchesAndFirmName(t *testing.T) {
 		t.Errorf("PDF firm name = %q", got)
 	}
 
-	bad := "गोल्डन ओक"
+	bad := "सिल्वर लाइन"
 	if _, err := svc.UpdateSettings(ctx, service.SettingsInput{FirmName: &bad}, 0); err == nil {
 		t.Error("a firm name the PDFs cannot print was saved")
 	}

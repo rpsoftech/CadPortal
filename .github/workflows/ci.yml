@@ -48,6 +48,8 @@ jobs:
           persist-credentials: false
       - name: Self-test the change detection
         run: bash .github/scripts/changes_test.sh
+      - name: No firm's name in the shipped code
+        run: scripts/brand_guard.sh
       - name: Decide which jobs this change needs
         id: decide
         env:
