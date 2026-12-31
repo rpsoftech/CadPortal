@@ -30,7 +30,7 @@ CREATE TABLE billing_docs (
     UNIQUE (id, kind),
     -- Opening stock has no party; a sale or purchase always names one.
     CHECK (CASE WHEN kind = 'opening' THEN party_name = '' AND party_mobile = '' AND customer_id IS NULL
-                ELSE party_name <> '' END)
+                ELSE btrim(party_name) <> '' END)
 );
 CREATE INDEX billing_docs_created_idx ON billing_docs (created_at DESC, id DESC);
 CREATE INDEX billing_docs_customer_idx ON billing_docs (customer_id) WHERE customer_id IS NOT NULL;

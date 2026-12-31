@@ -128,8 +128,9 @@ export class BillingApi {
   update(id: number, body: BillingInput & { updated_at: string }): Observable<BillingDoc> {
     return this.http.put<BillingDoc>(`${BASE}/docs/${id}`, body);
   }
-  setStatus(id: number, status: BillingStatus): Observable<BillingDoc> {
-    return this.http.post<BillingDoc>(`${BASE}/docs/${id}/status`, { status });
+  /** updated_at as for update. */
+  setStatus(id: number, status: BillingStatus, updated_at: string): Observable<BillingDoc> {
+    return this.http.post<BillingDoc>(`${BASE}/docs/${id}/status`, { status, updated_at });
   }
   slip(id: number): Observable<Blob> {
     return this.http.get(`${BASE}/docs/${id}/slip.pdf`, { responseType: 'blob' });

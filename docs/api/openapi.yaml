@@ -3241,7 +3241,8 @@ paths:
         the rounded lines. A design locked to an alloy takes only that purity (empty is filled in).
 
         Send a fresh `client_ref` with each new document: if the answer is lost, sending the same request again
-        returns the document already made (200) instead of a second one.
+        returns the document already made (200) instead of a second one. That holds even when what is sent differs
+        from it: on a 200, compare the answer and send a change with PUT.
       requestBody:
         required: true
         content:
@@ -3331,7 +3332,9 @@ paths:
     post:
       tags: [Billing]
       summary: "Cancel a document or bring it back (admin, designer; reception for bills only)"
-      description: Documents are never deleted.
+      description: |
+        Documents are never deleted. Send `updated_at` as read: if the document changed since, the answer is 409.
+        Setting the status it already has changes nothing.
       parameters: [{$ref: "#/components/parameters/Id"}]
       requestBody:
         required: true
@@ -3339,10 +3342,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [status]
+              required: [status, updated_at]
               properties:
                 status: {type: string, enum: [active, cancelled]}
-            example: {status: cancelled}
+                updated_at: {type: string, format: date-time}
+            example: {status: cancelled, updated_at: "2026-12-30T10:00:00.123456Z"}
       responses:
         "200":
           description: Document
@@ -3352,6 +3356,7 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/billing/docs/{id}/slip.pdf:
     get:
       tags: [Billing]
@@ -3386,6 +3391,7 @@ paths:
                     category_id: {type: integer, format: int64}
                     locked_alloy: {type: string, description: Empty when any alloy may be picked}
                     earlier_code: {type: string, description: "The design's earlier number, when q is exactly that; else empty"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
 components:

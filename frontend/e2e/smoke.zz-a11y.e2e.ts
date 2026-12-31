@@ -283,13 +283,18 @@ for (const scheme of SCHEMES) {
         await page.getByRole('combobox', { name: 'Category' }).press('Enter');
         await page.getByRole('option').first().waitFor();
       });
+      // its own bill, so the saved page is always scanned
+      await page.goto('/billing/new/sale');
+      await page.getByLabel('Party name').fill('Accessibility');
+      const line = page.getByRole('group', { name: 'Line 1', exact: true });
+      await line.getByRole('combobox', { name: 'Item', exact: true }).fill('Chain');
+      await line.getByLabel('Gross g').fill('10');
+      await line.getByLabel('Net g').fill('10');
+      await line.getByLabel('Touch %').fill('91.6');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Print slip' })).toBeVisible();
+      await s.scan('bill');
       await s.go('/billing', 'billing list again');
-      const bill = page.getByRole('link', { name: /^EST-/ }).first();
-      if (await bill.count()) {
-        await bill.click();
-        await expect(page.getByRole('button', { name: 'Print slip' })).toBeVisible();
-        await s.scan('bill');
-      }
 
       // the rest
       await s.go('/removed', 'removed');

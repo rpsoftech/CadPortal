@@ -213,9 +213,24 @@ func TestBillingOverHTTP(t *testing.T) {
 	}
 
 	// Cancel and bring back; a cancelled document cannot be edited.
-	x := doc("POST", path+"/status", billMap{"status": "cancelled"}, 200)
+	for name, body := range map[string]struct {
+		body billMap
+		want int
+	}{
+		"no updated_at":  {billMap{"status": "cancelled"}, 400},
+		"old updated_at": {billMap{"status": "cancelled", "updated_at": d.UpdatedAt}, 409},
+	} {
+		if c, out := send("POST", path+"/status", designer, body.body); c != body.want {
+			t.Errorf("cancel, %s: %d %s", name, c, out)
+		}
+	}
+	x := doc("POST", path+"/status", billMap{"status": "cancelled", "updated_at": e.UpdatedAt}, 200)
 	if x.Status != "cancelled" {
 		t.Errorf("cancel = %+v", x)
+	}
+	// A repeat after a lost answer still carries the old time stamp: nothing changes.
+	if again := doc("POST", path+"/status", billMap{"status": "cancelled", "updated_at": e.UpdatedAt}, 200); !again.UpdatedAt.Equal(x.UpdatedAt) {
+		t.Errorf("cancel again = %+v", again)
 	}
 	edit["updated_at"] = x.UpdatedAt
 	if c, out := send("PUT", path, designer, edit); c != 409 || !strings.Contains(out, "cancelled") {
@@ -224,7 +239,7 @@ func TestBillingOverHTTP(t *testing.T) {
 	if c, _ := send("POST", path+"/status", designer, billMap{"status": "deleted"}); c != 400 {
 		t.Errorf("bad status: %d", c)
 	}
-	if c, _ := send("POST", base+"/99999/status", designer, billMap{"status": "active"}); c != 404 {
+	if c, _ := send("POST", base+"/99999/status", designer, billMap{"status": "active", "updated_at": x.UpdatedAt}); c != 404 {
 		t.Errorf("status of a missing document: %d", c)
 	}
 
@@ -259,7 +274,7 @@ func TestBillingOverHTTP(t *testing.T) {
 	if _, _, raw := list("?q=zzz"); strings.TrimSpace(raw) != "[]" {
 		t.Errorf("empty list = %s", raw)
 	}
-	for _, q := range []string{"?kind=x", "?status=x", "?limit=x"} {
+	for _, q := range []string{"?kind=x", "?status=x", "?limit=x", "?limit=4294967297", "?offset=2147483648", "?offset=-1"} {
 		if c, _ := send("GET", base+q, designer, nil); c != 400 {
 			t.Errorf("list %s: %d", q, c)
 		}
@@ -297,13 +312,13 @@ func TestBillingOverHTTP(t *testing.T) {
 			t.Errorf("audit row = %+v", a)
 		}
 	}
-	for _, a := range []string{"billing.create", "billing.update", "billing.status"} {
+	for _, a := range []string{"billing.create", "billing.update", "billing.status", "billing.slip_pdf"} {
 		if !have[a] {
 			t.Errorf("no audit entry %s", a)
 		}
 	}
 
-	if x = doc("POST", path+"/status", billMap{"status": "active"}, 200); x.Status != "active" {
+	if x = doc("POST", path+"/status", billMap{"status": "active", "updated_at": x.UpdatedAt}, 200); x.Status != "active" {
 		t.Errorf("bring back = %+v", x)
 	}
 
@@ -635,23 +650,36 @@ func TestBillingReception(t *testing.T) {
 	send(reception, "GET", path, nil, 200)
 	edit := body("sale")
 	edit["updated_at"] = bill.UpdatedAt
-	send(reception, "PUT", path, edit, 200)
-	send(reception, "POST", path+"/status", billMap{"status": "cancelled"}, 200)
+	bill = send(reception, "PUT", path, edit, 200)
+	bill = send(reception, "POST", path+"/status", billMap{"status": "cancelled", "updated_at": bill.UpdatedAt}, 200)
+	if bill = send(reception, "POST", path+"/status", billMap{"status": "active", "updated_at": bill.UpdatedAt}, 200); bill.Status != "active" {
+		t.Errorf("reception brings back: %+v", bill)
+	}
 	send(reception, "GET", path+"/slip.pdf", nil, 200)
 	send(reception, "GET", "/api/v1/billing/items?q=x", nil, 200)
 	send(reception, "GET", base+"/99999", nil, 404)
 
 	send(reception, "POST", base, body("purchase"), 403)
 	send(reception, "POST", base, body("opening"), 403)
-	bought := send(admin, "POST", base, body("purchase"), 201)
-	path = fmt.Sprintf("%s/%d", base, bought.ID)
-	edit["updated_at"] = bought.UpdatedAt
-	send(reception, "GET", path, nil, 403)
-	send(reception, "PUT", path, edit, 403)
-	send(reception, "POST", path+"/status", billMap{"status": "cancelled"}, 403)
-	send(reception, "GET", path+"/slip.pdf", nil, 403)
-	if d := send(admin, "GET", path, nil, 200); d.Status != "active" || !d.UpdatedAt.Equal(bought.UpdatedAt) {
-		t.Errorf("the purchase changed: %+v", d)
+	send(reception, "POST", base, body("gift"), 400) // unknown, for every role
+	send(reception, "POST", base, body(""), 400)
+	cats, err := svc.ListCategories(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening := body("opening")
+	opening["lines"] = []billMap{billLine(billMap{"category_id": cats[0].ID, "pieces": 2})}
+	for _, closed := range []billMap{body("purchase"), opening} {
+		made := send(admin, "POST", base, closed, 201)
+		path := fmt.Sprintf("%s/%d", base, made.ID)
+		edit["updated_at"] = made.UpdatedAt
+		send(reception, "GET", path, nil, 403)
+		send(reception, "PUT", path, edit, 403)
+		send(reception, "POST", path+"/status", billMap{"status": "cancelled", "updated_at": made.UpdatedAt}, 403)
+		send(reception, "GET", path+"/slip.pdf", nil, 403)
+		if d := send(admin, "GET", path, nil, 200); d.Status != "active" || !d.UpdatedAt.Equal(made.UpdatedAt) {
+			t.Errorf("the %s changed: %+v", made.Kind, d)
+		}
 	}
 
 	send(reception, "GET", base+"?kind=purchase", nil, 403)

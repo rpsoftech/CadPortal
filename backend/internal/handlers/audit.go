@@ -100,6 +100,7 @@ var auditRoutes = map[string]auditRoute{
 	"POST /api/v1/billing/docs":               {action: "billing.create", entity: "billing_doc"},
 	"PUT /api/v1/billing/docs/:id":            {action: "billing.update", entity: "billing_doc", idParam: "id"},
 	"POST /api/v1/billing/docs/:id/status":    {action: "billing.status", entity: "billing_doc", idParam: "id"},
+	"GET /api/v1/billing/docs/:id/slip.pdf":   {action: "billing.slip_pdf", entity: "billing_doc", idParam: "id", reads: true},
 	"GET /api/v1/masters/export":              {action: "export.master_data", entity: "master_data", reads: true},
 }
 

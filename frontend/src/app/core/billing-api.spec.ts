@@ -49,9 +49,9 @@ describe('billing endpoints', () => {
     expect(put.request.body.updated_at).toBe('t1');
     put.flush({});
 
-    api.setStatus(7, 'cancelled').subscribe();
+    api.setStatus(7, 'cancelled', 't1').subscribe();
     const s = http.expectOne('/api/v1/billing/docs/7/status');
-    expect(s.request.body).toEqual({ status: 'cancelled' });
+    expect(s.request.body).toEqual({ status: 'cancelled', updated_at: 't1' });
     s.flush({});
 
     api.slip(7).subscribe();
