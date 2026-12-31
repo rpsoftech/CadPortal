@@ -21,7 +21,7 @@ import (
 // maxBillingBody holds a document of the most lines with long names.
 const maxBillingBody = 512 << 10
 
-func (h *H) registerBilling(v1 *gin.RouterGroup, stall gin.HandlerFunc) {
+func (h *H) registerBilling(v1 *gin.RouterGroup, stall, editor gin.HandlerFunc) {
 	v1.POST("/billing/docs", stall, h.createBillingDoc)
 	v1.GET("/billing/docs", stall, h.listBillingDocs)
 	v1.GET("/billing/docs/:id", stall, h.getBillingDoc)
@@ -29,6 +29,7 @@ func (h *H) registerBilling(v1 *gin.RouterGroup, stall gin.HandlerFunc) {
 	v1.POST("/billing/docs/:id/status", stall, h.setBillingStatus)
 	v1.GET("/billing/docs/:id/slip.pdf", stall, h.billingSlip)
 	v1.GET("/billing/items", stall, h.billingItems)
+	v1.GET("/billing/stock", editor, h.billingStock)
 }
 
 // billingKindOK refuses reception anything but bills.
@@ -213,5 +214,10 @@ func slipDoc(d service.BillingDoc, printed string) export.SlipDoc {
 
 func (h *H) billingItems(c *gin.Context) {
 	out, err := h.S.SearchBillingItems(c, c.Query("q"))
+	respond(c, http.StatusOK, out, err)
+}
+
+func (h *H) billingStock(c *gin.Context) {
+	out, err := h.S.BillingStock(c)
 	respond(c, http.StatusOK, out, err)
 }

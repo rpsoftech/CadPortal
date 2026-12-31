@@ -283,6 +283,7 @@ for (const scheme of SCHEMES) {
         await page.getByRole('combobox', { name: 'Category' }).press('Enter');
         await page.getByRole('option').first().waitFor();
       });
+      await s.go('/billing/stock', 'billing stock');
       // its own bill, so the saved page is always scanned
       await page.goto('/billing/new/sale');
       await page.getByLabel('Party name').fill('Accessibility');
