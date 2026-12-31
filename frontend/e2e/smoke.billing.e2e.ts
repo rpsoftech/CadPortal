@@ -134,3 +134,32 @@ test('reception makes a bill, and sees no purchases or opening stock', async ({
   expect(dl.suggestedFilename()).toMatch(/^EST-\d{4}\.pdf$/);
   await context.close();
 });
+
+test('stock: opening stock less a bill', async ({ page }) => {
+  await admin(page);
+  const item = `Stock item ${Date.now()}`;
+  for (const [kind, pieces, net] of [
+    ['opening', '10', '100'],
+    ['sale', '4', '30'],
+  ]) {
+    await page.goto(`/billing/new/${kind}`);
+    if (kind === 'sale') await page.getByLabel('Party name').fill('Stock party');
+    else {
+      await line(page, 1).getByRole('combobox', { name: 'Category' }).press('Enter');
+      await page.getByRole('option', { name: 'Rings', exact: true }).click();
+    }
+    await line(page, 1).getByRole('combobox', { name: 'Item', exact: true }).fill(item);
+    await line(page, 1).getByLabel('Pieces').fill(pieces);
+    await weights(page, 1, net, '91.6', '3');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/(OPN|EST)-\d{4}/);
+  }
+  await page.goto('/billing');
+  await page.getByRole('link', { name: 'Stock', exact: true }).click();
+  await page.getByLabel('Find an item or purity').fill(item);
+  const row = page.getByRole('table', { name: 'Stock' }).locator('tbody tr');
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('td').nth(3)).toHaveText('6');
+  await expect(row).toContainText('70.000');
+  await expect(row).toContainText('66.220');
+});
