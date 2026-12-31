@@ -269,7 +269,9 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 			out[n] = nil // the message's id
 			ids[n] = receiptID(v)
 		default:
-			out[n] = nil // a send receipt object
+			// A send receipt object. {"id": "...", "status": "unconfirmed"} (version 2, WhatsApp did not answer
+			// in time) counts as sent: it may have gone out, and sending again could say it twice.
+			out[n] = nil
 			if id := receiptID(v); id != "" {
 				ids[n] = id
 			}

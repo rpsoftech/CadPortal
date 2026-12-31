@@ -3382,6 +3382,29 @@ paths:
             application/json:
               schema: {type: array, items: {type: object}}
         "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/hidden-senders:
+    get:
+      tags: [Chat bot]
+      summary: "Who wrote in the last 7 days while WhatsApp hides their phone number, so the bot cannot answer; gone once answered from the stall phone (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {lid: {type: string, example: "123456789012345@lid"}, name: {type: string}, text: {type: string}, at: {type: string, format: date-time}}}}
+  /api/v1/chatbot/conversations/{id}:
+    get:
+      tags: [Chat bot]
+      summary: "One chat with its messages, oldest first: from visitor, bot or staff (typed on the stall phone); a bot message's delivery is empty while it waits, then failed, sent, delivered or read (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer}, flow_id: {type: integer}, flow_name: {type: string}, number: {type: string}, name: {type: string}, status: {type: string, enum: [active, paused, done, stopped]}, node_id: {type: string}, lines: {type: array, items: {type: object, properties: {from: {type: string, enum: [visitor, bot, staff]}, kind: {type: string}, text: {type: string}, at: {type: string, format: date-time}, delivery: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/chatbot/conversations/{id}/hand-back:
     post:
       tags: [Chat bot]

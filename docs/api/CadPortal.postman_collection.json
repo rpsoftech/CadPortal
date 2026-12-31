@@ -6536,6 +6536,28 @@
           "response": []
         },
         {
+          "name": "Who wrote in the last 7 days while WhatsApp hides their phone number, so the bot cannot answer; gone once answered from the stall phone (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/hidden-senders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "hidden-senders"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK"
+          },
+          "response": []
+        },
+        {
           "name": "One chat with its messages, oldest first: from visitor, bot or staff (typed on the stall phone); a bot message's delivery is empty while it waits, then failed, sent, delivered or read (admin)",
           "request": {
             "method": "GET",

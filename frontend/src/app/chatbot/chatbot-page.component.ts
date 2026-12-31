@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, effect, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -12,6 +11,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { BotSettings, ChatbotApi } from './chatbot-api';
+import { BotChatsComponent } from './chats.component';
 
 function message(e: unknown): string {
   if (e instanceof HttpErrorResponse) return e.error?.error ?? e.message;
@@ -19,13 +19,12 @@ function message(e: unknown): string {
 }
 
 /**
- * The chat bot module's home: its flows, the chats waiting for a person, and its settings (webhook
+ * The chat bot module's home: its flows, the chats as they happen, and its settings (webhook
  * secret, auto-reply, allowed API hosts and their secrets, staff numbers told on a hand-off).
  */
 @Component({
   selector: 'app-chatbot-page',
   imports: [
-    DatePipe,
     FormsModule,
     RouterLink,
     MatButtonModule,
@@ -34,6 +33,7 @@ function message(e: unknown): string {
     MatInputModule,
     MatProgressBarModule,
     MatTabsModule,
+    BotChatsComponent,
   ],
   template: `
     <div class="page">
@@ -82,33 +82,17 @@ function message(e: unknown): string {
             }
           </div>
         </mat-tab>
-        <mat-tab label="Waiting for a person">
-          <div class="tab">
-            <p class="muted">
-              Chats handed to staff, by a step, a keyword, wrong answers, or someone typing from the
-              stall number. The bot stays quiet in them until you hand them back.
-            </p>
-            <div class="row">
-              <button matButton type="button" (click)="waiting.reload()">Refresh</button>
+        <mat-tab label="Chats">
+          <ng-template matTabContent>
+            <div class="tab">
+              <p class="muted">
+                Chats as they happen. One goes to staff by a step, a keyword, wrong answers, or
+                someone typing from the stall number; the bot then stays quiet in it until you hand
+                it back.
+              </p>
+              <app-bot-chats />
             </div>
-            @if (waiting.value(); as list) {
-              @if (!list.length) {
-                <p class="muted">None waiting.</p>
-              }
-              @for (c of list; track c.id) {
-                <div class="row wrap item">
-                  <span class="mono">+{{ c.number }}</span>
-                  <span class="muted"
-                    >at {{ c.node_id || 'start' }}, {{ c.updated_at | date: 'd MMM, h:mm a' }}</span
-                  >
-                  <span class="spacer"></span>
-                  <button matButton type="button" (click)="handBack(c.id)">
-                    Hand back to the bot
-                  </button>
-                </div>
-              }
-            }
-          </div>
+          </ng-template>
         </mat-tab>
         <mat-tab label="Settings">
           @if (st(); as s) {
@@ -265,13 +249,6 @@ function message(e: unknown): string {
       gap: 8px;
       align-items: baseline;
     }
-    .item {
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-      padding: 6px 0;
-    }
-    .spacer {
-      flex: 1;
-    }
     .small {
       font-size: 0.85em;
     }
@@ -283,7 +260,6 @@ export class ChatbotPageComponent {
   private readonly router = inject(Router);
   protected readonly base = location.origin;
   protected readonly flows = rxResource({ stream: () => this.api.flows() });
-  protected readonly waiting = rxResource({ stream: () => this.api.conversations(0, 'paused') });
   private readonly settings = rxResource({ stream: () => this.api.settings() });
   protected readonly st = signal<BotSettings | null>(null);
   protected readonly busy = signal(false);
@@ -369,16 +345,6 @@ export class ChatbotPageComponent {
         this.snack.open('Secret saved', 'OK', { duration: 3000 });
       },
       error: (e) => this.error.set(message(e)),
-    });
-  }
-
-  protected handBack(id: number): void {
-    this.api.handBack(id).subscribe({
-      next: () => {
-        this.waiting.reload();
-        this.snack.open('Handed back to the bot', 'OK', { duration: 3000 });
-      },
-      error: (e) => this.snack.open(message(e), 'OK', { duration: 5000 }),
     });
   }
 

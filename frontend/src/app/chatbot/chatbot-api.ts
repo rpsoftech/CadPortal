@@ -177,12 +177,38 @@ export interface BotSettingsInput {
 export interface Conversation {
   id: number;
   flow_id: number;
+  flow_name: string;
   number: string;
+  /** Their WhatsApp name, when a message gave one. */
+  name: string;
   status: 'active' | 'paused' | 'done' | 'stopped';
   node_id: string;
+  test: boolean;
   vars: Record<string, unknown>;
+  last_text: string;
   started_at: string;
   updated_at: string;
+}
+
+export interface ChatLine {
+  from: 'visitor' | 'bot' | 'staff';
+  kind: string;
+  text: string;
+  at: string;
+  /** The bot's messages only: empty while waiting to be sent. */
+  delivery: '' | 'failed' | 'sent' | 'delivered' | 'read';
+}
+
+export interface ConversationDetail extends Conversation {
+  lines: ChatLine[];
+}
+
+/** Someone who wrote while WhatsApp hides their phone number, so the bot cannot answer. */
+export interface HiddenSender {
+  lid: string;
+  name: string;
+  text: string;
+  at: string;
 }
 
 export interface StepCount {
@@ -238,6 +264,14 @@ export class ChatbotApi {
     const q = status ? `?status=${status}` : '';
     const path = flowId ? `flows/${flowId}/conversations` : 'conversations';
     return this.http.get<Conversation[]>(`${this.base}/${path}${q}`);
+  }
+
+  conversation(id: number): Observable<ConversationDetail> {
+    return this.http.get<ConversationDetail>(`${this.base}/conversations/${id}`);
+  }
+
+  hiddenSenders(): Observable<HiddenSender[]> {
+    return this.http.get<HiddenSender[]>(`${this.base}/hidden-senders`);
   }
 
   stats(flowId: number, test = false): Observable<StepCount[]> {

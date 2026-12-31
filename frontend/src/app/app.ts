@@ -54,7 +54,9 @@ export function pagePath(url: string): string {
             @if (auth.isAdmin()) {
               <a matButton routerLink="/master-data">Master data</a>
               <a matButton routerLink="/users">Users</a>
-              <a matButton routerLink="/chatbot">Chat bot</a>
+              @if (appInfo.on('chatbot')) {
+                <a matButton routerLink="/chatbot">Chat bot</a>
+              }
               <a matButton routerLink="/settings">Settings</a>
               <a matButton routerLink="/audit">Audit</a>
               <a matButton routerLink="/backups">Backups</a>
@@ -82,7 +84,9 @@ export function pagePath(url: string): string {
             @if (auth.isAdmin()) {
               <a mat-menu-item routerLink="/master-data">Master data</a>
               <a mat-menu-item routerLink="/users">Users</a>
-              <a mat-menu-item routerLink="/chatbot">Chat bot</a>
+              @if (appInfo.on('chatbot')) {
+                <a mat-menu-item routerLink="/chatbot">Chat bot</a>
+              }
               <a mat-menu-item routerLink="/settings">Settings</a>
               <a mat-menu-item routerLink="/audit">Audit</a>
               <a mat-menu-item routerLink="/backups">Backups</a>

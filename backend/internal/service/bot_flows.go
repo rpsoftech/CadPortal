@@ -15,7 +15,7 @@ type ExhibitionChat struct {
 	Hello  string `json:"hello"`
 	FlowID int64  `json:"flow_id"`
 	On     bool   `json:"on"`
-	BotOn  bool   `json:"bot_on"` // the chat bot module is set up on this server
+	BotOn  bool   `json:"bot_on"` // the chat bot module is set up on this server and on in Settings
 }
 
 // GetExhibitionChat answers an exhibition's chat code, first message and flow.
@@ -24,7 +24,7 @@ func (s *Service) GetExhibitionChat(ctx context.Context, id int64) (ExhibitionCh
 	if err != nil {
 		return ExhibitionChat{}, mapErr(err)
 	}
-	out := ExhibitionChat{Code: ChatCode(e.ID), Hello: ChatHello(e), BotOn: s.Bot != nil}
+	out := ExhibitionChat{Code: ChatCode(e.ID), Hello: ChatHello(e), BotOn: s.Bot != nil && s.ModuleOn(ctx, ModuleChatbot)}
 	if s.Bot == nil {
 		return out, nil
 	}

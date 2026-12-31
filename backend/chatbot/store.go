@@ -571,41 +571,6 @@ func (e *Engine) DeleteFlow(ctx context.Context, id int64) error {
 	return err
 }
 
-// ConversationView is one conversation as the admin screen lists it.
-type ConversationView struct {
-	ID        int64          `json:"id"`
-	FlowID    int64          `json:"flow_id"`
-	Number    string         `json:"number"`
-	Status    string         `json:"status"`
-	NodeID    string         `json:"node_id"`
-	Vars      map[string]any `json:"vars"`
-	StartedAt time.Time      `json:"started_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-}
-
-// ListConversations answers the latest 100 conversations of a flow (flowID 0: of every flow), only those
-// with the status given, if any (paused lists the chats waiting for a person).
-func (e *Engine) ListConversations(ctx context.Context, flowID int64, status string) ([]ConversationView, error) {
-	rows, err := e.pool().Query(ctx, `SELECT id, flow_id, number, status, node_id, vars, started_at, updated_at
-		FROM chatbot_conversations WHERE ($1 = 0 OR flow_id = $1) AND ($2 = '' OR status = $2)
-		ORDER BY updated_at DESC LIMIT 100`, flowID, status)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ConversationView{}
-	for rows.Next() {
-		var c ConversationView
-		var vars []byte
-		if err := rows.Scan(&c.ID, &c.FlowID, &c.Number, &c.Status, &c.NodeID, &vars, &c.StartedAt, &c.UpdatedAt); err != nil {
-			return nil, err
-		}
-		_ = json.Unmarshal(vars, &c.Vars)
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
 const dateLayout = "2006-01-02"
 
 // allowedURL says whether an API step may call raw: http(s), and its host on the allowed list.

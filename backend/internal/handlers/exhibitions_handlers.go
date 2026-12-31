@@ -114,7 +114,7 @@ func (h *H) registerExhibitions(v1 *gin.RouterGroup, stall, admin gin.HandlerFun
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/catalog"}, {"GET", "/settings"}, {"PUT", "/settings"}, {"PUT", "/secrets/:name"},
 		{"GET", "/flows"}, {"POST", "/flows"}, {"GET", "/flows/:id"}, {"PUT", "/flows/:id"}, {"DELETE", "/flows/:id"},
-		{"GET", "/flows/:id/conversations"}, {"GET", "/flows/:id/stats"}, {"GET", "/conversations"},
+		{"GET", "/flows/:id/conversations"}, {"GET", "/flows/:id/stats"}, {"GET", "/conversations"}, {"GET", "/conversations/:id"}, {"GET", "/hidden-senders"},
 		{"POST", "/conversations/:id/hand-back"},
 	} {
 		v1.Handle(r.method, "/chatbot"+r.path, admin, h.botAdmin)

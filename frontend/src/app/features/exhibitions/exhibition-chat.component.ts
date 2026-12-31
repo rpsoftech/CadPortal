@@ -30,7 +30,9 @@ import { ExhibitionsApi } from '../../core/exhibitions-api';
         <p class="muted small">Add a contact card number above to get the chat link.</p>
       }
       @if (!c.bot_on) {
-        <p class="muted small">The chat bot is not set up on this server.</p>
+        <p class="muted small">
+          The chat bot is turned off in Settings, or not set up on this server.
+        </p>
       } @else if (canEdit()) {
         <div class="row wrap">
           @if (c.flow_id) {

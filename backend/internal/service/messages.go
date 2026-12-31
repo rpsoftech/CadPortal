@@ -399,7 +399,8 @@ func safeFileName(s string) string {
 }
 
 // SendNextQueued sends the oldest queued WhatsApp message, if any, and reports whether it found
-// one. Numbers that opted out since the message was queued are left out.
+// one. A message to many visitors goes after everything else, so a visitor in a chat is answered at
+// once. Numbers that opted out since the message was queued are left out.
 func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 	sender := s.whatsApp(ctx)
 	if sender == nil {
@@ -424,7 +425,7 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 		       o.bot_ref, o.media_urls,
 		       COALESCE(c.whatsapp_opt_out, false)
 		FROM whatsapp_outbox o LEFT JOIN customers c ON c.id = o.customer_id
-		WHERE o.status = 'queued' ORDER BY o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).
+		WHERE o.status = 'queued' ORDER BY (o.kind = 'bulk'), o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).
 		Scan(&id, &customerID, &exhibitionID, &kind, &to, &body, &fileName, &fileData, &botRef, &mediaURLs, &optedOut)
 	if err == pgx.ErrNoRows {
 		return false, nil
@@ -454,7 +455,13 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		return true, tx.Commit(ctx)
+		if err := tx.Commit(ctx); err != nil {
+			return false, err
+		}
+		if s.Bot != nil {
+			return true, s.Bot.MessageDone(ctx, botRef, false)
+		}
+		return true, nil
 	}
 	res, ids, err := s.sendQueued(ctx, sender, to, body, fileName, fileData, mediaURLs)
 	status, errText := "sent", ""
@@ -503,6 +510,9 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 	}
 	// The chat bot matches later statuses (delivered, read) to its message by this id.
 	if botRef != "" && s.Bot != nil && len(to) > 0 {
+		if err := s.Bot.MessageDone(ctx, botRef, status == "sent"); err != nil {
+			return true, err
+		}
 		if waID := ids[whatsapp.Digits(to[0])]; waID != "" {
 			if err := s.Bot.MessageSent(ctx, botRef, waID); err != nil {
 				return true, err
@@ -581,7 +591,7 @@ func (s *Service) sendQueued(ctx context.Context, sender WhatsAppSender, to []st
 // until ctx ends. main starts it once.
 func (s *Service) RunSendQueue(ctx context.Context, logf func(string, ...any)) {
 	for {
-		if s.Bot != nil {
+		if s.Bot != nil && s.ModuleOn(ctx, ModuleChatbot) {
 			if _, err := s.Bot.RunDue(ctx, time.Now()); err != nil && logf != nil {
 				logf("chat bot: %v", err)
 			}

@@ -62,14 +62,21 @@ A status (status):
 | Field | Needed | What it is |
 |---|---|---|
 | `message_id` | yes | WhatsApp's own id of the message. The same id sent twice is handled once. |
-| `from` | incoming | The sender's number with its country code (`919876543210`). A `+`, spaces or `@s.whatsapp.net` are also accepted. |
-| `to` | outgoing | The receiver's number, in the same form. |
+| `from` | incoming, or `lid` | The sender's number with its country code (`919876543210`). A `+`, spaces or `@s.whatsapp.net` are also accepted. |
+| `to` | outgoing, or `lid` | The receiver's number, in the same form. |
+| `lid` | no | WhatsApp's hidden id of the other person, like `123456789012345@lid`. |
+| `group_id` | no | The group it was written in. Empty in a chat with one person. |
+| `from_me` | no | `true` when it was sent by hand from the stall number. |
 | `text` | incoming, outgoing | The message text. Empty for a picture or a voice note. |
 | `name` | no | The sender's WhatsApp profile name. |
 | `status` | status | `sent`, `delivered` or `read` (`server_ack`, `delivery_ack`, `received`, `played` and `seen` also work). A status never moves back. |
 | `timestamp` | no | Unix seconds, or a time like `2026-12-27T09:30:00+05:30`. |
 
-The bot leaves alone anything from or to a group (`@g.us`), a status update (`status@broadcast`) or a
+WhatsApp sometimes hides a phone number and gives only the `lid`. The bot knows whose it is when an
+earlier message had both. If not, it cannot answer: the answer is `no_number`, and the message waits at the
+top of the Chats tab until someone answers from the stall phone. A LID is never read as a phone number.
+
+A message with a `group_id` is never answered. The bot leaves alone anything from or to a group (`@g.us`), a status update (`status@broadcast`) or a
 channel (`@newsletter`), so the server may send them or leave them out.
 
 The portal's own messages coming back as outgoing are fine: it knows them by their message id, or by the
@@ -90,7 +97,8 @@ So on the portal's Settings screen, set **WhatsApp server API version** to **v2*
 running (v1 is the default, so today's sends keep working). The portal then calls
 `/v2/send_message`, `/v2/send_media_64` and `/v2/send_media_url`. It reads the id as a plain string,
 or as `message_id`, `messageId`, `id` or `key.id`. Without an id, sends still work, but read
-follow-ups never fire.
+follow-ups never fire. `{"id": "...", "status": "unconfirmed"}` (WhatsApp did not answer in time) counts as
+sent, because it may have gone out; it is not sent again.
 
 ## Setting it up on the WhatsApp server
 
@@ -106,11 +114,12 @@ back as outgoing, and statuses of messages typed on the phone come back as `unkn
 - `200` with `{"ok": true, "handled": "..."}` once the call is taken. Also `200` with
   `"handled": "duplicate"` for a message id already handled.
 - `401` for a missing or wrong secret, `429` after too many wrong secrets from one address, `400` for a
-  body the portal cannot read, `503` when no secret is saved.
+  body the portal cannot read, `503` when no secret is saved, `404` when the chat bot is turned off in
+  Settings.
 - Anything else (a time-out, a 5xx) can be sent again with the same `message_id`.
 
 `handled` says what the bot did: `started`, `answer`, `retry`, `asked`, `done`, `handoff`, `paused`,
-`opted_out`, `auto_reply`, `ignored`, `outgoing`, `own`, `taken_over`, `updated`, `follow_up`, `unknown`
+`opted_out`, `auto_reply`, `ignored`, `no_number`, `outgoing`, `own`, `taken_over`, `updated`, `follow_up`, `unknown`
 or `duplicate`.
 
 ## What the bot does with an incoming message
@@ -146,6 +155,33 @@ A flow is a set of steps and the links between them, edited on the Chat bot scre
   flow, too many wrong answers or a reply by hand do the same.
 - **End the chat**. A chat quiet for the flow's idle time gets one nudge, then ends.
 
+The Chats tab, and each flow's page, show the chats as they happen: what the visitor wrote, what the bot
+sent and how far it got, and what staff typed on the phone. They refresh every 5 seconds.
+
 Each step a chat takes is logged, so the screen shows how many reached each step and which way they went.
 Buttons are not sent yet: the WhatsApp server has no send-with-buttons call, so choices go as numbered
 lines.
+
+## Testing with the real WhatsApp server
+
+Everything up to the WhatsApp server is tested against a stand-in for it (`TestChatBotWholeRoundTrip`),
+so only this is left once the server is ready:
+
+1. **Settings:** the server's address and token, and API version **v2**. Press "Send a test message".
+2. **Chat bot, Settings:** make a secret, copy it into the server's `webhooks` entry with the portal's
+   address, then save. Stop the server before you edit its config and start it again after: it writes the
+   file itself while it runs. Leave `groupMessages` off.
+3. **Exhibition, WhatsApp messages:** "Make the chat flow". Leave it off, open it, and add your own phone
+   under the test numbers. Today must be within the flow's days.
+4. From that phone, send the exhibition's first message to the stall number. The Chats tab shows it, the
+   bot's answer, and Sent, Delivered, Read as they come.
+5. Answer the questions, then try STOP, "talk to a person", and typing a reply on the stall phone.
+6. Switch the flow on.
+
+| What you see | Where to look |
+|---|---|
+| No chat appears | The server's webhook log: `401` wrong secret, `503` no secret saved, `404` chat bot off in Settings. |
+| `handled` is `ignored` | No flow took it: wrong code, the flow is off and the number is not a test number, or today is outside its days. |
+| "Waiting to be sent" stays | WhatsApp is not set up in Settings, or other messages are ahead in the queue. |
+| "Not sent" | The WhatsApp log in Settings has the server's reason. |
+| Sent, but never Delivered | API version is v1, or the status webhook does not arrive. |

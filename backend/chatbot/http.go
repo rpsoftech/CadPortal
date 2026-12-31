@@ -77,6 +77,8 @@ func (e *Engine) webhooks() http.Handler {
 //	GET    flows/{id}, PUT, DELETE      one flow
 //	GET    flows/{id}/conversations     the latest 100 (?status=paused: waiting for a person)
 //	GET    conversations                the same over every flow
+//	GET    conversations/{id}           one chat with its messages
+//	GET    hidden-senders               who wrote without a phone number and waits for a person
 //	GET    flows/{id}/stats             how many reached each step and went each way
 //	POST   conversations/{id}/hand-back give a chat with staff back to the bot
 func (e *Engine) Admin() http.Handler {
@@ -172,6 +174,18 @@ func (e *Engine) adminMux() http.Handler {
 	})
 	mux.HandleFunc("GET /conversations", func(w http.ResponseWriter, r *http.Request) {
 		out, err := e.ListConversations(r.Context(), 0, r.URL.Query().Get("status"))
+		respond(w, out, err)
+	})
+	mux.HandleFunc("GET /conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		out, err := e.GetConversation(r.Context(), id)
+		respond(w, out, err)
+	})
+	mux.HandleFunc("GET /hidden-senders", func(w http.ResponseWriter, r *http.Request) {
+		out, err := e.HiddenSenders(r.Context())
 		respond(w, out, err)
 	})
 	mux.HandleFunc("GET /flows/{id}/stats", func(w http.ResponseWriter, r *http.Request) {

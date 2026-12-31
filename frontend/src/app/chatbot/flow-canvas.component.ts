@@ -25,8 +25,8 @@ interface Box {
 /**
  * The flow drawn as boxes and links. Drag a box by its heading to move it; drag from a way out's dot
  * to a box to link them; click a box to edit it beside the canvas. With the keyboard: Tab to a box,
- * Enter to pick it, arrow keys to move it. Counts show how many chats reached each step, the start of
- * the live view.
+ * Enter to pick it, arrow keys to move it. Counts show how many chats reached each step
+ * and grow while chats run.
  */
 @Component({
   selector: 'app-flow-canvas',

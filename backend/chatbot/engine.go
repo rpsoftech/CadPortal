@@ -51,13 +51,18 @@ type Message struct {
 	To        string `json:"to"`   // the receiver of a message the stall number sent
 	Name      string `json:"name"`
 	Text      string `json:"text"`
+	// LID is WhatsApp's hidden id of the other person (123...@lid). It is all there is when WhatsApp does
+	// not give the phone number: From or To is then empty.
+	LID     string `json:"lid"`
+	GroupID string `json:"group_id"` // the group it was written in; empty in a chat with one person
+	FromMe  bool   `json:"from_me"`  // sent by hand from the stall number
 	// Timestamp is Unix seconds or an RFC 3339 time; either may come as a JSON number or string.
 	Timestamp any `json:"timestamp"`
 }
 
 // Result says what the module did with a webhook call: started, answer, retry, asked, done, handoff,
-// paused, opted_out, auto_reply, ignored, outgoing, own, taken_over, updated, follow_up, unknown or
-// duplicate.
+// paused, opted_out, auto_reply, ignored, no_number, outgoing, own, taken_over, updated, follow_up,
+// unknown or duplicate.
 type Result struct {
 	OK      bool   `json:"ok"`
 	Handled string `json:"handled"`
@@ -94,6 +99,31 @@ func number(raw string) (string, error) {
 		return "", invalidf("the number needs its country code, like 919876543210")
 	}
 	return d, nil
+}
+
+var lidRE = regexp.MustCompile(`^[0-9]{1,30}@lid$`)
+
+// other finds who a message is with: their number, or only their LID when no number is known. A LID is
+// digits too, so it is never read as a number: that could be a stranger's.
+func other(ctx context.Context, tx pgx.Tx, addr, rawLID string) (num, lid string, err error) {
+	addr = strings.TrimSpace(addr)
+	lid = strings.ToLower(strings.TrimSpace(rawLID))
+	if a := strings.ToLower(addr); strings.HasSuffix(a, "@lid") {
+		addr, lid = "", a
+	}
+	if !lidRE.MatchString(lid) {
+		lid = ""
+	}
+	if addr != "" || lid == "" {
+		num, err = number(addr)
+		return num, lid, err
+	}
+	// An earlier message may have carried both.
+	err = tx.QueryRow(ctx, `SELECT number FROM chatbot_inbound WHERE lid = $1 AND number <> '' ORDER BY id DESC LIMIT 1`, lid).Scan(&num)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
+	}
+	return num, lid, err
 }
 
 func isGroup(addr string) bool {
@@ -296,25 +326,36 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 	if in.MessageID == "" || len(in.MessageID) > 200 {
 		return Result{}, invalidf("message_id is required")
 	}
-	if isGroup(in.From) {
+	if in.GroupID != "" || in.FromMe || isGroup(in.From) {
 		return Result{OK: true, Handled: "ignored"}, nil
-	}
-	num, err := number(in.From)
-	if err != nil {
-		return Result{}, invalidf("from: the sender's number with its country code, like 919876543210")
 	}
 	text := clip(in.Text, 4000)
 	name := clip(strings.TrimSpace(in.Name), 120)
 	out := Result{OK: true}
-	err = e.tx(ctx, func(tx pgx.Tx) error {
+	err := e.tx(ctx, func(tx pgx.Tx) error {
+		num, lid, err := other(ctx, tx, in.From, in.LID)
+		if errors.Is(err, ErrInvalid) {
+			return invalidf("from: the sender's number with its country code, like 919876543210, or a lid")
+		} else if err != nil {
+			return err
+		}
+		if err := lockNumber(ctx, tx, num+lid); err != nil {
+			return err
+		}
 		var inID int64
-		err := tx.QueryRow(ctx, `INSERT INTO chatbot_inbound (message_id, direction, number, sender_name, body, sent_at)
-			VALUES ($1, 'in', $2, $3, $4, $5) ON CONFLICT (message_id) DO NOTHING RETURNING id`,
-			in.MessageID, num, name, text, msgTime(in.Timestamp)).Scan(&inID)
+		err = tx.QueryRow(ctx, `INSERT INTO chatbot_inbound (message_id, direction, number, lid, sender_name, body, sent_at)
+			VALUES ($1, 'in', $2, $3, $4, $5, $6) ON CONFLICT (message_id) DO NOTHING RETURNING id`,
+			in.MessageID, num, lid, name, text, msgTime(in.Timestamp)).Scan(&inID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			out.Handled = "duplicate"
 			return nil
 		} else if err != nil {
+			return err
+		}
+		if num == "" {
+			// Nobody the bot can answer: it waits on the Chats screen for a person with the stall phone.
+			out.Handled = "no_number"
+			_, err = tx.Exec(ctx, `UPDATE chatbot_inbound SET handled = $2 WHERE id = $1`, inID, out.Handled)
 			return err
 		}
 		r := &run{e: e, tx: tx, ctx: ctx, now: now, number: num, sender: name, text: text}
@@ -331,6 +372,13 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 		return err
 	})
 	return out, err
+}
+
+// lockNumber makes the messages of one number wait for each other, so two sent together (the code, then
+// "hello") are handled one after the other in the same chat.
+func lockNumber(ctx context.Context, tx pgx.Tx, num string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('chatbot:' || $1, 0))`, num)
+	return err
 }
 
 // run is the work on one message (or one timer) inside one transaction.
@@ -925,38 +973,60 @@ func (e *Engine) Outgoing(ctx context.Context, in Message, now time.Time) (Resul
 	if in.MessageID == "" || len(in.MessageID) > 200 {
 		return Result{}, invalidf("message_id is required")
 	}
-	if isGroup(in.To) {
+	if in.GroupID != "" || isGroup(in.To) {
 		return Result{OK: true, Handled: "ignored"}, nil
-	}
-	num, err := number(in.To)
-	if err != nil {
-		return Result{}, invalidf("to: the receiver's number with its country code, like 919876543210")
 	}
 	text := clip(in.Text, 4000)
 	out := Result{OK: true, Handled: "outgoing"}
-	err = e.tx(ctx, func(tx pgx.Tx) error {
+	err := e.tx(ctx, func(tx pgx.Tx) error {
+		num, lid, err := other(ctx, tx, in.To, in.LID)
+		if errors.Is(err, ErrInvalid) {
+			return invalidf("to: the receiver's number with its country code, like 919876543210, or a lid")
+		} else if err != nil {
+			return err
+		}
+		if err := lockNumber(ctx, tx, num+lid); err != nil {
+			return err
+		}
 		var id int64
-		err := tx.QueryRow(ctx, `INSERT INTO chatbot_inbound (message_id, direction, number, body, sent_at) VALUES ($1, 'out', $2, $3, $4)
-			ON CONFLICT (message_id) DO NOTHING RETURNING id`, in.MessageID, num, text, msgTime(in.Timestamp)).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO chatbot_inbound (message_id, direction, number, lid, body, sent_at, handled)
+			VALUES ($1, 'out', $2, $3, $4, $5, 'outgoing') ON CONFLICT (message_id) DO NOTHING RETURNING id`,
+			in.MessageID, num, lid, text, msgTime(in.Timestamp)).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			out.Handled = "duplicate"
 			return nil
 		} else if err != nil {
 			return err
 		}
+		if num == "" {
+			return nil // nobody the bot was talking to
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM chatbot_autoreply WHERE number = $1`, num); err != nil {
 			return err
 		}
-		own, err := e.ownMessage(ctx, tx, num, in.MessageID, text, now)
-		if err != nil || own {
-			if own {
-				out.Handled = "own"
-			}
+		var convID *int64
+		note := func() error {
+			_, err := tx.Exec(ctx, `UPDATE chatbot_inbound SET handled = $2, conversation_id = $3 WHERE id = $1`, id, out.Handled, convID)
 			return err
 		}
-		conv, err := activeConv(ctx, tx, num, now)
-		if err != nil || conv == nil || conv.Status == "paused" {
+		own, err := e.ownMessage(ctx, tx, num, in.MessageID, text, now)
+		if err != nil {
 			return err
+		}
+		if own {
+			out.Handled = "own"
+			return note()
+		}
+		conv, err := activeConv(ctx, tx, num, now)
+		if err != nil {
+			return err
+		}
+		if conv == nil {
+			return note()
+		}
+		convID = &conv.ID
+		if conv.Status == "paused" {
+			return note()
 		}
 		// Someone at the stall took the chat over: the bot steps aside until handed back.
 		conv.Status = "paused"
@@ -964,6 +1034,9 @@ func (e *Engine) Outgoing(ctx context.Context, in Message, now time.Time) (Resul
 			return err
 		}
 		out.Handled = "taken_over"
+		if err := note(); err != nil {
+			return err
+		}
 		return conv.save(ctx, tx)
 	})
 	return out, err
@@ -979,7 +1052,7 @@ func (e *Engine) ownMessage(ctx context.Context, tx pgx.Tx, num, id, body string
 	return e.Host.IsOwnMessage(ctx, tx, num, id, body)
 }
 
-var deliveryRank = map[string]int{"": 0, "sent": 1, "delivered": 2, "read": 3}
+var deliveryRank = map[string]int{"": 0, "failed": 0, "sent": 1, "delivered": 2, "read": 3}
 
 // Status records what the WhatsApp server says of a message the module sent; a question that was read
 // (or delivered, or sent, as its follow-up says) waits for its follow-up.
@@ -1063,8 +1136,24 @@ func (e *Engine) MessageSent(ctx context.Context, ref, waID string) error {
 	if err != nil {
 		return nil
 	}
-	_, err = e.pool().Exec(ctx, `UPDATE chatbot_messages SET wa_message_id = $2, delivery = CASE WHEN delivery = '' THEN 'sent' ELSE delivery END
+	_, err = e.pool().Exec(ctx, `UPDATE chatbot_messages SET wa_message_id = $2, delivery = CASE WHEN delivery IN ('', 'failed') THEN 'sent' ELSE delivery END
 		WHERE id = $1`, n, clip(strings.TrimSpace(waID), 200))
+	return err
+}
+
+// MessageDone is the host telling the module how the send of a message it queued with ref went, so the
+// chat shows it even when the WhatsApp server gives no message id (its version 1).
+func (e *Engine) MessageDone(ctx context.Context, ref string, sent bool) error {
+	id, ok := strings.CutPrefix(ref, "cb:")
+	if !ok {
+		return nil
+	}
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return nil
+	}
+	_, err = e.pool().Exec(ctx, `UPDATE chatbot_messages SET delivery = $2 WHERE id = $1 AND delivery = ''`,
+		n, map[bool]string{true: "sent", false: "failed"}[sent])
 	return err
 }
 
@@ -1083,47 +1172,64 @@ func (e *Engine) HandBack(ctx context.Context, conversationID int64) error {
 	})
 }
 
+// retryDue is how long a timer or an auto-reply that failed waits before it is tried again.
+const retryDue = 5 * time.Minute
+
 // RunDue sends what waited for its time: follow-ups, question time limits, idle nudges and ends, and
-// auto-replies. The host calls it every few seconds.
+// auto-replies. The host calls it every few seconds. Each has its own transaction, so one that fails is
+// put off and does not hold up the others.
 func (e *Engine) RunDue(ctx context.Context, now time.Time) (int, error) {
-	n := 0
-	err := e.tx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `DELETE FROM chatbot_timers WHERE due_at <= $1 RETURNING conversation_id, kind, node_id, since`, now)
-		if err != nil {
-			return err
-		}
-		type timer struct {
-			conv       int64
-			kind, node string
-			since      time.Time
-		}
-		var due []timer
-		for rows.Next() {
-			var t timer
-			if err := rows.Scan(&t.conv, &t.kind, &t.node, &t.since); err != nil {
-				rows.Close()
-				return err
-			}
-			due = append(due, t)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, t := range due {
-			done, err := e.fire(ctx, tx, t.conv, t.kind, t.node, t.since, now)
-			if err != nil {
-				return err
-			}
-			if done {
-				n++
-			}
-		}
-		m, err := e.dueAutoReplies(ctx, tx, now)
-		n += m
-		return err
+	type timer struct {
+		conv       int64
+		kind, node string
+	}
+	rows, err := e.pool().Query(ctx, `SELECT conversation_id, kind, node_id FROM chatbot_timers WHERE due_at <= $1
+		ORDER BY due_at LIMIT 200`, now)
+	if err != nil {
+		return 0, err
+	}
+	due, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (timer, error) {
+		var t timer
+		err := r.Scan(&t.conv, &t.kind, &t.node)
+		return t, err
 	})
-	return n, err
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	var errs []error
+	for _, t := range due {
+		var done bool
+		err := e.tx(ctx, func(tx pgx.Tx) error {
+			// The conversation first, then its timer: the order an incoming message takes them in.
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM chatbot_conversations WHERE id = $1 FOR UPDATE`, t.conv); err != nil {
+				return err
+			}
+			var since time.Time
+			err := tx.QueryRow(ctx, `DELETE FROM chatbot_timers WHERE conversation_id = $1 AND kind = $2 AND node_id = $3
+				AND due_at <= $4 RETURNING since`, t.conv, t.kind, t.node, now).Scan(&since)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // answered, or run by another instance, meanwhile
+			} else if err != nil {
+				return err
+			}
+			done, err = e.fire(ctx, tx, t.conv, t.kind, t.node, since, now)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("chat %d, %s: %w", t.conv, t.kind, err))
+			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_timers SET due_at = $4 WHERE conversation_id = $1 AND kind = $2 AND node_id = $3`,
+				t.conv, t.kind, t.node, now.Add(retryDue)); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if done {
+			n++
+		}
+	}
+	m, err := e.dueAutoReplies(ctx, now)
+	return n + m, errors.Join(append(errs, err)...)
 }
 
 func (e *Engine) fire(ctx context.Context, tx pgx.Tx, convID int64, kind, node string, since, now time.Time) (bool, error) {
@@ -1188,64 +1294,79 @@ func (e *Engine) fire(ctx context.Context, tx pgx.Tx, convID int64, kind, node s
 	return true, r.finish()
 }
 
-func (e *Engine) dueAutoReplies(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
-	st, err := loadSettings(ctx, tx)
+func (e *Engine) dueAutoReplies(ctx context.Context, now time.Time) (int, error) {
+	rows, err := e.pool().Query(ctx, `SELECT number FROM chatbot_autoreply WHERE due_at <= $1 ORDER BY due_at LIMIT 200`, now)
 	if err != nil {
 		return 0, err
 	}
-	rows, err := tx.Query(ctx, `DELETE FROM chatbot_autoreply WHERE due_at <= $1 RETURNING number, since`, now)
+	nums, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return 0, err
-	}
-	type due struct {
-		number string
-		since  time.Time
-	}
-	var list []due
-	for rows.Next() {
-		var d due
-		if err := rows.Scan(&d.number, &d.since); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		list = append(list, d)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil || !st.autoOn {
-		return 0, err // switched off since: the waiting ones are dropped
 	}
 	n := 0
-	for _, d := range list {
-		var answered, recent bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chatbot_inbound WHERE number = $1 AND direction = 'out' AND received_at > $2)
-			OR EXISTS (SELECT 1 FROM chatbot_messages WHERE number = $1 AND created_at > $2)`, d.number, d.since).Scan(&answered); err != nil {
-			return n, err
-		}
-		if !answered && e.Host != nil {
-			if answered, err = e.Host.AnsweredSince(ctx, tx, d.number, d.since); err != nil {
-				return n, err
+	var errs []error
+	for _, num := range nums {
+		var sent bool
+		err := e.tx(ctx, func(tx pgx.Tx) (err error) {
+			sent, err = e.autoReply(ctx, tx, num, now)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("auto-reply: %w", err))
+			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_autoreply SET due_at = $2 WHERE number = $1`, num, now.Add(retryDue)); err != nil {
+				errs = append(errs, err)
 			}
-		}
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chatbot_messages WHERE number = $1 AND kind = 'auto_reply' AND created_at > $2)`,
-			d.number, now.Add(-autoReplyGap)).Scan(&recent); err != nil {
-			return n, err
-		}
-		if answered || recent {
 			continue
 		}
-		r := &run{e: e, tx: tx, ctx: ctx, now: now, number: d.number}
-		if err := r.loadContact(); err != nil {
-			return n, err
+		if sent {
+			n++
 		}
-		if r.optOut {
-			continue
-		}
-		if err := r.send("auto_reply", "", st.replyText()); err != nil {
-			return n, err
-		}
-		n++
 	}
-	return n, nil
+	return n, errors.Join(errs...)
+}
+
+// autoReply sends one waiting auto-reply, unless someone answered, one went in the last day, the person
+// sent STOP or the auto-reply was switched off since.
+func (e *Engine) autoReply(ctx context.Context, tx pgx.Tx, num string, now time.Time) (bool, error) {
+	if err := lockNumber(ctx, tx, num); err != nil {
+		return false, err
+	}
+	var since time.Time
+	err := tx.QueryRow(ctx, `DELETE FROM chatbot_autoreply WHERE number = $1 AND due_at <= $2 RETURNING since`, num, now).Scan(&since)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	st, err := loadSettings(ctx, tx)
+	if err != nil || !st.autoOn {
+		return false, err
+	}
+	var answered, recent bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chatbot_inbound WHERE number = $1 AND direction = 'out' AND received_at > $2)
+		OR EXISTS (SELECT 1 FROM chatbot_messages WHERE number = $1 AND created_at > $2)`, num, since).Scan(&answered); err != nil {
+		return false, err
+	}
+	if !answered && e.Host != nil {
+		if answered, err = e.Host.AnsweredSince(ctx, tx, num, since); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chatbot_messages WHERE number = $1 AND kind = 'auto_reply' AND created_at > $2)`,
+		num, now.Add(-autoReplyGap)).Scan(&recent); err != nil {
+		return false, err
+	}
+	if answered || recent {
+		return false, nil
+	}
+	r := &run{e: e, tx: tx, ctx: ctx, now: now, number: num}
+	if err := r.loadContact(); err != nil {
+		return false, err
+	}
+	if r.optOut {
+		return false, nil
+	}
+	return true, r.send("auto_reply", "", st.replyText())
 }
 
 // String names a result for logs.

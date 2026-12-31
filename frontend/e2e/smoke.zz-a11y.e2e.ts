@@ -299,6 +299,15 @@ for (const scheme of SCHEMES) {
 
       // the rest
       await s.go('/removed', 'removed');
+      await s.go('/chatbot', 'chat bot: flows');
+      const flow = await page.getByRole('link', { name: 'E2E stall' }).first().getAttribute('href');
+      await page.getByRole('tab', { name: 'Chats' }).click();
+      await page.getByRole('button', { name: /Ravi E2E/ }).first().click();
+      await expect(page.getByRole('list', { name: 'Chat, oldest first' })).toBeVisible();
+      await s.scan('chat bot: a chat');
+      await page.getByRole('tab', { name: 'Settings' }).click();
+      await s.scan('chat bot: settings');
+      await s.go(flow!, 'chat bot: a flow');
       await s.go('/audit', 'audit log');
       await s.go('/backups', 'backups');
       await s.go('/users', 'users');

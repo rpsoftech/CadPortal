@@ -10,11 +10,11 @@ import (
 )
 
 // The WhatsApp server's own webhook bodies, copied from its tests (rpsoftech/GolangServers,
-// functions/whatsapp/webhook, PRs 243-246): incoming, outgoing (typed on the stall phone) and status.
+// functions/whatsapp/webhook, PRs 243-246 and 299; the status fields after timestamp from PR 300): incoming, outgoing (typed on the stall phone) and status.
 const (
-	serverIncoming = `{"message_id":"3EB0AA","from":"919876543210","name":"Mehta Jewellers","text":"Hi (EXH4)","timestamp":1798349400}`
-	serverOutgoing = `{"message_id":"3EB0BB","to":"919876543210","text":"Yes, 999 silver","timestamp":1798349400}`
-	serverStatus   = `{"message_id":"3EB0CC","status":"read","timestamp":1798349400}`
+	serverIncoming = `{"message_id":"3EB0AA","from":"919876543210","name":"Mehta Jewellers","text":"Hi (EXH4)","timestamp":1798349400,"lid":"123456789012345@lid","group_id":"","from_me":false}`
+	serverOutgoing = `{"message_id":"3EB0BB","to":"919876543210","text":"Yes, 999 silver","timestamp":1798349400,"lid":"123456789012345@lid","group_id":"","from_me":true}`
+	serverStatus   = `{"message_id":"3EB0CC","status":"read","timestamp":1798349400,"lid":"123456789012345@lid","group_id":"","from_me":true}`
 )
 
 func TestWhatsAppServerWebhookBodies(t *testing.T) {

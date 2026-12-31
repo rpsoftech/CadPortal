@@ -4,7 +4,7 @@ import { Observable, catchError, map, of, shareReplay } from 'rxjs';
 import { AuthService } from './auth.service';
 
 /** Modules that Settings can turn off; the catalog, master data, users and settings are always on. */
-export type ModuleKey = 'orders' | 'costing' | 'exhibitions';
+export type ModuleKey = 'orders' | 'costing' | 'exhibitions' | 'chatbot';
 
 export interface AppInfo {
   modules: Partial<Record<ModuleKey, boolean>>;

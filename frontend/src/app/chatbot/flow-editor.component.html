@@ -108,6 +108,9 @@
         a step to edit it below. With the keyboard: Tab to a step, Enter to edit it, arrow keys to
         move it.
       </p>
+      <mat-checkbox [checked]="testCounts()" (change)="testCounts.set($event.checked)">
+        Count the test numbers' chats instead
+      </mat-checkbox>
       <app-flow-canvas
         [graph]="cg"
         [catalog]="$any(catalog.value())"
@@ -480,23 +483,7 @@
       <button matButton type="button" (click)="deleteFlow()">Remove the flow</button>
     </div>
 
-    <h2>Latest chats</h2>
-    @if (convs.value(); as list) {
-      @if (!list.length) {
-        <p class="muted">None yet.</p>
-      }
-      <table class="plain stack" aria-label="Latest chats">
-        <tbody>
-          @for (c of list; track c.id) {
-            <tr>
-              <td class="mono">+{{ c.number }}</td>
-              <td>{{ c.status }}{{ c.node_id ? ' at ' + c.node_id : '' }}</td>
-              <td class="small mono">{{ c.vars | json }}</td>
-              <td>{{ c.updated_at | date: 'd MMM, h:mm a' }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    }
+    <h2>Chats</h2>
+    <app-bot-chats [flowId]="+id()" />
   }
 </div>

@@ -58,6 +58,7 @@ const SCREENS: [string, string][] = [
   ['billing-new', '/billing/new/sale'],
   ['billing-new-opening', '/billing/new/opening'],
   ['billing-stock', '/billing/stock'],
+  ['chatbot', '/chatbot'],
   ['audit', '/audit'],
   ['backups', '/backups'],
   ['users', '/users'],

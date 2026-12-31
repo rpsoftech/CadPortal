@@ -1,4 +1,4 @@
-import { DatePipe, JsonPipe, KeyValuePipe } from '@angular/common';
+import { KeyValuePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
@@ -32,7 +32,9 @@ import {
   setTarget,
   target,
 } from './flow-model';
+import { BotChatsComponent } from './chats.component';
 import { FlowCanvasComponent } from './flow-canvas.component';
+import { whileInFront } from './live';
 
 function message(e: unknown): string {
   if (e instanceof HttpErrorResponse) return e.error?.error ?? e.message;
@@ -47,8 +49,6 @@ function message(e: unknown): string {
 @Component({
   selector: 'app-flow-editor',
   imports: [
-    DatePipe,
-    JsonPipe,
     KeyValuePipe,
     FormsModule,
     RouterLink,
@@ -58,6 +58,7 @@ function message(e: unknown): string {
     MatInputModule,
     MatProgressBarModule,
     MatSelectModule,
+    BotChatsComponent,
     FlowCanvasComponent,
   ],
   templateUrl: './flow-editor.component.html',
@@ -75,13 +76,11 @@ export class FlowEditorComponent {
     stream: ({ params }) => this.api.flow(params),
   });
   protected readonly catalog = rxResource({ stream: () => this.api.catalog() });
+  /** Counts of real visitors' chats, or of the test numbers' while a flow is being tried. */
+  protected readonly testCounts = signal(false);
   protected readonly stats = rxResource({
-    params: () => Number(this.id()),
-    stream: ({ params }) => this.api.stats(params),
-  });
-  protected readonly convs = rxResource({
-    params: () => Number(this.id()),
-    stream: ({ params }) => this.api.conversations(params),
+    params: () => ({ id: Number(this.id()), test: this.testCounts() }),
+    stream: ({ params }) => this.api.stats(params.id, params.test),
   });
   protected readonly draft = signal<FlowInput | null>(null);
   protected readonly busy = signal(false);
@@ -100,11 +99,12 @@ export class FlowEditorComponent {
   });
   protected readonly counts = computed(() => {
     const m = new Map<string, StepCount>();
-    for (const s of this.stats.value() ?? []) m.set(s.node_id, s);
+    for (const s of this.stats.hasValue() ? this.stats.value() : []) m.set(s.node_id, s);
     return m;
   });
 
   constructor() {
+    whileInFront(() => this.stats.reload());
     effect(() => {
       const f = this.loaded.value();
       if (f) this.fill(f);
