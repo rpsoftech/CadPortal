@@ -54,7 +54,7 @@ FROM master_designs d
 JOIN categories c ON c.id = d.category_id
 LEFT JOIN metals m ON m.id = d.locked_metal_id
 WHERE d.deleted_at IS NULL
-  AND (lower(d.code) = lower($1) OR d.id = (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
+  AND (lower(d.code) = lower($1) OR d.id IN (SELECT design_id FROM design_code_history WHERE lower(old_code) = lower($1)))
 ORDER BY lower(d.code) = lower($1) DESC LIMIT 1;
 
 -- name: GetBillingCategoryName :one
@@ -66,7 +66,10 @@ SELECT name FROM categories WHERE id = $1;
 SELECT d.code, d.name, d.category_id, COALESCE(m.code, '')::text AS locked_alloy, COALESCE(h.old_code, '')::text AS earlier_code
 FROM master_designs d
 LEFT JOIN metals m ON m.id = d.locked_metal_id
-LEFT JOIN design_code_history h ON h.design_id = d.id AND h.old_code ILIKE sqlc.arg('q')::text ESCAPE '!'
+LEFT JOIN LATERAL (
+    SELECT id, old_code FROM design_code_history
+    WHERE design_id = d.id AND old_code ILIKE sqlc.arg('q')::text ESCAPE '!' ORDER BY id DESC LIMIT 1
+) h ON true
 WHERE d.deleted_at IS NULL
   AND (d.code ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!' OR d.name ILIKE '%' || sqlc.arg('q')::text || '%' ESCAPE '!'
        OR h.id IS NOT NULL)

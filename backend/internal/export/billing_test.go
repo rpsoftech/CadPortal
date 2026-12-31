@@ -206,3 +206,21 @@ func TestIndianNumber(t *testing.T) {
 		}
 	}
 }
+
+// The largest labour total the limits allow (200 lines) fits its box, and longer text would shrink.
+func TestEstimateSlipHugeTotalsFit(t *testing.T) {
+	doc := slipDoc("sale", 1)
+	doc.LabourRs = d("200000000000000.00")
+	const huge = "Rs 20,00,00,00,00,00,000.00"
+	text, _ := renderSlip(t, "huge", doc)
+	wantText(t, text, "("+huge+")")
+
+	pdf, _ := newExPDF("x", "")
+	pdf.AddPage()
+	pdf.SetFont("Helvetica", "B", 10)
+	for _, w := range []float64{50, 30} {
+		if billShrink(pdf, huge, 10, w); pdf.GetStringWidth(huge) > w-2 {
+			t.Errorf("%.1f mm wide in a box of %.0f mm", pdf.GetStringWidth(huge), w)
+		}
+	}
+}

@@ -10,13 +10,18 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router, RouterLink } from '@angular/router';
 import {
+  EMPTY,
+  Observable,
   catchError,
   debounceTime,
   distinctUntilChanged,
+  filter,
+  finalize,
   firstValueFrom,
   map,
   of,
   switchMap,
+  throwError,
 } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import {
@@ -358,7 +363,9 @@ const UNANSWERED = [0, 502, 504];
               <button matButton="filled" type="submit" [disabled]="busy()">Save</button>
             }
             @if (doc(); as d) {
-              <button matButton="outlined" type="button" (click)="slip(d)">Print slip</button>
+              <button matButton="outlined" type="button" (click)="slip(d)" [disabled]="printing()">
+                Print slip
+              </button>
               @if (d.status === 'active') {
                 <button
                   matButton
@@ -501,6 +508,8 @@ export class BillingDocComponent {
   private clientRef = '';
   /** A create was tried and not seen to succeed: the answer to the next may be that older one. */
   private tried = false;
+  /** Counts the entries this page has shown: an answer meant for an earlier one is dropped. */
+  private visit = 0;
   /** Design lookups still on their way; Save waits for them. */
   private readonly lookups = new Set<Promise<void>>();
 
@@ -532,6 +541,7 @@ export class BillingDocComponent {
   protected readonly customer = signal<{ id: number; name: string; mobile: string } | null>(null);
   protected readonly busy = signal(false);
   protected readonly loading = signal(false);
+  protected readonly printing = signal(false);
   protected readonly error = signal('');
   /** The last save met a newer copy (409). */
   protected readonly stale = signal(false);
@@ -601,17 +611,37 @@ export class BillingDocComponent {
       const id = this.id();
       this.kind();
       untracked(() => {
+        // The page is reused when only the address changes: nothing of the entry before may stay.
+        this.visit++;
+        this.doc.set(null);
+        this.error.set('');
+        this.stale.set(false);
+        this.busy.set(false);
         if (id) {
           this.load(+id);
           return;
         }
+        this.loading.set(false);
         this.clientRef = newClientRef();
         this.tried = false;
+        this.customer.set(null);
         this.lines.clear();
+        this.unlock();
+        this.search.setValue('');
+        this.form.reset({ doc_date: exhibitionToday() });
         this.addLine(false);
         this.form.markAsPristine();
       });
     });
+  }
+
+  /** Drops the answer, good or bad, once the page shows another entry. */
+  private here<T>(req: Observable<T>): Observable<T> {
+    const visit = this.visit;
+    return req.pipe(
+      filter(() => visit === this.visit),
+      catchError((e) => (visit === this.visit ? throwError(() => e) : EMPTY)),
+    );
   }
 
   private lookUp(q: string) {
@@ -621,7 +651,7 @@ export class BillingDocComponent {
   protected labourNote(g: LineForm): string {
     switch (g.controls.labour_type.value) {
       case 'percent':
-        return `${g.controls.labour_value.value.trim() || '2'} % adds to fine`;
+        return `${g.controls.labour_value.value.trim() || '0'} % adds to fine`;
       case 'fine':
         return 'g of fine for the line';
       case 'per_gram':
@@ -699,7 +729,7 @@ export class BillingDocComponent {
 
   private load(id: number): void {
     this.loading.set(true);
-    this.api.get(id).subscribe({
+    this.here(this.api.get(id)).subscribe({
       next: (d) => {
         this.apply(d);
         this.loading.set(false);
@@ -753,7 +783,13 @@ export class BillingDocComponent {
     this.busy.set(true);
     this.error.set('');
     this.stale.set(false);
-    if (this.lookups.size) await Promise.all(this.lookups);
+    if (this.lookups.size) {
+      const visit = this.visit;
+      this.lock();
+      await Promise.all(this.lookups);
+      if (visit !== this.visit) return;
+      this.unlock(); // a locked form reports no errors; nothing can be typed before the next lock
+    }
     const body = this.entered();
     if (!body) {
       this.busy.set(false);
@@ -799,7 +835,9 @@ export class BillingDocComponent {
   private post(body: BillingInput): void {
     const again = this.tried;
     this.tried = true;
-    this.api.create({ ...body, kind: this.docKind(), client_ref: this.clientRef }).subscribe({
+    this.here(
+      this.api.create({ ...body, kind: this.docKind(), client_ref: this.clientRef }),
+    ).subscribe({
       next: (saved) => {
         // An earlier try got through and the lines changed since: save the change as an edit.
         if (again && !sameAsSent(saved, body)) {
@@ -830,7 +868,7 @@ export class BillingDocComponent {
   }
 
   private put(d: BillingDoc, body: BillingInput): void {
-    this.api.update(d.id, { ...body, updated_at: d.updated_at }).subscribe({
+    this.here(this.api.update(d.id, { ...body, updated_at: d.updated_at })).subscribe({
       next: (saved) => void this.done(saved),
       error: (e) =>
         this.failed(
@@ -892,7 +930,7 @@ export class BillingDocComponent {
     if (status === 'cancelled' && !confirm(`Cancel ${d.number}?${lost}`)) return;
     this.busy.set(true);
     this.lock();
-    this.api.setStatus(d.id, status).subscribe({
+    this.here(this.api.setStatus(d.id, status, d.updated_at)).subscribe({
       next: (saved) => {
         this.apply(saved);
         this.busy.set(false);
@@ -902,9 +940,14 @@ export class BillingDocComponent {
   }
 
   protected slip(d: BillingDoc): void {
-    this.api.slip(d.id).subscribe({
-      next: (b) => saveBlob(b, `${d.number}.pdf`),
-      error: async (e) => this.snack.open((await toApiError(e)).message, 'OK'),
-    });
+    if (this.printing()) return;
+    this.printing.set(true);
+    this.api
+      .slip(d.id)
+      .pipe(finalize(() => this.printing.set(false)))
+      .subscribe({
+        next: (b) => saveBlob(b, `${d.number}.pdf`),
+        error: async (e) => this.snack.open((await toApiError(e)).message, 'OK'),
+      });
   }
 }

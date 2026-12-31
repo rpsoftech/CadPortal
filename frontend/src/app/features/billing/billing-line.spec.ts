@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyDesign, dropDesign, isBlank, lineInput, newLine } from './billing-line';
+import { BillingDoc } from '../../core/billing-api';
+import { applyDesign, dropDesign, isBlank, lineInput, newLine, sameAsSent } from './billing-line';
 
 const fill = (g: ReturnType<typeof newLine>) =>
   g.patchValue({ item_name: 'Chain', gross_weight_g: '10.5', net_weight_g: '10', touch: '91.6' });
@@ -24,6 +25,19 @@ describe('billing line', () => {
       labour_value: '0.00',
       pieces: null,
     });
+  });
+
+  it('compares numbers by value: empty is 0, and an unreadable one is never the same', () => {
+    const g = newLine(false, 'gold');
+    fill(g);
+    const sent = { notes: '', lines: [lineInput(g)] };
+    const saved = (labour_value: string) =>
+      ({ notes: '', lines: [{ ...sent.lines[0], labour_value }] }) as unknown as BillingDoc;
+    expect(sameAsSent(saved('0'), sent)).toBe(true);
+    expect(sameAsSent(saved(''), sent)).toBe(true);
+    expect(sameAsSent(saved('5'), sent)).toBe(false);
+    const bad = { notes: '', lines: [{ ...sent.lines[0], labour_value: 'x' }] };
+    expect(sameAsSent(saved('x'), bad)).toBe(false);
   });
 
   it('refuses net over gross, and checks again when gross changes', () => {

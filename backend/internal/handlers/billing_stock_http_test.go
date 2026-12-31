@@ -82,11 +82,11 @@ func TestBillingStock(t *testing.T) {
 
 	edit := body("sale", line(code, 4, "40.4", "40", nil))
 	edit["updated_at"] = bill.UpdatedAt
-	send("PUT", billPath, edit, 200)
+	bill = send("PUT", billPath, edit, 200)
 	check("edited bill", code+"||gold|22KY|11|0|111.100|110.000|104.060")
-	send("POST", billPath+"/status", billMap{"status": "cancelled"}, 200)
+	bill = send("POST", billPath+"/status", billMap{"status": "cancelled", "updated_at": bill.UpdatedAt}, 200)
 	check("cancelled bill", code+"||gold|22KY|15|0|151.500|150.000|141.900")
-	send("POST", billPath+"/status", billMap{"status": "active"}, 200)
+	send("POST", billPath+"/status", billMap{"status": "active", "updated_at": bill.UpdatedAt}, 200)
 
 	// A new number stays the same item; another purity is another row; capitals do not count. A bill
 	// without pieces is counted as missing, and more billed than put in goes below zero.
@@ -108,7 +108,7 @@ func TestBillingStock(t *testing.T) {
 		"Idol-9||gold|22KY|10|0|110.100|109.000|103.114",
 		"|Chain|silver||6|1|15.000|15.000|14.325",
 		"|Coin|gold|24K|1|0|100.000|100.000|102.000")
-	send("POST", fmt.Sprintf("%s/%d/status", base, coin.ID), billMap{"status": "cancelled"}, 200)
+	send("POST", fmt.Sprintf("%s/%d/status", base, coin.ID), billMap{"status": "cancelled", "updated_at": coin.UpdatedAt}, 200)
 
 	// A deleted design's stock is still there.
 	if err := svc.DeleteDesign(context.Background(), designID); err != nil {

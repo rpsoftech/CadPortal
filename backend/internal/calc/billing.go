@@ -130,10 +130,11 @@ func (t *BillingTotals) Add(metal string, gross, net, fineG, labourRs decimal.De
 	t.Gross = t.Gross.Add(gross)
 	t.Net = t.Net.Add(net)
 	t.Pieces += int64(pieces)
-	if metal == MetalSilver {
-		t.FineSilver = t.FineSilver.Add(fineG)
-	} else {
+	switch metal { // any other metal is refused by Check and never counted as gold
+	case MetalGold:
 		t.FineGold = t.FineGold.Add(fineG)
+	case MetalSilver:
+		t.FineSilver = t.FineSilver.Add(fineG)
 	}
 	t.LabourRs = t.LabourRs.Add(labourRs)
 }

@@ -150,7 +150,9 @@ export function dropDesign(g: LineForm, opening: boolean): void {
  */
 export function sameAsSent(doc: BillingDoc, sent: BillingInput): boolean {
   const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '');
-  const sameNumber = (a: string, b: string) => parseScaled(a, 3) === parseScaled(b, 3);
+  // empty is 0; a number that cannot be read is never the same
+  const number = (v: string) => parseScaled(v.trim() || '0', 3);
+  const sameNumber = (a: string, b: string) => number(a) !== null && number(a) === number(b);
   if (sent.doc_date && !same(doc.doc_date, sent.doc_date)) return false;
   if (!same(doc.notes, sent.notes) || !same(doc.customer_id, sent.customer_id)) return false;
   if (

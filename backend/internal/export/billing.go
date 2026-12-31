@@ -247,9 +247,8 @@ func billTable(pdf *fpdf.Fpdf, tr func(string) string, d SlipDoc, addPage func()
 			pdf.Rect(x, y, c.w, h, "D")
 			for k, text := range cells[j] {
 				pdf.SetFontSize(9)
-				for size := 9.0; !c.wrap && size > 4 && pdf.GetStringWidth(text) > c.w-2; {
-					size -= 0.5
-					pdf.SetFontSize(size)
+				if !c.wrap {
+					billShrink(pdf, text, 9, c.w)
 				}
 				pdf.SetXY(x, y+0.75+float64(k)*billLineH)
 				pdf.CellFormat(c.w, billLineH, text, "", 0, c.align, false, 0, "")
@@ -257,6 +256,15 @@ func billTable(pdf *fpdf.Fpdf, tr func(string) string, d SlipDoc, addPage func()
 			x += c.w
 		}
 		pdf.SetXY(billMargin, y+h)
+	}
+}
+
+// billShrink sets the largest font size, from size down to 4, at which text fits a cell w wide.
+func billShrink(pdf *fpdf.Fpdf, text string, size, w float64) {
+	pdf.SetFontSize(size)
+	for size > 4 && pdf.GetStringWidth(text) > w-2 {
+		size -= 0.5
+		pdf.SetFontSize(size)
 	}
 }
 
@@ -292,6 +300,7 @@ func billTotals(pdf *fpdf.Fpdf, d SlipDoc, addPage func()) {
 		pdf.SetFont("Helvetica", "", 10)
 		pdf.CellFormat(labelW, 6, r[0], "1", 0, "L", false, 0, "")
 		pdf.SetFont("Helvetica", "B", 10)
+		billShrink(pdf, r[1], 10, valueW)
 		pdf.CellFormat(valueW, 6, r[1], "1", 1, "R", false, 0, "")
 	}
 }

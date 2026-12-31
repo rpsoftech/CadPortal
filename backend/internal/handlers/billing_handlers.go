@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -43,16 +44,25 @@ func billingKindOK(c *gin.Context, kind string) bool {
 // billingDocID reads the id in the path and checks that the role may use that document. A document never
 // changes its kind, so the check holds for the call that follows.
 func (h *H) billingDocID(c *gin.Context) (int64, bool) {
+	if auth.RoleFrom(c) != auth.Reception {
+		return idParam(c)
+	}
+	d, ok := h.readBillingDoc(c)
+	return d.ID, ok
+}
+
+// readBillingDoc loads the document in the path, if the role may use it.
+func (h *H) readBillingDoc(c *gin.Context) (service.BillingDoc, bool) {
 	id, ok := idParam(c)
-	if !ok || auth.RoleFrom(c) != auth.Reception {
-		return id, ok
+	if !ok {
+		return service.BillingDoc{}, false
 	}
 	d, err := h.S.GetBillingDoc(c, id)
 	if err != nil {
 		fail(c, err)
-		return 0, false
+		return service.BillingDoc{}, false
 	}
-	return id, billingKindOK(c, d.Kind)
+	return d, billingKindOK(c, d.Kind)
 }
 
 func bindBilling(c *gin.Context, dst any) bool {
@@ -71,7 +81,11 @@ func bindBilling(c *gin.Context, dst any) bool {
 
 func (h *H) createBillingDoc(c *gin.Context) {
 	var in service.BillingInput
-	if !bindBilling(c, &in) || !billingKindOK(c, in.Kind) {
+	if !bindBilling(c, &in) {
+		return
+	}
+	// An unknown kind is a 400 from the service, for every role.
+	if service.KnownBillingKind(in.Kind) && !billingKindOK(c, in.Kind) {
 		return
 	}
 	d, created, err := h.S.CreateBillingDoc(c, in, currentUserID(c))
@@ -94,6 +108,10 @@ func (h *H) listBillingDocs(c *gin.Context) {
 			return
 		}
 		if v != nil {
+			if *v < 0 || *v > math.MaxInt32 {
+				badRequest(c, fmt.Sprintf("%s must be 0 to %d", name, math.MaxInt32))
+				return
+			}
 			*dst = int32(*v)
 		}
 	}
@@ -114,12 +132,9 @@ func (h *H) listBillingDocs(c *gin.Context) {
 }
 
 func (h *H) getBillingDoc(c *gin.Context) {
-	id, ok := h.billingDocID(c)
-	if !ok {
-		return
+	if d, ok := h.readBillingDoc(c); ok {
+		c.JSON(http.StatusOK, d)
 	}
-	d, err := h.S.GetBillingDoc(c, id)
-	respond(c, http.StatusOK, d, err)
 }
 
 func (h *H) updateBillingDoc(c *gin.Context) {
@@ -144,12 +159,13 @@ func (h *H) setBillingStatus(c *gin.Context) {
 		return
 	}
 	var in struct {
-		Status string `json:"status"`
+		Status    string     `json:"status"`
+		UpdatedAt *time.Time `json:"updated_at"`
 	}
 	if !bindSmallJSON(c, &in) {
 		return
 	}
-	d, err := h.S.SetBillingStatus(c, id, in.Status)
+	d, err := h.S.SetBillingStatus(c, id, in.Status, in.UpdatedAt)
 	if err == nil {
 		auditNote(c, "billing_doc", "", d.Number+" "+d.Status)
 	}
@@ -157,15 +173,11 @@ func (h *H) setBillingStatus(c *gin.Context) {
 }
 
 func (h *H) billingSlip(c *gin.Context) {
-	id, ok := h.billingDocID(c)
+	d, ok := h.readBillingDoc(c)
 	if !ok {
 		return
 	}
-	d, err := h.S.GetBillingDoc(c, id)
-	if err != nil {
-		fail(c, err)
-		return
-	}
+	auditNote(c, "billing_doc", "", d.Number)
 	pdf, err := export.RenderEstimateSlip(slipDoc(d, h.S.BillingPrintedAt(time.Now())))
 	if err != nil {
 		fail(c, err)

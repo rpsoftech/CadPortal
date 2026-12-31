@@ -119,7 +119,11 @@ async function setup(opts: { id?: string; saved?: BillingDoc; items?: BillingIte
     await settle();
   };
   const alert = () => el.querySelector('[role="alert"]')?.textContent ?? '';
-  return { api, navigate, c, box, type, fill, save, settle, alert };
+  const go = async (inputs: Record<string, string | undefined>) => {
+    for (const [k, v] of Object.entries(inputs)) fixture.componentRef.setInput(k, v);
+    await settle();
+  };
+  return { api, navigate, go, el, c, box, type, fill, save, settle, alert };
 }
 
 afterEach(() => {
@@ -261,6 +265,7 @@ describe('BillingDocComponent', () => {
     t.type('item_name', 'lr0001');
     t.box('item_name').dispatchEvent(new Event('blur'));
     const saving = t.c.save();
+    expect(t.box('touch').disabled).toBe(true);
     expect(t.api.create).not.toHaveBeenCalled();
     found.next([item]);
     found.complete();
@@ -281,6 +286,80 @@ describe('BillingDocComponent', () => {
       design_code: 'NEW-1',
       purity: '18KR',
     });
+  });
+
+  it('starts clean when the kind of a new entry changes', async () => {
+    const t = await setup();
+    t.fill();
+    t.type('notes', 'for Asha');
+    t.type('doc_date', '2026-12-01');
+    t.c.customer.set({ id: 3, name: 'Asha', mobile: '' });
+    t.c.error.set('Some error');
+    await t.go({ kind: 'opening' });
+    expect(t.c.form.getRawValue()).toMatchObject({
+      party_name: '',
+      notes: '',
+      doc_date: '2026-12-30',
+    });
+    expect(t.c.lines.length).toBe(1);
+    expect(t.box('item_name').value).toBe('');
+    expect(t.c.customer()).toBeNull();
+    expect(t.alert()).toBe('');
+    expect(t.c.canLeave()).toBe(true);
+  });
+
+  it('drops the answer of a save once the page shows another entry', async () => {
+    const t = await setup();
+    const answer = new Subject<BillingDoc>();
+    t.api.create.mockReturnValue(answer);
+    t.fill();
+    void t.c.save();
+    await t.settle();
+    await t.go({ kind: 'purchase' });
+    expect(t.box('item_name').disabled).toBe(false);
+    answer.next(doc());
+    await t.settle();
+    expect(t.c.doc()).toBeNull();
+    expect(t.navigate).not.toHaveBeenCalled();
+  });
+
+  it('shows the entry asked for last, whichever answer comes last', async () => {
+    const t = await setup({ id: '7' });
+    const slow = new Subject<BillingDoc>();
+    t.api.get.mockReturnValueOnce(slow);
+    await t.go({ id: '8' });
+    t.api.get.mockReturnValueOnce(of(doc({ id: 9, number: 'EST-0009' })));
+    await t.go({ id: '9' });
+    slow.next(doc({ id: 8, number: 'EST-0008' }));
+    await t.settle();
+    expect(t.c.doc().number).toBe('EST-0009');
+  });
+
+  it('cancels with the time stamp read, and holds the print button while a slip is made', async () => {
+    const t = await setup({ id: '7' });
+    vi.stubGlobal('confirm', () => true);
+    t.api.setStatus.mockReturnValue(of(doc({ status: 'cancelled' })));
+    t.c.setStatus(t.c.doc(), 'cancelled');
+    expect(t.api.setStatus).toHaveBeenCalledWith(7, 'cancelled', 't1');
+    const pdf = new Subject<Blob>();
+    t.api.slip.mockReturnValue(pdf);
+    await t.settle();
+    const button = [...t.el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Print slip'),
+    )!;
+    button.click();
+    await t.settle();
+    expect(button.disabled).toBe(true);
+    pdf.error(new HttpErrorResponse({ status: 500 }));
+    await t.settle();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('shows empty percent labour as 0', async () => {
+    const t = await setup();
+    const g = t.c.lines.at(0);
+    g.controls.labour_type.setValue('percent');
+    expect(t.c.labourNote(g)).toBe('0 % adds to fine');
   });
 
   it('asks before leaving unsaved lines, and not otherwise', async () => {

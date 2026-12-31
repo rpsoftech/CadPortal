@@ -41,6 +41,9 @@ func FormatBillingNumber(kind string, seq int32) string {
 	return fmt.Sprintf("%s-%04d", billPrefix[kind], seq)
 }
 
+// KnownBillingKind says whether kind is sale, purchase or opening.
+func KnownBillingKind(kind string) bool { return billPrefix[kind] != "" }
+
 type BillingLineInput struct {
 	DesignCode   string          `json:"design_code"`
 	ItemName     string          `json:"item_name"`
@@ -443,10 +446,14 @@ func (s *Service) UpdateBillingDoc(ctx context.Context, id int64, in BillingInpu
 	return s.GetBillingDoc(ctx, id)
 }
 
-// SetBillingStatus cancels a document or brings it back. Setting the status it has changes nothing.
-func (s *Service) SetBillingStatus(ctx context.Context, id int64, status string) (BillingDoc, error) {
+// SetBillingStatus cancels a document or brings it back. Setting the status it has changes nothing, so a
+// repeat is safe; otherwise updatedAt must be the stored one, as for an edit.
+func (s *Service) SetBillingStatus(ctx context.Context, id int64, status string, updatedAt *time.Time) (BillingDoc, error) {
 	if status != BillActive && status != BillCancelled {
 		return BillingDoc{}, invalid("status is active or cancelled")
+	}
+	if updatedAt == nil {
+		return BillingDoc{}, invalid("updated_at is required: send it as read")
 	}
 	err := s.inTx(ctx, func(q *db.Queries) error {
 		cur, err := q.GetBillingDocForUpdate(ctx, id)
@@ -455,6 +462,9 @@ func (s *Service) SetBillingStatus(ctx context.Context, id int64, status string)
 		}
 		if cur.Status == status {
 			return nil
+		}
+		if !cur.UpdatedAt.Time.Equal(*updatedAt) {
+			return conflictf("changed by someone else, reload")
 		}
 		return q.SetBillingDocStatus(ctx, db.SetBillingDocStatusParams{ID: id, Status: status})
 	})
