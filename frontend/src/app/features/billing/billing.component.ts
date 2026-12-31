@@ -42,6 +42,7 @@ import { padPlaces } from '../../core/billing-math';
               >{{ tabs[k] }}</a
             >
           }
+          <a matButton="outlined" routerLink="/billing/stock">Stock</a>
         }
         <span class="spacer"></span>
         <a matButton="tonal" [routerLink]="['/billing/new', kind()]">New {{ noun() }}</a>

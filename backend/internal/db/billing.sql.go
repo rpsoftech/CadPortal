@@ -12,6 +12,68 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const billingStock = `-- name: BillingStock :many
+SELECT COALESCE(d.code, '')::text AS design_code,
+       (CASE WHEN l.design_id IS NULL THEN min(l.item_name) ELSE COALESCE(NULLIF(d.name, ''), d.code) END)::text AS item_name,
+       l.metal, (min(l.purity COLLATE "C"))::text AS purity,
+       COALESCE(sum(s.sign * l.pieces), 0)::bigint AS pieces,
+       (count(*) FILTER (WHERE l.pieces IS NULL))::int AS lines_without_pieces,
+       COALESCE(sum(s.sign * l.gross_weight_g), 0)::numeric AS gross_weight_g,
+       COALESCE(sum(s.sign * l.net_weight_g), 0)::numeric AS net_weight_g,
+       COALESCE(sum(s.sign * round(l.net_weight_g * l.touch / 100, 3)), 0)::numeric AS fine_g
+FROM billing_lines l
+JOIN billing_docs b ON b.id = l.doc_id AND b.status = 'active'
+CROSS JOIN LATERAL (SELECT CASE WHEN l.kind = 'sale' THEN -1 ELSE 1 END AS sign) s
+LEFT JOIN master_designs d ON d.id = l.design_id
+GROUP BY l.design_id, d.code, d.name, CASE WHEN l.design_id IS NULL THEN lower(l.item_name) END, l.metal, lower(l.purity)
+ORDER BY l.design_id IS NULL, d.code, lower(min(l.item_name)), l.metal, lower(l.purity)
+`
+
+type BillingStockRow struct {
+	DesignCode         string          `json:"design_code"`
+	ItemName           string          `json:"item_name"`
+	Metal              string          `json:"metal"`
+	Purity             string          `json:"purity"`
+	Pieces             int64           `json:"pieces"`
+	LinesWithoutPieces int32           `json:"lines_without_pieces"`
+	GrossWeightG       decimal.Decimal `json:"gross_weight_g"`
+	NetWeightG         decimal.Decimal `json:"net_weight_g"`
+	FineG              decimal.Decimal `json:"fine_g"`
+}
+
+// What is left of each item: opening stock + purchases - bills, active documents only. An item is a design
+// (by id, so a changed number stays one item) or a typed name, apart per metal and purity; capitals do not
+// count. Fine is the metal itself, net x touch: wastage and labour on a bill are a charge, not metal.
+func (q *Queries) BillingStock(ctx context.Context) ([]BillingStockRow, error) {
+	rows, err := q.db.Query(ctx, billingStock)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillingStockRow
+	for rows.Next() {
+		var i BillingStockRow
+		if err := rows.Scan(
+			&i.DesignCode,
+			&i.ItemName,
+			&i.Metal,
+			&i.Purity,
+			&i.Pieces,
+			&i.LinesWithoutPieces,
+			&i.GrossWeightG,
+			&i.NetWeightG,
+			&i.FineG,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteBillingLines = `-- name: DeleteBillingLines :exec
 DELETE FROM billing_lines WHERE doc_id = $1
 `

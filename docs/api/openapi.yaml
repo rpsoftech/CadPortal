@@ -3387,6 +3387,31 @@ paths:
                     locked_alloy: {type: string, description: Empty when any alloy may be picked}
                     earlier_code: {type: string, description: "The design's earlier number, when q is exactly that; else empty"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/billing/stock:
+    get:
+      tags: [Billing]
+      summary: "Stock balance per item (admin, designer)"
+      description: "Opening stock + purchases - bills, active documents only, per design (or typed item name), metal and purity. Below zero means more was billed than was put in."
+      responses:
+        "200":
+          description: One row per item
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    design_code: {type: string, description: Empty for an item typed by name}
+                    item_name: {type: string}
+                    metal: {type: string, enum: [gold, silver]}
+                    purity: {type: string}
+                    pieces: {type: integer, format: int64}
+                    lines_without_pieces: {type: integer, description: "Lines that gave no pieces; above 0 the pieces cannot be trusted"}
+                    gross_weight_g: {type: string}
+                    net_weight_g: {type: string}
+                    fine_g: {type: string, description: "Net x touch, without wastage and labour"}
+        "403": {$ref: "#/components/responses/Forbidden"}
 
 components:
   securitySchemes:

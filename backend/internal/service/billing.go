@@ -569,3 +569,30 @@ func (s *Service) SearchBillingItems(ctx context.Context, q string) ([]BillingIt
 func (s *Service) BillingPrintedAt(now time.Time) string {
 	return now.In(s.exhibitionTZ()).Format("02 Jan 2006 15:04")
 }
+
+// StockRow is what is left of one item: opening stock + purchases - bills. Below zero means more was
+// billed than was ever put in.
+type StockRow struct {
+	DesignCode         string          `json:"design_code"` // empty: an item typed by name
+	ItemName           string          `json:"item_name"`
+	Metal              string          `json:"metal"`
+	Purity             string          `json:"purity"`
+	Pieces             int64           `json:"pieces"`
+	LinesWithoutPieces int32           `json:"lines_without_pieces"` // above 0: the pieces cannot be trusted
+	GrossWeightG       decimal.Decimal `json:"gross_weight_g"`
+	NetWeightG         decimal.Decimal `json:"net_weight_g"`
+	FineG              decimal.Decimal `json:"fine_g"` // net x touch, without wastage and labour
+}
+
+// BillingStock is worked out from the documents each time, so it always equals them.
+func (s *Service) BillingStock(ctx context.Context) ([]StockRow, error) {
+	rows, err := s.Q.BillingStock(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]StockRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, StockRow(r))
+	}
+	return out, nil
+}

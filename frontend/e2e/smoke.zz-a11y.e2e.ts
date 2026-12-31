@@ -283,6 +283,7 @@ for (const scheme of SCHEMES) {
         await page.getByRole('combobox', { name: 'Category' }).press('Enter');
         await page.getByRole('option').first().waitFor();
       });
+      await s.go('/billing/stock', 'billing stock');
       await s.go('/billing', 'billing list again');
       const bill = page.getByRole('link', { name: /^EST-/ }).first();
       if (await bill.count()) {

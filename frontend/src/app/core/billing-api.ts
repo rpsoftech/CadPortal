@@ -78,6 +78,21 @@ export interface BillingItem {
   earlier_code: string;
 }
 
+/** What is left of one item: opening stock + purchases - bills. */
+export interface StockRow {
+  design_code: string;
+  item_name: string;
+  metal: Metal;
+  purity: string;
+  pieces: number;
+  /** Above 0: some lines gave no pieces, so the pieces cannot be trusted. */
+  lines_without_pieces: number;
+  gross_weight_g: string;
+  net_weight_g: string;
+  /** Net x touch, without wastage and labour. */
+  fine_g: string;
+}
+
 /** Whether a typed, scanned or saved code is this design's, by its number of today or an earlier one. */
 export function isCodeOf(d: BillingItem, code: string): boolean {
   const c = code.toLowerCase();
@@ -133,6 +148,9 @@ export class BillingApi {
   }
   slip(id: number): Observable<Blob> {
     return this.http.get(`${BASE}/docs/${id}/slip.pdf`, { responseType: 'blob' });
+  }
+  stock(): Observable<StockRow[]> {
+    return this.http.get<StockRow[]>(`${BASE}/stock`);
   }
   items(q: string): Observable<BillingItem[]> {
     return this.http
