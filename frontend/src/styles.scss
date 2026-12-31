@@ -1,9 +1,9 @@
 @use '@angular/material' as mat;
 
-/* Golden Oak Jewels brand colours (from the logo) */
+/* The firm's colours: BrandService sets them from Settings; these are the neutral ones. */
 :root {
-  --brand-maroon: #762e42;
-  --brand-cream: #f9e7bf;
+  --brand-color: #37474f;
+  --brand-text-color: #ffffff;
 }
 
 html {
@@ -21,11 +21,11 @@ html {
 }
 
 mat-toolbar {
-  --mat-toolbar-container-background-color: var(--brand-maroon);
-  --mat-toolbar-container-text-color: var(--brand-cream);
-  --mat-button-text-label-text-color: var(--brand-cream);
-  --mat-button-outlined-label-text-color: var(--brand-cream);
-  --mat-button-outlined-outline-color: color-mix(in srgb, var(--brand-cream) 55%, transparent);
+  --mat-toolbar-container-background-color: var(--brand-color);
+  --mat-toolbar-container-text-color: var(--brand-text-color);
+  --mat-button-text-label-text-color: var(--brand-text-color);
+  --mat-button-outlined-label-text-color: var(--brand-text-color);
+  --mat-button-outlined-outline-color: color-mix(in srgb, var(--brand-text-color) 55%, transparent);
 }
 
 body {
@@ -109,7 +109,7 @@ input[type='file']:focus-visible,
   border-radius: 4px;
 }
 mat-toolbar :focus-visible {
-  outline-color: var(--brand-cream);
+  outline-color: var(--brand-text-color);
 }
 /* Landmarks and headings take programmatic focus after a route change; they are not controls. */
 main:focus,

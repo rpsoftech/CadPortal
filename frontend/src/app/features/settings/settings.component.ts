@@ -12,7 +12,9 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { toApiError } from '../../core/errors';
 import { AppInfoService } from '../../core/app-info.service';
+import { Brand, BrandService } from '../../core/brand.service';
 import { ExhibitionsApi, WhatsAppTestResult } from '../../core/exhibitions-api';
+import { BrandPicturesComponent } from './brand-pictures.component';
 
 const KIND_LABELS: Record<string, string> = {
   otp: 'Code',
@@ -42,6 +44,9 @@ export interface PortalSettings {
   firm_short_name: string;
   modules: Record<string, boolean>;
   module_list: { key: string; label: string }[];
+  brand: Brand;
+  order_prefix: string;
+  exhibition_order_prefix: string;
 }
 
 /**
@@ -52,6 +57,7 @@ export interface PortalSettings {
 @Component({
   selector: 'app-settings',
   imports: [
+    BrandPicturesComponent,
     DatePipe,
     ReactiveFormsModule,
     RouterLink,
@@ -72,15 +78,45 @@ export interface PortalSettings {
           <h2>Firm</h2>
           <mat-form-field appearance="outline">
             <mat-label>Firm name</mat-label>
-            <input matInput [formControl]="firmName" placeholder="Golden Oak Jewels LLP" />
-            <mat-hint
-              >Printed on job bags, slips and posters. Empty uses Golden Oak Jewels LLP.</mat-hint
-            >
+            <input matInput [formControl]="firmName" />
+            <mat-hint>Printed on job bags, slips, bills and posters; the name of the app.</mat-hint>
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Short name in the top bar</mat-label>
-            <input matInput [formControl]="firmShort" placeholder="Golden Oak" />
-            <mat-hint>Empty uses Golden Oak. The logo picture stays as it is.</mat-hint>
+            <input matInput [formControl]="firmShort" />
+            <mat-hint>Also under the app's icon on a phone. Empty uses the firm name.</mat-hint>
+          </mat-form-field>
+          <div class="row">
+            <label class="colour">
+              <input type="color" [formControl]="brandColor" /> Brand colour
+            </label>
+            <label class="colour">
+              <input type="color" [formControl]="brandText" /> Text on the brand colour
+            </label>
+          </div>
+          <h3>Logos</h3>
+          <p class="muted small">
+            PNG, JPEG or WebP, at most 4 MB. A picture is saved as soon as you pick it.
+          </p>
+          <app-brand-pictures [brand]="pictures() ?? s.brand" (changed)="pictureChanged($event)" />
+
+          <h2>Order numbers</h2>
+          <p class="muted small">
+            Letters in front of the number of new orders: letters, digits and dashes, not starting
+            with a dash and not ending in a digit. Empty means the number alone. Saved orders keep
+            their number, and the counting goes on.
+          </p>
+          <mat-form-field appearance="outline">
+            <mat-label>Orders</mat-label>
+            <input matInput [formControl]="orderPrefix" maxlength="10" autocomplete="off" />
+            <mat-hint>Looks like {{ sample(orderPrefix.value) }}</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Exhibition orders</mat-label>
+            <input matInput [formControl]="exOrderPrefix" maxlength="10" autocomplete="off" />
+            <mat-hint
+              >Looks like {{ sample(exOrderPrefix.value) }}. Must differ from orders.</mat-hint
+            >
           </mat-form-field>
 
           <h2>Modules</h2>
@@ -312,6 +348,13 @@ export interface PortalSettings {
       flex-direction: column;
       gap: 8px;
     }
+    .colour {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      margin-right: 16px;
+    }
     .left {
       align-self: flex-start;
     }
@@ -338,6 +381,8 @@ export class SettingsComponent {
   private readonly http = inject(HttpClient);
   private readonly snack = inject(MatSnackBar);
   protected readonly busy = signal(false);
+  /** The brand after a picture was changed; until then the settings have it. */
+  protected readonly pictures = signal<Brand | null>(null);
   protected readonly error = signal('');
   protected readonly waUrl = new FormControl('', { nonNullable: true });
   protected readonly waToken = new FormControl('', { nonNullable: true });
@@ -350,6 +395,11 @@ export class SettingsComponent {
   protected readonly staffOtp = new FormControl(false, { nonNullable: true });
   protected readonly firmName = new FormControl('', { nonNullable: true });
   protected readonly firmShort = new FormControl('', { nonNullable: true });
+  protected readonly brandColor = new FormControl('', { nonNullable: true });
+  protected readonly brandText = new FormControl('', { nonNullable: true });
+  protected readonly orderPrefix = new FormControl('', { nonNullable: true });
+  protected readonly exOrderPrefix = new FormControl('', { nonNullable: true });
+  private readonly brand = inject(BrandService);
   /** The module switches as ticked, saved with the rest. */
   protected readonly modules = signal<Record<string, boolean>>({});
   private readonly appInfo = inject(AppInfoService);
@@ -390,6 +440,21 @@ export class SettingsComponent {
     this.firmName.setValue(s.firm_name ?? '');
     this.firmShort.setValue(s.firm_short_name ?? '');
     this.modules.set({ ...(s.modules ?? {}) });
+    this.brandColor.setValue(s.brand.color);
+    this.brandText.setValue(s.brand.text_color);
+    this.orderPrefix.setValue(s.order_prefix);
+    this.exOrderPrefix.setValue(s.exhibition_order_prefix);
+  }
+
+  protected sample(prefix: string): string {
+    return prefix.trim().toUpperCase() + '0001';
+  }
+
+  /** Only the pictures come from the answer: what is typed in the form and not saved yet stays. */
+  protected pictureChanged(b: Brand): void {
+    this.brand.set(b);
+    this.pictures.set(b);
+    this.snack.open('Picture saved', 'OK', { duration: 3000 });
   }
 
   protected moduleOn(key: string): boolean {
@@ -409,6 +474,8 @@ export class SettingsComponent {
         this.settings.set(s);
         this.busy.set(false);
         this.appInfo.reload();
+        this.brand.set(s.brand);
+        this.pictures.set(null);
         this.snack.open('Settings saved', 'OK', { duration: 3000 });
       },
       error: async (e) => {
@@ -423,6 +490,10 @@ export class SettingsComponent {
       firm_name: this.firmName.value.trim(),
       firm_short_name: this.firmShort.value.trim(),
       modules: this.modules(),
+      brand_color: this.brandColor.value,
+      brand_text_color: this.brandText.value,
+      order_prefix: this.orderPrefix.value.trim(),
+      exhibition_order_prefix: this.exOrderPrefix.value.trim(),
       whatsapp_api_url: this.waUrl.value.trim(),
       public_base_url: this.baseUrl.value.trim(),
       otp_template: this.otp.value,

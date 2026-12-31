@@ -57,7 +57,8 @@ func (h *H) appInfo(c *gin.Context) {
 	respond(c, http.StatusOK, out, err)
 }
 
-// useFirmName makes the PDFs print the firm's name from Settings.
-func (h *H) useFirmName() {
-	export.FirmName = func() string { return strings.ToUpper(h.S.FirmName(context.Background())) }
+// paperBrand is the firm's name and logo for a PDF, from Settings.
+func (h *H) paperBrand(ctx context.Context) export.Brand {
+	name, logo := h.S.PaperBrand(ctx)
+	return export.Brand{Name: name, Logo: logo}
 }

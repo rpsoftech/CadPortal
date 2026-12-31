@@ -4881,6 +4881,144 @@
           "response": []
         },
         {
+          "name": "The firm's names, colours and pictures (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/brand",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "brand"
+              ],
+              "query": []
+            },
+            "description": "For every page, before sign-in too. Set on the Settings screen; a fresh install answers a neutral name and no pictures.\n\nResponses: 200: OK",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Web app manifest of the installed app, in the firm's brand (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/brand/manifest.webmanifest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "brand",
+                "manifest.webmanifest"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A picture of the brand as PNG (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/brand/images/{{name}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "brand",
+                "images",
+                "{{name}}"
+              ],
+              "query": [
+                {
+                  "key": "v",
+                  "value": "",
+                  "disabled": true,
+                  "description": "The picture's version; with it the answer may be cached for good"
+                }
+              ]
+            },
+            "description": "The uploaded pictures (404 when there is none) and the app icon in its sizes, which always exist.\n\nResponses: 200: OK; 404: Not found",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Set a picture of the brand (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/brand/{{kind}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "brand",
+                "{{kind}}"
+              ],
+              "query": []
+            },
+            "description": "PNG, JPEG or WebP, at most 4 MB; stored as a smaller PNG. The icon must be square, at least 192 x 192.\n\nResponses: 200: OK; 400: Invalid input; 403: The role may not do this; 404: Not found",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a picture of the brand (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/brand/{{kind}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "brand",
+                "{{kind}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 403: The role may not do this; 404: Not found"
+          },
+          "response": []
+        },
+        {
           "name": "Portal settings (admin)",
           "request": {
             "method": "GET",
@@ -4926,7 +5064,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {}\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {},\n  \"brand_color\": \"#37474f\",\n  \"brand_text_color\": \"#ffffff\",\n  \"order_prefix\": \"ORD-\",\n  \"exhibition_order_prefix\": \"EXO-\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

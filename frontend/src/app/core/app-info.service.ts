@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import { Observable, catchError, map, of, shareReplay } from 'rxjs';
 import { AuthService } from './auth.service';
 
@@ -7,19 +7,15 @@ import { AuthService } from './auth.service';
 export type ModuleKey = 'orders' | 'costing' | 'exhibitions';
 
 export interface AppInfo {
-  firm_name: string;
-  firm_short_name: string;
   modules: Partial<Record<ModuleKey, boolean>>;
 }
 
 const DEFAULT_INFO: AppInfo = {
-  firm_name: 'Golden Oak Jewels LLP',
-  firm_short_name: 'Golden Oak',
   modules: {},
 };
 
 /**
- * The firm's name and which modules are on, from Settings. Read once after sign-in and again after
+ * Which modules are on, from Settings (the firm's name and look: BrandService). Read once after sign-in and again after
  * Settings are saved. Until it arrives (or when it cannot be read) everything shows: the server
  * still refuses a module that is off.
  */
@@ -29,9 +25,6 @@ export class AppInfoService {
   private readonly auth = inject(AuthService);
   private readonly info = signal<AppInfo>(DEFAULT_INFO);
   private loading: Observable<AppInfo> | null = null;
-
-  readonly firmName = computed(() => this.info().firm_name || DEFAULT_INFO.firm_name);
-  readonly firmShort = computed(() => this.info().firm_short_name || DEFAULT_INFO.firm_short_name);
 
   constructor() {
     effect(() => {

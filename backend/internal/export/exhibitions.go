@@ -81,7 +81,7 @@ func placePhotoAt(pdf *fpdf.Fpdf, jpg []byte, x, y, box float64) {
 // position to its photo (missing ones are left blank). A photo line with no design code yet says so,
 // with its notes. qr is the text of the QR code (the
 // order number).
-func RenderExOrderSlip(d service.ExOrderDetail, photos map[int32][]byte, generated string) ([]byte, error) {
+func RenderExOrderSlip(brand Brand, d service.ExOrderDetail, photos map[int32][]byte, generated string) ([]byte, error) {
 	pdf, tr := newExPDF("Order "+d.Number, fmt.Sprintf("%s - %s - printed %s", d.Number, d.ExhibitionName, generated))
 	pdf.AddPage()
 	if err := placeQR(pdf, d.Number, d.Number, tr); err != nil {
@@ -89,7 +89,7 @@ func RenderExOrderSlip(d service.ExOrderDetail, photos map[int32][]byte, generat
 	}
 	pdf.SetXY(15, 15)
 	pdf.SetRightMargin(15 + qrBoxMM + 3)
-	placeJobBagBrand(pdf)
+	placeJobBagBrand(pdf, brand)
 	pdf.SetFont("Helvetica", "B", 18)
 	pdf.CellFormat(0, 9, "ORDER "+tr(d.Number), "", 1, "L", false, 0, "")
 	kv := func(k, v string) {
@@ -173,10 +173,10 @@ func RenderExOrderSlip(d service.ExOrderDetail, photos map[int32][]byte, generat
 
 // RenderExOrdersDay draws the day-end sheet of one exhibition: first the pieces per design and purity
 // over all orders that are not dropped, then every order with its customer and lines.
-func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, generated string) ([]byte, error) {
+func RenderExOrdersDay(brand Brand, exhibition, day string, orders []service.ExOrderDetail, generated string) ([]byte, error) {
 	pdf, tr := newExPDF(exhibition+" orders "+day, fmt.Sprintf("%s - orders of %s - printed %s", exhibition, day, generated))
 	pdf.AddPage()
-	placeJobBagBrand(pdf)
+	placeJobBagBrand(pdf, brand)
 	pdf.SetFont("Helvetica", "B", 16)
 	pdf.CellFormat(0, 9, tr(exhibition+": orders of "+day), "", 1, "L", false, 0, "")
 	live, pieces := 0, int32(0)
@@ -287,10 +287,10 @@ func RenderExOrdersDay(exhibition, day string, orders []service.ExOrderDetail, g
 
 // RenderVisitorPoster draws an A4 sheet for the stall: the exhibition name, a large QR code that opens
 // the visitor form, and the address written out for anyone who cannot scan.
-func RenderVisitorPoster(exhibition, place, dates, link string) ([]byte, error) {
+func RenderVisitorPoster(brand Brand, exhibition, place, dates, link string) ([]byte, error) {
 	pdf, tr := newExPDF(exhibition+" visitor form", exhibition)
 	pdf.AddPage()
-	placeJobBagBrand(pdf)
+	placeJobBagBrand(pdf, brand)
 	pdf.Ln(6)
 	pdf.SetFont("Helvetica", "B", 26)
 	pdf.MultiCell(0, 12, tr(exhibition), "", "C", false)

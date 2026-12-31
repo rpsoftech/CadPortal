@@ -4,7 +4,6 @@ package export
 import (
 	"bytes"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/csv"
 	"fmt"
 	"image/jpeg"
@@ -214,32 +213,32 @@ func placeJobBagPhoto(pdf *fpdf.Fpdf, jpg []byte, y float64) bool {
 	return !pdf.Err()
 }
 
-// CompanyName is the firm's name on job bags, slips and posters until Settings gives another.
-const CompanyName = "GOLDEN OAK JEWELS LLP"
-
-// FirmName gives the name printed next to the logo; the handlers point it at the Settings screen.
-var FirmName = func() string { return CompanyName }
-
-//go:embed assets/logo.png
-var brandLogoPNG []byte
+// Brand is the firm's name and logo on job bags, slips, bills and posters, from the Settings screen.
+type Brand struct {
+	Name string
+	Logo []byte // an 8-bit PNG, or nothing when the firm has none
+}
 
 // placeJobBagBrand draws the logo and company name at the top left and moves the cursor below them.
-// The logo is decoration: if fpdf cannot use it the name is still printed.
-func placeJobBagBrand(pdf *fpdf.Fpdf) {
+// The logo is decoration: without one, or if fpdf cannot use it, the name is still printed.
+func placeJobBagBrand(pdf *fpdf.Fpdf, brand Brand) {
 	const logoH = 14.0
 	x, y := pdf.GetX(), pdf.GetY()
 	opts := fpdf.ImageOptions{ImageType: "PNG"}
-	pdf.RegisterImageOptionsReader("brand-logo", opts, bytes.NewReader(brandLogoPNG))
+	info := pdf.GetImageInfo("brand-logo") // one copy, however many pages show it
+	if info == nil && len(brand.Logo) > 0 {
+		info = pdf.RegisterImageOptionsReader("brand-logo", opts, bytes.NewReader(brand.Logo))
+	}
 	textX := x
 	if pdf.Err() {
 		pdf.ClearError()
-	} else if info := pdf.GetImageInfo("brand-logo"); info != nil {
+	} else if info != nil {
 		w := logoH * info.Width() / info.Height()
 		pdf.ImageOptions("brand-logo", x, y, w, logoH, false, opts, 0, "")
 		textX = x + w + 3
 	}
 	pdf.SetXY(textX, y+logoH/2-3)
 	pdf.SetFont("Helvetica", "B", 11)
-	pdf.CellFormat(0, 6, FirmName(), "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 6, strings.ToUpper(brand.Name), "", 1, "L", false, 0, "")
 	pdf.SetXY(x, y+logoH+4)
 }

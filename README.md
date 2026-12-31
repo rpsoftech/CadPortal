@@ -621,6 +621,33 @@ Admins maintain the reference data under **Master data** (no API calls needed):
 - **Categories and tags:** names, category code prefixes, and deactivating tags. Type a prefix
   straight into the table; it saves when you leave the field.
 
+### The firm's brand
+
+The portal names no firm by itself. An admin sets the brand under **Settings, Firm**, and it shows at once on
+every page (before sign-in too), in the installed app and on every new PDF:
+
+- the full name and the short name,
+- two colours: the top bar and the text on it (the server refuses a pair that cannot be read),
+- four pictures: the logo on paper, the logo on the sign-in page, the small logo in the top bar, and the app icon
+  (square, at least 192 x 192).
+
+With nothing set, the portal says "CAD Portal" and prints no logo. The pictures are kept in the database, so they are
+in every backup. Each firm runs on its own server and database. Phones that installed the app before a change take the
+new name and icon when the phone checks the app again, which can take some days, or when the app is installed again.
+
+`scripts/brand_guard.sh` (run in CI) fails when a firm's name is found in the shipped code.
+
+**Upgrading Golden Oak's own server to the first version with this:** its name and logos used to be in the code, so right
+after the upgrade enter them once: names, colours and pictures are in `docs/brands/golden-oak`. Until then, slips
+print "CAD PORTAL" and no logo. Leave that folder out when the code is handed to another firm.
+
+### Letters in front of order numbers
+
+**Settings, Order numbers** sets the letters for new orders (`ORD-` at first) and for exhibition orders (`EXO-`): up to 10
+letters, digits and dashes, not ending in a digit. Empty means the number alone. Saved orders keep their number, and
+the counting goes on without a gap. The two kinds count separately, so they can never use the same letters, not even
+ones the other kind used before.
+
 ### First-time setup
 
 A fresh installation has the alloys and their specific gravities but none of your business

@@ -98,7 +98,7 @@ server {
     # The installed app's service worker and its file list must always be checked with the server, so a new
     # deploy reaches every phone (they have no content hash in their names). The worker fetches photos and
     # video from the object store on the page's behalf, so its own policy allows those addresses for fetches.
-    location ~ ^/(?:ngsw-worker\.js|safety-worker\.js|worker-basic\.min\.js|ngsw\.json|manifest\.webmanifest)$ {
+    location ~ ^/(?:ngsw-worker\.js|safety-worker\.js|worker-basic\.min\.js|ngsw\.json)$ {
         try_files $uri =404;
         set $csp $csp_worker;
         add_header Cache-Control "no-cache";

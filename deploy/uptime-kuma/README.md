@@ -13,7 +13,7 @@ git clone https://github.com/rpsoftech/CadPortal.git && cd CadPortal/deploy/upti
 docker compose up -d
 ```
 
-Make a DNS record, for example `status.goldenoakjewels.in`, that points to this server. Install Caddy, put the block
+Make a DNS record, for example `status.example.com`, that points to this server. Install Caddy, put the block
 from `Caddyfile.example` in its Caddyfile with your name, and reload it. Open the address and **create the admin user
 at once**: the first visitor becomes the admin.
 

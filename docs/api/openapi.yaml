@@ -2682,6 +2682,79 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/AppInfo"}
         "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v1/brand:
+    get:
+      tags: [Exhibitions]
+      summary: "The firm's names, colours and pictures (public)"
+      description: "For every page, before sign-in too. Set on the Settings screen; a fresh install answers a neutral name and no pictures."
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Brand"}
+  /api/v1/brand/manifest.webmanifest:
+    get:
+      tags: [Exhibitions]
+      summary: "Web app manifest of the installed app, in the firm's brand (public)"
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/manifest+json:
+              schema: {type: object}
+  /api/v1/brand/images/{name}:
+    get:
+      tags: [Exhibitions]
+      summary: "A picture of the brand as PNG (public)"
+      description: "The uploaded pictures (404 when there is none) and the app icon in its sizes, which always exist."
+      security: []
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string, enum: [paper.png, logo.png, mark.png, icon.png, icon-32.png, icon-180.png, icon-192.png, icon-512.png, icon-maskable-512.png]}, example: icon-192.png}
+        - {name: v, in: query, schema: {type: string}, description: "The picture's version; with it the answer may be cached for good"}
+      responses:
+        "200":
+          description: OK
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/settings/brand/{kind}:
+    put:
+      tags: [Exhibitions]
+      summary: "Set a picture of the brand (admin)"
+      description: "PNG, JPEG or WebP, at most 4 MB; stored as a smaller PNG. The icon must be square, at least 192 x 192."
+      parameters:
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [paper, logo, mark, icon]}, example: logo, description: "paper: beside the name on PDFs; logo: sign-in page; mark: top bar; icon: app and browser tab"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {type: object, required: [file], properties: {file: {type: string, format: binary}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Brand"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      tags: [Exhibitions]
+      summary: "Remove a picture of the brand (admin)"
+      parameters:
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [paper, logo, mark, icon]}, example: logo, description: "paper: beside the name on PDFs; logo: sign-in page; mark: top bar; icon: app and browser tab"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Brand"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/settings:
     get:
       tags: [Exhibitions]
@@ -2714,9 +2787,13 @@ paths:
                 contact_numbers: {type: string}
                 send_interval_seconds: {type: integer, description: "0 resets to the default (20)"}
                 staff_otp_required: {type: boolean, description: "Staff must check a new customer's number with a WhatsApp code (no save without it)"}
-                firm_name: {type: string, description: "The firm's full name, printed on job bags, slips and posters; empty uses Golden Oak Jewels LLP"}
-                firm_short_name: {type: string, description: "The short name in the top bar; empty uses Golden Oak"}
+                firm_name: {type: string, description: "The firm's full name, printed on job bags, slips and posters; empty uses the neutral name CAD Portal"}
+                firm_short_name: {type: string, description: "The short name in the top bar and on phones; empty uses the full name"}
                 modules: {type: object, additionalProperties: {type: boolean}, description: "Module key to on (true) or off (false): orders, costing, exhibitions. A module left out keeps its switch. Designs, master data, users and settings are always on."}
+                brand_color: {type: string, example: "#37474f", description: "Top bar and app colour; empty goes back to the neutral one. The pair needs a contrast of at least 4.5."}
+                brand_text_color: {type: string, example: "#ffffff", description: "Text on the brand colour"}
+                order_prefix: {type: string, maxLength: 10, example: "ORD-", description: "Letters in front of new order numbers: letters, digits and dashes, not starting with a dash or ending in a digit, stored in capitals. An empty string means numbers without letters. Saved orders keep their number and the running number goes on."}
+                exhibition_order_prefix: {type: string, maxLength: 10, example: "EXO-", description: "The same for exhibition orders. The two kinds may never use the same letters, not even ones the other kind used before."}
       responses:
         "200":
           description: OK
@@ -4346,11 +4423,27 @@ components:
         firm_short_name: {type: string}
         modules: {type: object, additionalProperties: {type: boolean}}
         module_list: {type: array, items: {type: object, properties: {key: {type: string}, label: {type: string}}}}
+        brand: {$ref: "#/components/schemas/Brand"}
+        order_prefix: {type: string, example: "ORD-", description: "As it applies to new orders; empty means no letters"}
+        exhibition_order_prefix: {type: string, example: "EXO-"}
+    Brand:
+      type: object
+      description: "A picture's address is empty when none is set. It carries the picture's version, so it may be cached for good."
+      properties:
+        firm_name: {type: string, example: "Silver Line Exports"}
+        firm_short_name: {type: string, example: "Silver Line"}
+        color: {type: string, example: "#37474f"}
+        text_color: {type: string, example: "#ffffff"}
+        paper_url: {type: string}
+        logo_url: {type: string, example: "/api/v1/brand/images/logo.png?v=0a1b2c3d4e5f"}
+        mark_url: {type: string}
+        icon_url: {type: string}
     AppInfo:
       type: object
+      description: "The web app reads the names from GET /brand; they stay here for installed apps of an earlier version."
       properties:
-        firm_name: {type: string, example: "Golden Oak Jewels LLP"}
-        firm_short_name: {type: string, example: "Golden Oak"}
+        firm_name: {type: string, example: "Silver Line Exports"}
+        firm_short_name: {type: string, example: "Silver Line"}
         modules: {type: object, additionalProperties: {type: boolean}, example: {orders: true, costing: true, exhibitions: true}}
     CustomerInput:
       type: object

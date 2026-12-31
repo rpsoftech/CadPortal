@@ -285,7 +285,7 @@ func TestOrderNumbersAreGapFreeUnderConcurrency(t *testing.T) {
 	wg.Wait()
 	sort.Strings(nums)
 	for i, got := range nums {
-		if want := FormatOrderNumber(int32(i + 1)); got != want {
+		if want := formatOrderNumber(DefaultOrderPrefix, int32(i+1)); got != want {
 			t.Fatalf("numbers = %v (want ORD-0001..ORD-0020, no repeats, no gaps)", nums)
 		}
 	}

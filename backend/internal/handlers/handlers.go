@@ -79,7 +79,12 @@ func (h *H) Register(r *gin.Engine) {
 	// (modules.go) close the routes of a module turned off in Settings.
 	v1 := r.Group("/api/v1", h.audit(), h.moduleGate())
 	v1.GET("/app-info", signedIn, h.appInfo)
-	h.useFirmName()
+	// The brand is shown before sign-in too: the sign-in page, visitor pages and the installed app.
+	v1.GET("/brand", h.brand)
+	v1.GET("/brand/manifest.webmanifest", h.brandManifest)
+	v1.GET("/brand/images/:name", h.brandImage)
+	v1.PUT("/settings/brand/:kind", admin, h.setBrandImage)
+	v1.DELETE("/settings/brand/:kind", admin, h.clearBrandImage)
 
 	// Audit log (admin only)
 	v1.GET("/audit", admin, h.listAudit)
@@ -874,7 +879,7 @@ func (h *H) jobBagPDF(c *gin.Context) {
 		return
 	}
 	auditNote(c, "variation", idStr(in.VariationID), fmt.Sprintf("%s %s %s", jb.VariationCode, in.MetalCode, in.StoneCode))
-	pdf, err := export.RenderJobBagPDF(jb)
+	pdf, err := export.RenderJobBagPDF(h.paperBrand(c), jb)
 	if err != nil {
 		fail(c, err)
 		return
@@ -1012,7 +1017,7 @@ func (h *H) jobBagsPDF(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	b := export.NewJobBagsPDF(fmt.Sprintf("%d job bags", len(bags)))
+	b := export.NewJobBagsPDF(h.paperBrand(c), fmt.Sprintf("%d job bags", len(bags)))
 	for _, jb := range bags {
 		jb.Photo = h.S.JobBagPhoto(c, jb) // one photo at a time; the PDF keeps each distinct photo once
 		if err := b.AddBag(jb); err != nil {

@@ -49,9 +49,6 @@ func validOrderStatus(s string) bool {
 	return false
 }
 
-// FormatOrderNumber builds ORD-0001; the number grows past four digits rather than being cut.
-func FormatOrderNumber(seq int32) string { return fmt.Sprintf("ORD-%04d", seq) }
-
 // ---------- Snapshot ----------
 
 // FileSnapshot fingerprints a CAD file as it was. Storage keys are deliberately not here.
@@ -399,12 +396,12 @@ func (s *Service) storeOrder(ctx context.Context, p CreateOrderParams, criteria 
 	err = s.inTx(ctx, func(q *db.Queries) error {
 		// The counter row stays locked until commit: concurrent creators queue, and a failure below
 		// rolls the number back, so there are no gaps.
-		seq, err := q.NextOrderNumber(ctx)
+		seq, number, err := nextOrderNumber(ctx, q)
 		if err != nil {
 			return err
 		}
 		arg := db.InsertOrderParams{
-			Seq: seq, Number: FormatOrderNumber(seq), Name: p.Name, Notes: p.Notes, DueDate: due, Status: status,
+			Seq: seq, Number: number, Name: p.Name, Notes: p.Notes, DueDate: due, Status: status,
 			MetalCode: p.MetalCode, StoneCode: p.StoneCode, Criteria: criteria,
 		}
 		if p.UserID != 0 {

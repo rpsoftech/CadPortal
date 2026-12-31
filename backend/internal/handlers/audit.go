@@ -27,6 +27,9 @@ type auditRoute struct {
 // is missing here is still recorded, under "<method> <path>", so a new endpoint is never
 // silently unaudited. Request bodies are never recorded.
 var auditRoutes = map[string]auditRoute{
+	"PUT /api/v1/settings/brand/:kind":    {action: "settings.brand_image", entity: "settings", idParam: "kind"},
+	"DELETE /api/v1/settings/brand/:kind": {action: "settings.brand_image_remove", entity: "settings", idParam: "kind"},
+
 	"POST /api/v1/auth/login":           {skip: true}, // recorded by the login handler (it knows the email)
 	"POST /api/v1/auth/change-password": {action: "auth.password_change", entity: "user"},
 	"POST /api/v1/auth/logout":          {action: "auth.logout", entity: "user"},

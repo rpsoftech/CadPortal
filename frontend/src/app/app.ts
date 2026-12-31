@@ -9,6 +9,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter } from 'rxjs';
 import { AppInfoService } from './core/app-info.service';
 import { AuthService } from './core/auth.service';
+import { BrandService } from './core/brand.service';
 import { AppUpdateService } from './core/app-update.service';
 import { IdleService } from './core/idle.service';
 import { SessionRenewService } from './core/session-renew.service';
@@ -26,9 +27,11 @@ export function pagePath(url: string): string {
     <a class="skip-link" href="#main" (click)="skipToContent($event)">Skip to content</a>
     <header>
       <mat-toolbar>
-        <a routerLink="/" class="brand" [attr.aria-label]="appInfo.firmName() + ', home'">
-          <img src="brand/mark-cream.png" alt="" class="brand-mark" />
-          <span>{{ appInfo.firmShort() }}</span>
+        <a routerLink="/" class="brand" [attr.aria-label]="brand.name() + ', home'">
+          @if (brand.mark(); as src) {
+            <img [src]="src" alt="" class="brand-mark" />
+          }
+          <span [class.with-mark]="brand.mark()">{{ brand.shortName() }}</span>
         </a>
         @if (auth.user(); as u) {
           <nav class="links" aria-label="Main">
@@ -146,7 +149,7 @@ export function pagePath(url: string): string {
     }
     /* The smallest phones: the name would push the bar past the screen, so the brand shows only its mark. */
     @media (max-width: 400px) {
-      .brand span {
+      .brand .with-mark {
         display: none;
       }
       .account {
@@ -174,6 +177,7 @@ export function pagePath(url: string): string {
 export class App {
   protected readonly auth = inject(AuthService);
   protected readonly appInfo = inject(AppInfoService);
+  protected readonly brand = inject(BrandService);
   private readonly router = inject(Router);
   private readonly title = inject(Title);
   private readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
@@ -189,6 +193,7 @@ export class App {
   private readonly injector = inject(Injector);
 
   constructor() {
+    this.brand.load();
     // Orders kept on a stall phone without internet are sent from any screen. The sender is loaded only
     // for stall staff once signed in, so it stays out of the first download.
     let phoneOrders = false;

@@ -35,18 +35,19 @@ type ModuleInfo struct {
 	Label string `json:"label"`
 }
 
-// The firm's name until Settings gives another (Keyur, Dec 26: editable from Settings).
+// The name until Settings gives the firm's own. It names no firm: the portal is sold to several.
 const (
-	DefaultFirmName  = "Golden Oak Jewels LLP"
-	DefaultFirmShort = "Golden Oak"
-	maxFirmName      = 80
-	maxFirmShort     = 30
+	DefaultFirmName = "CAD Portal"
+	maxFirmName     = 80
+	maxFirmShort    = 30
 )
 
 const (
 	settingFirmName   = "firm_name"
 	settingFirmShort  = "firm_short_name"
 	settingModulesOff = "modules_off"
+	settingBrandColor = "brand_color"
+	settingBrandText  = "brand_text_color"
 )
 
 // AppInfo is what every signed-in screen needs: the firm's name and which modules are on.
@@ -62,33 +63,45 @@ type appInfoCache struct {
 	mu   sync.Mutex
 	at   time.Time
 	info AppInfo
+	// brand is read with it: every page asks for it, also before sign-in.
+	brand Brand
 }
 
 const appInfoTTL = 5 * time.Second
 
 // AppInfo reads the firm's name and the module switches.
 func (s *Service) AppInfo(ctx context.Context) (AppInfo, error) {
+	info, _, err := s.appState(ctx)
+	return info, err
+}
+
+// Brand reads the firm's names, colours and pictures.
+func (s *Service) Brand(ctx context.Context) (Brand, error) {
+	_, b, err := s.appState(ctx)
+	return b, err
+}
+
+func (s *Service) appState(ctx context.Context) (AppInfo, Brand, error) {
 	s.info.mu.Lock()
 	defer s.info.mu.Unlock()
 	if !s.info.at.IsZero() && time.Since(s.info.at) < appInfoTTL {
-		return s.info.info, nil
+		return s.info.info, s.info.brand, nil
 	}
 	st, err := s.loadSettings(ctx)
 	if err != nil {
-		return AppInfo{}, err
+		return AppInfo{}, Brand{}, err
 	}
-	info := AppInfo{FirmName: st.firmName, FirmShort: st.firmShort, Modules: map[string]bool{}}
-	if info.FirmName == "" {
-		info.FirmName = DefaultFirmName
+	images, err := s.Q.ListBrandImages(ctx)
+	if err != nil {
+		return AppInfo{}, Brand{}, mapErr(err)
 	}
-	if info.FirmShort == "" {
-		info.FirmShort = DefaultFirmShort
-	}
+	brand := brandFrom(st, images)
+	info := AppInfo{FirmName: brand.FirmName, FirmShort: brand.FirmShort, Modules: map[string]bool{}}
 	for _, m := range Modules {
 		info.Modules[m.Key] = !slices.Contains(st.modulesOff, m.Key)
 	}
-	s.info.info, s.info.at = info, time.Now()
-	return info, nil
+	s.info.info, s.info.brand, s.info.at = info, brand, time.Now()
+	return info, brand, nil
 }
 
 func (s *Service) forgetAppInfo() {
@@ -152,6 +165,27 @@ func saveAppSettings(ctx context.Context, q *db.Queries, in SettingsInput, by pg
 			return invalid("the short name is at most %d characters", maxFirmShort)
 		}
 		if err := set(settingFirmShort, v); err != nil {
+			return err
+		}
+	}
+	if in.BrandColor != nil || in.BrandTextColor != nil {
+		st, err := readSettings(ctx, q)
+		if err != nil {
+			return err
+		}
+		if in.BrandColor != nil {
+			st.brandColor = strings.ToLower(strings.TrimSpace(*in.BrandColor))
+		}
+		if in.BrandTextColor != nil {
+			st.brandText = strings.ToLower(strings.TrimSpace(*in.BrandTextColor))
+		}
+		if err := checkBrandColors(st.brandColor, st.brandText); err != nil {
+			return err
+		}
+		if err := set(settingBrandColor, st.brandColor); err != nil {
+			return err
+		}
+		if err := set(settingBrandText, st.brandText); err != nil {
 			return err
 		}
 	}
