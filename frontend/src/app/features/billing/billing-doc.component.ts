@@ -220,17 +220,12 @@ const UNANSWERED = [0, 502, 504];
                     </mat-select>
                     <mat-error>{{ g.controls.category_id.errors?.['msg'] }}</mat-error>
                   </mat-form-field>
-                  <mat-form-field appearance="outline" class="num" subscriptSizing="dynamic">
-                    <mat-label>Pieces</mat-label>
-                    <input
-                      matInput
-                      formControlName="pieces"
-                      inputmode="numeric"
-                      autocomplete="off"
-                    />
-                    <mat-error>{{ g.controls.pieces.errors?.['msg'] }}</mat-error>
-                  </mat-form-field>
                 }
+                <mat-form-field appearance="outline" class="num" subscriptSizing="dynamic">
+                  <mat-label>Pieces</mat-label>
+                  <input matInput formControlName="pieces" inputmode="numeric" autocomplete="off" />
+                  <mat-error>{{ g.controls.pieces.errors?.['msg'] }}</mat-error>
+                </mat-form-field>
                 <mat-form-field appearance="outline" class="num" subscriptSizing="dynamic">
                   <mat-label>{{ g.controls.lock.value ? 'Purity (locked)' : 'Purity' }}</mat-label>
                   <input
