@@ -40,6 +40,9 @@ export function pagePath(url: string): string {
               <a matButton routerLink="/exhibitions">Exhibitions</a>
               <a matButton routerLink="/customers">Customers</a>
             }
+            @if (auth.canStall()) {
+              <a matButton routerLink="/billing">Billing</a>
+            }
             @if (auth.canEdit()) {
               @if (appInfo.on('costing')) {
                 <a matButton routerLink="/costing-sheets">Costing sheets</a>
@@ -63,6 +66,9 @@ export function pagePath(url: string): string {
             @if (auth.canStall() && appInfo.on('exhibitions')) {
               <a mat-menu-item routerLink="/exhibitions">Exhibitions</a>
               <a mat-menu-item routerLink="/customers">Customers</a>
+            }
+            @if (auth.canStall()) {
+              <a mat-menu-item routerLink="/billing">Billing</a>
             }
             @if (auth.canEdit()) {
               @if (appInfo.on('costing')) {
@@ -148,7 +154,7 @@ export function pagePath(url: string): string {
         max-width: 48vw;
       }
     }
-    @media (max-width: 1100px) {
+    @media (max-width: 1200px) {
       .links {
         display: none;
       }

@@ -37,6 +37,8 @@ tags:
   - name: Undo
   - name: Exports
   - name: Orders
+  - name: Billing
+    description: Estimate slips for sale, purchase and opening stock. Admin and designer; reception for kind `sale` only (403 on the others, and its list holds bills only). Not tax invoices.
   - name: Downloads
   - name: Costing
   - name: Backups
@@ -3205,6 +3207,218 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {error: {type: string}, unknown_codes: {type: array, items: {type: string}}}}
+  /api/v1/billing/docs:
+    get:
+      tags: [Billing]
+      summary: "List estimate slips, newest first, with totals and without lines (admin, designer; reception for bills only)"
+      parameters:
+        - {name: kind, in: query, schema: {$ref: "#/components/schemas/BillingKind"}}
+        - {name: q, in: query, description: "Text search on number, party name, mobile or notes", schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [active, cancelled]}}
+        - {name: limit, in: query, description: "Default 50, max 200", schema: {type: integer, minimum: 1, maximum: 200}}
+        - {$ref: "#/components/parameters/Offset"}
+      responses:
+        "200":
+          description: Documents
+          headers:
+            X-Total-Count: {$ref: "#/components/headers/TotalCount"}
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/BillingSummary"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Billing]
+      summary: "Create a sale, purchase or opening stock document (admin, designer; reception for bills only)"
+      description: |
+        An estimate slip, not a tax invoice: no tax anywhere. Numbers are per kind and gap-free (`EST-0001`,
+        `PUR-0001`, `OPN-0001`). The server computes fine weight and labour of every line and ignores any
+        `fine_g` or `labour_rs` sent. Percent labour: fine = net x (touch + wastage + labour) / 100. Fine labour:
+        fine = net x (touch + wastage) / 100 + labour grams. Per gram: rupees = net x labour. Fixed: rupees =
+        labour. Each line is rounded once, half away from zero (fine 3 dp, rupees 2 dp); totals are the sums of
+        the rounded lines. A design locked to an alloy takes only that purity (empty is filled in).
+
+        Send a fresh `client_ref` with each new document: if the answer is lost, sending the same request again
+        returns the document already made (200) instead of a second one. That holds even when what is sent differs
+        from it: on a 200, compare the answer and send a change with PUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/BillingBody"
+                - type: object
+                  required: [kind]
+                  properties:
+                    kind: {$ref: "#/components/schemas/BillingKind"}
+                    client_ref: {type: string, minLength: 1, maxLength: 64, pattern: "^[A-Za-z0-9-]+$", description: Optional. Names this create so a resend does not make a second document}
+            example:
+              kind: sale
+              client_ref: 7b0c2c1e-4a2f-4f0d-9a1e-2f5c8d0b1a11
+              party_name: Mehta Jewellers
+              lines:
+                - {item_name: Ring, metal: gold, purity: 22KY, gross_weight_g: "101", net_weight_g: "100", touch: "91.6", wastage_pct: "3", labour_type: per_gram, labour_value: "50"}
+      responses:
+        "200":
+          description: This client_ref was already used; the document it made
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BillingDoc"}
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BillingDoc"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "422": {$ref: "#/components/responses/UnknownDesigns"}
+  /api/v1/billing/docs/{id}:
+    get:
+      tags: [Billing]
+      summary: "One document with its lines (admin, designer; reception for bills only)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: Document
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BillingDoc"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      tags: [Billing]
+      summary: "Replace the header and lines (admin, designer; reception for bills only)"
+      description: |
+        Kind and number never change. Send `updated_at` as read: if the document changed since, the answer is 409.
+        A cancelled document cannot be edited (409). A design deleted after it was billed stays on the document.
+        A line with the same design and purity as before keeps them even if the design is locked to an alloy
+        since. With the same `customer_id`, the stored party name and mobile are kept.
+        An empty `doc_date` keeps the stored date.
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/BillingBody"
+                - type: object
+                  required: [updated_at]
+                  properties:
+                    updated_at: {type: string, format: date-time}
+            example:
+              updated_at: "2026-12-30T10:00:00.123456Z"
+              party_name: Mehta Jewellers
+              lines:
+                - {item_name: Ring, metal: gold, gross_weight_g: "101", net_weight_g: "100", touch: "91.6", labour_type: fixed, labour_value: "1500"}
+      responses:
+        "200":
+          description: Document
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BillingDoc"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "422": {$ref: "#/components/responses/UnknownDesigns"}
+  /api/v1/billing/docs/{id}/status:
+    post:
+      tags: [Billing]
+      summary: "Cancel a document or bring it back (admin, designer; reception for bills only)"
+      description: |
+        Documents are never deleted. Send `updated_at` as read: if the document changed since, the answer is 409.
+        Setting the status it already has changes nothing.
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, updated_at]
+              properties:
+                status: {type: string, enum: [active, cancelled]}
+                updated_at: {type: string, format: date-time}
+            example: {status: cancelled, updated_at: "2026-12-30T10:00:00.123456Z"}
+      responses:
+        "200":
+          description: Document
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BillingDoc"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/billing/docs/{id}/slip.pdf:
+    get:
+      tags: [Billing]
+      summary: "Printable estimate slip (admin, designer; reception for bills only)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: PDF, shown inline
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/billing/items:
+    get:
+      tags: [Billing]
+      summary: "Up to 10 designs for the item box (admin, designer; reception for bills only)"
+      parameters:
+        - {name: q, in: query, description: "Part of a code or name; codes that start with it come first", schema: {type: string}}
+      responses:
+        "200":
+          description: Designs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code: {type: string}
+                    name: {type: string}
+                    category_id: {type: integer, format: int64}
+                    locked_alloy: {type: string, description: Empty when any alloy may be picked}
+                    earlier_code: {type: string, description: "The design's earlier number, when q is exactly that; else empty"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/billing/stock:
+    get:
+      tags: [Billing]
+      summary: "Stock balance per item (admin, designer)"
+      description: "Opening stock + purchases - bills, active documents only, per design (or typed item name), metal and purity. Below zero means more was billed than was put in."
+      responses:
+        "200":
+          description: One row per item
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    design_code: {type: string, description: Empty for an item typed by name}
+                    item_name: {type: string}
+                    metal: {type: string, enum: [gold, silver]}
+                    purity: {type: string}
+                    pieces: {type: integer, format: int64}
+                    lines_without_pieces: {type: integer, description: "Lines that gave no pieces; above 0 the pieces cannot be trusted"}
+                    gross_weight_g: {type: string}
+                    net_weight_g: {type: string}
+                    fine_g: {type: string, description: "Net x (touch + wastage) / 100, without labour"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3305,6 +3519,15 @@ components:
                     variation_code: {type: string}
                     message: {type: string}
                     missing: {type: array, items: {$ref: "#/components/schemas/MissingPair"}}
+    UnknownDesigns:
+      description: Design codes that match no design (all listed, nothing is saved)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: {type: string}
+              unknown_codes: {type: array, items: {type: string}}
     StorageOff:
       description: File storage is not configured
       content:
@@ -4235,3 +4458,75 @@ components:
         status: {type: string, enum: [queued, sent, failed, skipped]}
         error: {type: string, description: "The WhatsApp server's reason when it failed"}
         sent_at: {type: string, format: date-time}
+    BillingKind:
+      type: string
+      enum: [sale, purchase, opening]
+    BillingLineInput:
+      type: object
+      required: [metal, gross_weight_g, net_weight_g, touch, labour_type]
+      properties:
+        design_code: {type: string, description: Optional. A known design gives the line its code and category}
+        item_name: {type: string, maxLength: 200, description: "Required; when empty, the design's name, or on opening stock the category name"}
+        category_id: {type: integer, format: int64, nullable: true, description: Required on opening stock}
+        pieces: {type: integer, minimum: 1, nullable: true, description: Required on opening stock}
+        purity: {type: string, maxLength: 20, example: 22KY}
+        metal: {type: string, enum: [gold, silver]}
+        gross_weight_g: {type: string, description: "More than 0, at most 3 decimals"}
+        net_weight_g: {type: string, description: "More than 0 and not above gross, at most 3 decimals"}
+        touch: {type: string, description: "Percent, more than 0 and at most 100", example: "91.6"}
+        wastage_pct: {type: string, description: "Percent, 0 to 100, default 0"}
+        labour_type: {type: string, enum: [per_gram, fine, percent, fixed]}
+        labour_value: {type: string, description: "Default 0. At most 2 decimals for rupee types, 3 otherwise"}
+    BillingLine:
+      allOf:
+        - $ref: "#/components/schemas/BillingLineInput"
+        - type: object
+          properties:
+            position: {type: integer, description: Serial number}
+            category_name: {type: string}
+            fine_g: {type: string}
+            labour_rs: {type: string}
+    BillingBody:
+      type: object
+      required: [lines]
+      properties:
+        doc_date: {type: string, format: date, description: "Default today (EXHIBITION_TZ)"}
+        customer_id: {type: integer, format: int64, nullable: true, description: The customer's name and mobile are copied onto the document}
+        party_name: {type: string, maxLength: 200, description: "Required on sale and purchase without a customer_id; ignored on opening stock"}
+        party_mobile: {type: string, maxLength: 30}
+        notes: {type: string, maxLength: 2000}
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: {$ref: "#/components/schemas/BillingLineInput"}
+    BillingSummary:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        kind: {$ref: "#/components/schemas/BillingKind"}
+        number: {type: string, example: EST-0001}
+        doc_date: {type: string, format: date}
+        customer_id: {type: integer, format: int64, nullable: true}
+        party_name: {type: string}
+        party_mobile: {type: string}
+        notes: {type: string}
+        status: {type: string, enum: [active, cancelled]}
+        created_by_name: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        totals:
+          type: object
+          properties:
+            gross_weight_g: {type: string}
+            net_weight_g: {type: string}
+            pieces: {type: integer}
+            fine_gold_g: {type: string}
+            fine_silver_g: {type: string}
+            labour_rs: {type: string}
+    BillingDoc:
+      allOf:
+        - $ref: "#/components/schemas/BillingSummary"
+        - type: object
+          properties:
+            lines: {type: array, items: {$ref: "#/components/schemas/BillingLine"}}

@@ -272,6 +272,31 @@ for (const scheme of SCHEMES) {
         await s.scan('costing sheet: re-cost form');
       }
 
+      // billing: the list, a new entry with its lists and errors, and a saved bill
+      await s.go('/billing', 'billing list');
+      await s.go('/billing/new/sale', 'new bill');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await s.scan('new bill: errors');
+      await s.go('/billing/new/opening', 'new opening stock');
+      await s.overlay('opening stock: category list', async () => {
+        // by keyboard: the empty field's label sits over the middle of the narrow box
+        await page.getByRole('combobox', { name: 'Category' }).press('Enter');
+        await page.getByRole('option').first().waitFor();
+      });
+      await s.go('/billing/stock', 'billing stock');
+      // its own bill, so the saved page is always scanned
+      await page.goto('/billing/new/sale');
+      await page.getByLabel('Party name').fill('Accessibility');
+      const line = page.getByRole('group', { name: 'Line 1', exact: true });
+      await line.getByRole('combobox', { name: 'Item', exact: true }).fill('Chain');
+      await line.getByLabel('Gross g').fill('10');
+      await line.getByLabel('Net g').fill('10');
+      await line.getByLabel('Touch %').fill('91.6');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Print slip' })).toBeVisible();
+      await s.scan('bill');
+      await s.go('/billing', 'billing list again');
+
       // the rest
       await s.go('/removed', 'removed');
       await s.go('/audit', 'audit log');
