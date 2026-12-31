@@ -2881,6 +2881,28 @@
             "description": "Responses: 200: Designs; 400: Invalid input; 403: The role may not do this"
           },
           "response": []
+        },
+        {
+          "name": "Stock balance per item (admin, designer)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/stock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "stock"
+              ],
+              "query": []
+            },
+            "description": "Opening stock + purchases - bills, active documents only, per design (or typed item name), metal and purity. Below zero means more was billed than was put in.\n\nResponses: 200: One row per item; 403: The role may not do this"
+          },
+          "response": []
         }
       ]
     },

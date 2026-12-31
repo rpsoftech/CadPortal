@@ -184,6 +184,13 @@ export const routes: Routes = [
           import('./features/billing/billing-doc.component').then((m) => m.BillingDocComponent),
       },
       {
+        path: 'billing/stock', // before billing/:id
+        title: 'Stock',
+        canActivate: [roleGuard('admin', 'designer')],
+        loadComponent: () =>
+          import('./features/billing/billing-stock.component').then((m) => m.BillingStockComponent),
+      },
+      {
         path: 'billing/:id',
         title: 'Billing entry',
         canActivate: [stallRoles],
