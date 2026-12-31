@@ -28,6 +28,15 @@ type Engine struct {
 
 	hooksOnce, adminOnce sync.Once
 	hooks, admin         http.Handler
+	slotsOnce            sync.Once
+	apiSlots             chan struct{}
+}
+
+const maxAPICalls = 4 // API steps that may wait on an outside server at the same time
+
+func (e *Engine) slots() chan struct{} {
+	e.slotsOnce.Do(func() { e.apiSlots = make(chan struct{}, maxAPICalls) })
+	return e.apiSlots
 }
 
 func (e *Engine) pool() *pgxpool.Pool { return e.Pool }
@@ -253,6 +262,7 @@ type way struct {
 	node    string
 	restart bool
 	test    bool
+	code    bool // by a flow's code, not a pattern or any message
 }
 
 func wordMatch(text, code string) bool {
@@ -305,14 +315,14 @@ func (e *Engine) findWay(ctx context.Context, tx pgx.Tx, num, text string, now t
 				return false
 			}
 			if pass == "code" && match("code", f.TriggerCode) {
-				return &way{flow: f, node: f.Graph.Start, restart: true, test: test}, nil
+				return &way{flow: f, node: f.Graph.Start, restart: true, test: test, code: true}, nil
 			}
 			if pass == "regex" && f.TriggerPattern != "" && match("regex", f.TriggerPattern) {
 				return &way{flow: f, node: f.Graph.Start, restart: true, test: test}, nil
 			}
 			for _, en := range f.Graph.Entries {
 				if en.Match == pass && match(en.Match, en.Value) {
-					return &way{flow: f, node: en.Node, restart: en.Restart, test: test}, nil
+					return &way{flow: f, node: en.Node, restart: en.Restart, test: test, code: pass == "code"}, nil
 				}
 			}
 		}
@@ -472,11 +482,14 @@ func (r *run) incoming() (string, error) {
 		return "opted_out", r.stop()
 	}
 	if conv != nil && conv.Status == "paused" {
-		return "paused", nil // staff have this chat
+		return "paused", r.finish() // staff have this chat; saved, so it counts as in use
 	}
 	w, err := r.e.findWay(r.ctx, r.tx, r.number, r.text, r.now, conv != nil)
 	if err != nil {
 		return "", err
+	}
+	if w != nil && r.optOut && !w.code {
+		w = nil // after STOP only a flow's code starts the messages again
 	}
 	if w != nil && !(conv != nil && conv.FlowID == w.flow.ID && !w.restart) {
 		return r.start(*w)
@@ -704,18 +717,15 @@ func (r *run) walk(id string) (string, error) {
 			if err := r.ask("question", n, n.Text); err != nil {
 				return "", err
 			}
-			if err := r.clearTimers("timeout", "idle", "idle_end"); err != nil {
+			// An earlier question's follow-up must not stand in the way of this one's.
+			if err := r.clearTimers("follow_up", "timeout", "idle", "idle_end"); err != nil {
 				return "", err
 			}
-			if n.TimeoutSeconds > 0 {
-				if err := r.setTimer("timeout", n.ID, time.Duration(n.TimeoutSeconds)*time.Second); err != nil {
-					return "", err
-				}
+			if err := r.limitTime(n); err != nil {
+				return "", err
 			}
-			if s := g.Settings.IdleSeconds; s > 0 {
-				if err := r.setTimer("idle", n.ID, time.Duration(s)*time.Second); err != nil {
-					return "", err
-				}
+			if err := r.watchIdle(n); err != nil {
+				return "", err
 			}
 			r.branch("asked", "")
 			return "asked", nil
@@ -810,6 +820,24 @@ func (r *run) walk(id string) (string, error) {
 	return "done", nil
 }
 
+// limitTime starts a question's time limit, if it has one.
+func (r *run) limitTime(n Node) error {
+	if n.TimeoutSeconds <= 0 {
+		return nil
+	}
+	return r.setTimer("timeout", n.ID, time.Duration(n.TimeoutSeconds)*time.Second)
+}
+
+// watchIdle starts the wait for the nudge, if the flow has one: whenever the chat waits on a question,
+// also when it goes on waiting on the same one.
+func (r *run) watchIdle(n Node) error {
+	s := r.flow.Graph.Settings.IdleSeconds
+	if s <= 0 {
+		return nil
+	}
+	return r.setTimer("idle", n.ID, time.Duration(s)*time.Second)
+}
+
 // logStep records that the conversation reached a step; take and branch record which way it went, for
 // the drop-off view and the live view of a flow.
 func (r *run) logStep(node string) error {
@@ -896,12 +924,17 @@ func (r *run) answer() (string, error) {
 	}
 	reply := strings.TrimSpace(r.text)
 	if reply == "" {
-		return "ignored", nil // a picture or a voice note: still waiting
+		return "ignored", r.watchIdle(n) // a picture or a voice note: still waiting
 	}
 	when, good := WhenNext, true
+	kept := reply
 	if len(n.Options) > 0 {
 		o, found := n.choose(reply)
 		good, when = found, o.ID
+		// The choice itself is kept, not the "2" that was typed for it.
+		if label := strings.TrimSpace(fillOwnTags(o.Label, r.value)); found && label != "" {
+			kept = label
+		}
 	}
 	if good && n.Validate != nil {
 		re, err := regexp.Compile(n.Validate.Pattern)
@@ -932,11 +965,14 @@ func (r *run) answer() (string, error) {
 		if n.Validate != nil && n.Validate.Error != "" {
 			msg = n.Validate.Error + "\n\n" + n.Text
 		}
-		return "retry", r.ask("retry", n, msg)
+		if err := r.ask("retry", n, msg); err != nil {
+			return "", err
+		}
+		return "retry", r.watchIdle(n)
 	}
-	r.conv.Vars["answer."+n.varName()] = clip(reply, 1000)
+	r.conv.Vars["answer."+n.varName()] = clip(kept, 1000)
 	if n.SaveTo != "" && r.e.Host != nil {
-		if err := r.e.Host.SaveField(r.ctx, r.tx, r.hostConv(), n.SaveTo, clip(reply, 1000)); err != nil {
+		if err := r.e.Host.SaveField(r.ctx, r.tx, r.hostConv(), n.SaveTo, clip(kept, 1000)); err != nil {
 			return "", err
 		}
 		if err := r.loadContact(); err != nil {
@@ -1026,7 +1062,10 @@ func (e *Engine) Outgoing(ctx context.Context, in Message, now time.Time) (Resul
 		}
 		convID = &conv.ID
 		if conv.Status == "paused" {
-			return note()
+			if err := note(); err != nil {
+				return err
+			}
+			return conv.save(ctx, tx) // staff are using it: it is not an untouched chat
 		}
 		// Someone at the stall took the chat over: the bot steps aside until handed back.
 		conv.Status = "paused"
@@ -1157,7 +1196,16 @@ func (e *Engine) MessageDone(ctx context.Context, ref string, sent bool) error {
 	return err
 }
 
-// HandBack gives a chat handed to staff back to the bot: it carries on from the question it waited on.
+// OptedOut says whether a number sent STOP and has not written a flow's code since. The host asks before
+// it sends a message the module queued earlier.
+func (e *Engine) OptedOut(ctx context.Context, num string) (bool, error) {
+	var out bool
+	err := e.pool().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chatbot_optouts WHERE number = $1)`, num).Scan(&out)
+	return out, err
+}
+
+// HandBack gives a chat handed to staff back to the bot: it carries on from the question it waited on,
+// with that question's time limit and the wait for the nudge started anew.
 func (e *Engine) HandBack(ctx context.Context, conversationID int64) error {
 	return e.tx(ctx, func(tx pgx.Tx) error {
 		c, err := loadConv(ctx, tx, `id = $1`, conversationID)
@@ -1168,6 +1216,19 @@ func (e *Engine) HandBack(ctx context.Context, conversationID int64) error {
 			return ErrNotFound
 		}
 		c.Status = "active"
+		f, err := e.flowIn(ctx, tx, c.FlowID)
+		if err != nil {
+			return err
+		}
+		if n, ok := f.Graph.Node(c.NodeID); ok && n.Type == NodeQuestion {
+			r := &run{e: e, tx: tx, ctx: ctx, now: time.Now(), number: c.Number, flow: f, conv: c}
+			if err := r.limitTime(n); err != nil {
+				return err
+			}
+			if err := r.watchIdle(n); err != nil {
+				return err
+			}
+		}
 		return c.save(ctx, tx)
 	})
 }

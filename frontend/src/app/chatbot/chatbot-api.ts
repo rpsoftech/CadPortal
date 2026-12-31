@@ -184,7 +184,6 @@ export interface Conversation {
   status: 'active' | 'paused' | 'done' | 'stopped';
   node_id: string;
   test: boolean;
-  vars: Record<string, unknown>;
   last_text: string;
   started_at: string;
   updated_at: string;

@@ -165,8 +165,8 @@ WHERE d.deleted_at IS NULL
 ORDER BY lower(d.code) = lower($1) DESC LIMIT 1;
 
 -- name: LogWhatsappMessage :one
-INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;
+INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, wa_message_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *;
 
 -- name: ListOrderWhatsappMessages :many
 SELECT m.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
@@ -263,10 +263,13 @@ SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind <> 'chat' AND @number::t
 
 -- name: PortalOwnMessage :one
 -- A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
--- or the same text queued to that number in the last 15 minutes.
+-- or the same text queued or sent to that number in the last 15 minutes. A code's text is logged masked.
 SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = @wa_message_id::text AND wa_message_id <> '')
      OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE @number::text = ANY (to_numbers)
-                AND btrim(body) = btrim(@body::text) AND created_at > now() - interval '15 minutes'))::boolean;
+                AND btrim(body) = btrim(@body::text) AND created_at > now() - interval '15 minutes')
+     OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = @number::text AND created_at > now() - interval '15 minutes'
+                AND btrim(body) <> '' AND (btrim(body) = btrim(@body::text)
+                     OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim(@body::text), '[0-9]{6}', '••••••')))))::boolean;
 
 -- name: ListCustomerOutbox :many
 SELECT id, kind, to_numbers, body, file_name, status, results, error, created_at, sent_at
@@ -277,8 +280,9 @@ UPDATE customers SET whatsapp_opt_out = @opt_out::boolean WHERE id = @id RETURNI
 
 -- name: WelcomeQueued :one
 -- A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting'
-               AND status <> 'failed')::boolean;
+-- Counted for the number it went to: a shop's other number that wrote has its own welcome.
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = @customer_id AND exhibition_id = @exhibition_id AND kind = 'greeting'
+               AND status <> 'failed' AND @number::text = ANY (to_numbers))::boolean;
 
 -- name: ListCustomerContacts :many
 SELECT k.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS staff_checked_by_name
@@ -305,6 +309,19 @@ UPDATE customer_contacts SET name = @name, role = @role, opted_out = @opted_out:
     staff_checked_at = CASE WHEN NOT @staff_checked::boolean THEN NULL
                             WHEN staff_checked_at IS NOT NULL THEN staff_checked_at ELSE now() END
 WHERE id = @id AND customer_id = @customer_id RETURNING *;
+
+-- name: SetContactOptOut :exec
+UPDATE customer_contacts SET opted_out = @opt_out::boolean WHERE id = @id;
+
+-- name: SetContactName :exec
+UPDATE customer_contacts SET name = @name WHERE id = @id;
+
+-- name: SplitSavedNumber :one
+-- The country code and mobile of a full number as staff saved it, for codes the portal cannot split itself.
+SELECT country_code, mobile FROM customers WHERE country_code || mobile = @number::text
+UNION ALL
+SELECT country_code, mobile FROM customer_contacts WHERE country_code || mobile = @number::text
+LIMIT 1;
 
 -- name: DeleteCustomerContact :execrows
 DELETE FROM customer_contacts WHERE id = @id AND customer_id = @customer_id;

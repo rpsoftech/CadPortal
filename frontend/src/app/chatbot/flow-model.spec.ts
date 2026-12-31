@@ -1,5 +1,15 @@
 import { Graph } from './chatbot-api';
-import { exits, newNode, removeNode, renameNode, setTarget, target } from './flow-model';
+import {
+  exits,
+  newExitId,
+  newNode,
+  pruneLinks,
+  removeNode,
+  renameExit,
+  renameNode,
+  setTarget,
+  target,
+} from './flow-model';
 
 const g = (): Graph => ({
   start: 'a',
@@ -36,5 +46,37 @@ describe('flow model', () => {
     x = removeNode(x, 'ask');
     expect(x.start).toBe('b');
     expect(x.edges.length).toBe(0);
+  });
+
+  it('takes the link of a removed choice with it, and the wrong-answer link of the last one', () => {
+    let x = setTarget(setTarget(g(), 'a', 'more', 'b'), 'a', 'invalid', 'b');
+    x = { ...x, nodes: x.nodes.map((n) => (n.id === 'a' ? { ...n, options: [] } : n)) };
+    expect(pruneLinks(x, 'a', undefined).edges).toEqual([{ from: 'a', to: 'b' }]);
+  });
+
+  it('keeps the links of a check until the catalog is known', () => {
+    const x: Graph = {
+      start: 'c',
+      nodes: [
+        { id: 'c', type: 'check', call: 'known' },
+        { id: 'b', type: 'end' },
+      ],
+      edges: [{ from: 'c', to: 'b', when: 'yes' }],
+      settings: {},
+    };
+    expect(pruneLinks(x, 'c', undefined)).toBe(x);
+    const cat = { fields: [], checks: [], actions: [] } as unknown as Parameters<typeof exits>[1];
+    expect(pruneLinks(x, 'c', cat).edges.length).toBe(0);
+  });
+
+  it('renames a choice with its link, and refuses an id that is taken or not allowed', () => {
+    const x = setTarget(g(), 'a', 'more', 'b');
+    const y = renameExit(x, 'a', 'more', 'rings');
+    expect(y.nodes[0].options?.[0].id).toBe('rings');
+    expect(target(y, 'a', 'rings')).toBe('b');
+    expect(target(y, 'a', 'more')).toBe('');
+    expect(renameExit(x, 'a', 'more', 'two words')).toBe(x);
+    expect(renameExit(x, 'a', 'more', 'more')).toBe(x);
+    expect(newExitId([{ id: 'choice2' }], 'choice')).toBe('choice3');
   });
 });

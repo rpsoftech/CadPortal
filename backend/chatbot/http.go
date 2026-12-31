@@ -302,37 +302,32 @@ type StepCount struct {
 }
 
 // FlowStats counts, for each step, the conversations that reached it and the ways they went: where
-// people drop off (Keyur, Dec 27). Test conversations are counted only when asked.
+// people drop off (Keyur, Dec 27). One that was asked and answered went two ways but reached the step
+// once. Test conversations are counted only when asked.
 func (e *Engine) FlowStats(ctx context.Context, flowID int64, test bool) ([]StepCount, error) {
-	rows, err := e.pool().Query(ctx, `SELECT node_id, branch, count(DISTINCT conversation_id) FROM chatbot_steps
-		WHERE flow_id = $1 AND test = $2 GROUP BY node_id, branch ORDER BY node_id, branch`, flowID, test)
+	rows, err := e.pool().Query(ctx, `SELECT node_id, COALESCE(branch, ''), grouping(branch) = 1, count(DISTINCT conversation_id)
+		FROM chatbot_steps WHERE flow_id = $1 AND test = $2
+		GROUP BY GROUPING SETS ((node_id), (node_id, branch)) ORDER BY 1, 3 DESC, 2`, flowID, test)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	byNode := map[string]*StepCount{}
-	var order []string
+	out := []StepCount{}
 	for rows.Next() {
 		var node, branch string
+		var whole bool
 		var n int
-		if err := rows.Scan(&node, &branch, &n); err != nil {
+		if err := rows.Scan(&node, &branch, &whole, &n); err != nil {
 			return nil, err
 		}
-		sc := byNode[node]
-		if sc == nil {
-			sc = &StepCount{NodeID: node, Branches: map[string]int{}}
-			byNode[node] = sc
-			order = append(order, node)
+		if whole { // the step's own row comes before its ways out
+			out = append(out, StepCount{NodeID: node, Reached: n, Branches: map[string]int{}})
+			continue
 		}
 		if branch == "" {
 			branch = "stopped here"
 		}
-		sc.Branches[branch] += n
-		sc.Reached += n
-	}
-	out := make([]StepCount, 0, len(order))
-	for _, n := range order {
-		out = append(out, *byNode[n])
+		out[len(out)-1].Branches[branch] += n
 	}
 	return out, rows.Err()
 }

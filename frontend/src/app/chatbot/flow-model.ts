@@ -69,6 +69,42 @@ export function setTarget(g: Graph, from: string, when: string, to: string): Gra
   return { ...g, edges };
 }
 
+/** The graph without a step's links for ways out it no longer has (the server refuses such a flow). */
+export function pruneLinks(g: Graph, id: string, cat: Catalog | undefined): Graph {
+  const n = g.nodes.find((x) => x.id === id);
+  // A check's or action's ways out are known only once the catalog is loaded.
+  if (!n || (!cat && (n.type === 'check' || n.type === 'action'))) return g;
+  const ok = new Set(exits(n, cat));
+  if (n.type !== 'end') ok.add('');
+  return { ...g, edges: g.edges.filter((e) => e.from !== id || ok.has(e.when ?? '')) };
+}
+
+/** The graph with a choice or rule renamed, its link too; the same graph when the id cannot be used. */
+export function renameExit(g: Graph, id: string, from: string, to: string): Graph {
+  const n = g.nodes.find((x) => x.id === id);
+  const taken = [...(n?.options ?? []), ...(n?.rules ?? [])].some((x) => x.id === to);
+  if (!n || taken || !/^[A-Za-z0-9_-]{1,40}$/.test(to)) return g;
+  const swap = <T extends { id: string }>(list: T[] | undefined): T[] | undefined =>
+    list?.map((x) => (x.id === from ? { ...x, id: to } : x));
+  return {
+    ...g,
+    nodes: g.nodes.map((x) =>
+      x.id === id ? { ...x, options: swap(x.options), rules: swap(x.rules) } : x,
+    ),
+    edges: g.edges.map((e) =>
+      e.from === id && (e.when ?? '') === from && from ? { ...e, when: to } : e,
+    ),
+  };
+}
+
+/** An id for a new choice or rule that its step does not use yet, like choice3. */
+export function newExitId(list: { id: string }[] | undefined, word: string): string {
+  for (let i = (list ?? []).length + 1; ; i++) {
+    const id = `${word}${i}`;
+    if (!(list ?? []).some((x) => x.id === id)) return id;
+  }
+}
+
 /** A new id not used yet, like question2. */
 export function newId(g: Graph, type: NodeType): string {
   for (let i = 1; ; i++) {

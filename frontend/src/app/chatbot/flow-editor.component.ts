@@ -26,8 +26,11 @@ import {
   NODE_TYPES,
   exitLabel,
   exits,
+  newExitId,
   newNode,
+  pruneLinks,
   removeNode,
+  renameExit,
   renameNode,
   setTarget,
   target,
@@ -201,9 +204,34 @@ export class FlowEditorComponent {
     this.draft.update((d) => (d ? { ...d } : d));
   }
 
+  /** After an edit that can take a way out away: its link goes with it. */
+  protected tidy(n: FlowNode): void {
+    this.setGraph(
+      pruneLinks(this.graph(), n.id, this.catalog.hasValue() ? this.catalog.value() : undefined),
+    );
+  }
+
+  /** Renames a choice or a rule; its link keeps leading where it did. */
+  protected renameWay(n: FlowNode, way: { id: string }, input: HTMLInputElement): void {
+    const to = input.value.trim();
+    if (to !== way.id) {
+      const g = this.graph();
+      const next = renameExit(g, n.id, way.id, to);
+      if (next === g) {
+        this.snack.open('An id is 1 to 40 letters, digits, - or _, and used once in a step', 'OK', {
+          duration: 4000,
+        });
+      } else {
+        this.setGraph(next);
+        return;
+      }
+    }
+    input.value = way.id;
+  }
+
   protected toggleValidate(n: FlowNode, on: boolean): void {
     n.validate = on ? { pattern: '.+', error: '' } : undefined;
-    this.touch();
+    this.tidy(n);
   }
 
   protected toggleFollowUp(n: FlowNode, on: boolean): void {
@@ -212,19 +240,19 @@ export class FlowEditorComponent {
   }
 
   protected addOption(n: FlowNode): void {
-    n.options = [...(n.options ?? []), { id: `choice${(n.options ?? []).length + 1}`, label: '' }];
+    n.options = [...(n.options ?? []), { id: newExitId(n.options, 'choice'), label: '' }];
     this.touch();
   }
 
-  protected removeAt<T>(list: T[] | undefined, i: number): void {
+  protected removeAt<T>(n: FlowNode, list: T[] | undefined, i: number): void {
     list?.splice(i, 1);
-    this.touch();
+    this.tidy(n);
   }
 
   protected addRule(n: FlowNode): void {
     n.rules = [
       ...(n.rules ?? []),
-      { id: `rule${(n.rules ?? []).length + 1}`, var: 'text', op: 'contains', value: '' },
+      { id: newExitId(n.rules, 'rule'), var: 'text', op: 'contains', value: '' },
     ];
     this.touch();
   }

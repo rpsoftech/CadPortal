@@ -114,7 +114,7 @@ func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int6
 	sender := s.whatsApp(ctx)
 	if sender == nil {
 		// Logged, so the admin's WhatsApp log shows why visitors got no code.
-		s.logOTP(ctx, cc, mobile, OTPMessage("••••••", exhibitionName), "failed", "WhatsApp sending is not set up on the Settings screen", uid)
+		s.logOTP(ctx, cc, mobile, OTPMessage("••••••", exhibitionName), "failed", "WhatsApp sending is not set up on the Settings screen", "", uid)
 		if purpose == OTPPurposeVisitor {
 			return OTPSent{}, conflictf("we cannot send WhatsApp codes right now; please ask our staff to add you")
 		}
@@ -153,7 +153,7 @@ func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int6
 			masked = s.render(t.OTP, messageVars{OTP: "••••••", Exhibition: e, VisitTime: time.Now()})
 		}
 	}
-	res, sendErr := sender.SendText(ctx, []string{to}, text)
+	res, waID, sendErr := sendTextID(ctx, sender, to, text)
 	sendErr = sentTo(to, res, sendErr)
 	status, errText := "sent", ""
 	if sendErr != nil {
@@ -161,7 +161,7 @@ func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int6
 	} else if _, err := s.Pool.Exec(ctx, `UPDATE otp_challenges SET sent = true WHERE id = $1`, id); err != nil {
 		return OTPSent{}, mapErr(err)
 	}
-	if err := s.logOTP(ctx, cc, mobile, masked, status, errText, uid); err != nil {
+	if err := s.logOTP(ctx, cc, mobile, masked, status, errText, waID, uid); err != nil {
 		return OTPSent{}, err
 	}
 	if sendErr != nil {
@@ -175,14 +175,14 @@ func (s *Service) SendOTP(ctx context.Context, purpose string, exhibitionID int6
 }
 
 // logOTP records a code's send in the WhatsApp log, with the code masked.
-func (s *Service) logOTP(ctx context.Context, cc, mobile, masked, status, errText string, uid int64) error {
+func (s *Service) logOTP(ctx context.Context, cc, mobile, masked, status, errText, waID string, uid int64) error {
 	var customerID pgtype.Int8
 	if c, err := s.Q.GetCustomerByPhone(ctx, db.GetCustomerByPhoneParams{CountryCode: cc, Mobile: mobile}); err == nil {
 		customerID = pgtype.Int8{Int64: c.ID, Valid: true}
 	}
 	_, err := s.Q.LogWhatsappMessage(ctx, db.LogWhatsappMessageParams{
 		CustomerID: customerID, Kind: "otp", ToNumber: WhatsAppNumber(cc, mobile), Body: masked,
-		Status: status, Error: errText, SentBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+		Status: status, Error: errText, SentBy: pgtype.Int8{Int64: uid, Valid: uid > 0}, WaMessageID: waID,
 	})
 	return mapErr(err)
 }

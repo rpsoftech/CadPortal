@@ -208,9 +208,22 @@ function message(e: unknown): string {
 
               <h3>Secrets for API steps</h3>
               <p class="muted small">
-                Kept sealed and never shown again; a step names one to send it in a header. Saved:
-                {{ s.secrets.length ? s.secrets.join(', ') : 'none' }}.
+                Kept sealed and never shown again; a step names one to send it in a header.
+                {{ s.secrets.length ? 'Saved:' : 'None saved yet.' }}
               </p>
+              @for (name of s.secrets; track name) {
+                <div class="row wrap">
+                  <span class="mono">{{ name }}</span>
+                  <button
+                    matButton
+                    type="button"
+                    [attr.aria-label]="'Remove ' + name"
+                    (click)="removeApiSecret(name)"
+                  >
+                    Remove
+                  </button>
+                </div>
+              }
               <div class="row wrap">
                 <mat-form-field appearance="outline">
                   <mat-label>Name</mat-label>
@@ -336,8 +349,25 @@ export class ChatbotPageComponent {
     this.secretShown.set(true);
   }
 
+  protected removeApiSecret(name: string): void {
+    if (!confirm(`Remove the secret ${name}? Steps that use it will fail.`)) return;
+    this.error.set('');
+    // An empty value takes the secret away.
+    this.api.saveSecret(name, '').subscribe({
+      next: (s) => {
+        this.st.set(s);
+        this.snack.open('Secret removed', 'OK', { duration: 3000 });
+      },
+      error: (e) => this.error.set(message(e)),
+    });
+  }
+
   protected saveApiSecret(): void {
     this.error.set('');
+    if (!this.secretName.trim() || !this.secretValue.trim()) {
+      this.error.set('Type the name and the value of the secret.');
+      return;
+    }
     this.api.saveSecret(this.secretName.trim(), this.secretValue).subscribe({
       next: (s) => {
         this.st.set(s);

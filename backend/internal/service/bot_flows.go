@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/rpsoftech/cad-portal/backend/chatbot"
 	"github.com/rpsoftech/cad-portal/backend/internal/db"
@@ -64,12 +65,21 @@ func (s *Service) MakeExhibitionFlow(ctx context.Context, id int64) (ExhibitionC
 	return s.GetExhibitionChat(ctx, id)
 }
 
+// chatFlowName names an exhibition's flow, a long name shortened to what a flow's name can hold.
+func chatFlowName(exhibition string) string {
+	const suffix, limit = " chat", 120
+	if r := []rune(exhibition); len(r)+len(suffix) > limit {
+		exhibition = strings.TrimSpace(string(r[:limit-len(suffix)]))
+	}
+	return exhibition + suffix
+}
+
 // StandardExhibitionFlow is the chat Keyur asked for on Dec 27: count the visit with the welcome and the
 // contact card, and ask only what the portal is missing, one question at a time. Everything in it can be
 // changed in the flow's editor.
 func StandardExhibitionFlow(e db.Exhibition) chatbot.FlowInput {
 	in := chatbot.FlowInput{
-		Key: ExhibitionFlowKey(e.ID), Name: e.Name + " chat", TriggerCode: ChatCode(e.ID), TZ: "Asia/Kolkata",
+		Key: ExhibitionFlowKey(e.ID), Name: chatFlowName(e.Name), TriggerCode: ChatCode(e.ID), TZ: "Asia/Kolkata",
 		Graph: chatbot.Graph{
 			Start: "visit",
 			Nodes: []chatbot.Node{

@@ -167,7 +167,19 @@ func run() error {
 	svc.SettingsKey = []byte(jwtSecret) // encrypts secrets kept on the Settings screen
 	// The WhatsApp chat bot module, with the portal as its host. Its secrets are kept with a key made from
 	// the same secret, and it does nothing until a webhook secret is set on its screen.
-	svc.Bot = &chatbot.Engine{Pool: pool, Host: service.BotHost{S: svc}, Key: []byte(jwtSecret)}
+	// It has a few database connections of its own, so a flow that waits on a slow outside API cannot hold
+	// up the rest of the portal.
+	botCfg, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		return err
+	}
+	botCfg.MaxConns = 10
+	botPool, err := pgxpool.NewWithConfig(ctx, botCfg)
+	if err != nil {
+		return err
+	}
+	defer botPool.Close()
+	svc.Bot = &chatbot.Engine{Pool: botPool, Host: service.BotHost{S: svc}, Key: []byte(jwtSecret)}
 	// Exhibition order messages go through the owner's WhatsApp HTTP API 2 server; unset means off
 	// unless an admin sets it on the Settings screen.
 	if wa := whatsapp.New(os.Getenv("WHATSAPP_API_URL"), os.Getenv("WHATSAPP_API_TOKEN")); wa != nil {

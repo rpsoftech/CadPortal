@@ -184,7 +184,7 @@
                   type="number"
                   min="0"
                   [(ngModel)]="n.timeout_seconds"
-                  (change)="touch()"
+                  (change)="tidy(n)"
                 />
               </mat-form-field>
             </div>
@@ -233,13 +233,19 @@
                   </mat-form-field>
                   <mat-form-field appearance="outline">
                     <mat-label>Id</mat-label>
-                    <input matInput [(ngModel)]="o.id" (change)="touch()" />
+                    <input
+                      matInput
+                      [ngModel]="o.id"
+                      (change)="renameWay(n, o, $any($event.target))"
+                    />
                   </mat-form-field>
                   <mat-form-field appearance="outline">
                     <mat-label>Also matches (pattern)</mat-label>
                     <input matInput [(ngModel)]="o.match" />
                   </mat-form-field>
-                  <button matButton type="button" (click)="removeAt(n.options, i)">Remove</button>
+                  <button matButton type="button" (click)="removeAt(n, n.options, i)">
+                    Remove
+                  </button>
                 </div>
               }
             </div>
@@ -275,7 +281,11 @@
               <div class="row wrap">
                 <mat-form-field appearance="outline">
                   <mat-label>Rule id</mat-label>
-                  <input matInput [(ngModel)]="r.id" (change)="touch()" />
+                  <input
+                    matInput
+                    [ngModel]="r.id"
+                    (change)="renameWay(n, r, $any($event.target))"
+                  />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>Value</mat-label>
@@ -302,7 +312,7 @@
                     <input matInput [(ngModel)]="r.value" />
                   </mat-form-field>
                 }
-                <button matButton type="button" (click)="removeAt(n.rules, i)">Remove</button>
+                <button matButton type="button" (click)="removeAt(n, n.rules, i)">Remove</button>
               </div>
             }
             <button matButton type="button" (click)="addRule(n)">Add a rule</button>
@@ -311,7 +321,7 @@
           @case ('check') {
             <mat-form-field appearance="outline">
               <mat-label>Check</mat-label>
-              <mat-select [(ngModel)]="n.call" (ngModelChange)="touch()">
+              <mat-select [(ngModel)]="n.call" (ngModelChange)="tidy(n)">
                 @for (c of catalog.value()?.checks ?? []; track c.key) {
                   <mat-option [value]="c.key">{{ c.label }}</mat-option>
                 }
@@ -321,7 +331,7 @@
           @case ('action') {
             <mat-form-field appearance="outline" class="full">
               <mat-label>Action</mat-label>
-              <mat-select [(ngModel)]="n.call" (ngModelChange)="touch()">
+              <mat-select [(ngModel)]="n.call" (ngModelChange)="tidy(n)">
                 @for (c of catalog.value()?.actions ?? []; track c.key) {
                   <mat-option [value]="c.key">{{ c.label }}</mat-option>
                 }
@@ -381,7 +391,7 @@
                       <input matInput [(ngModel)]="m.path" placeholder="data.items[*].url" />
                       <mat-hint>Empty keeps the whole answer</mat-hint>
                     </mat-form-field>
-                    <button matButton type="button" (click)="removeAt(a.map, i)">Remove</button>
+                    <button matButton type="button" (click)="removeAt(n, a.map, i)">Remove</button>
                   </div>
                 }
                 <button matButton type="button" (click)="addMap(n)">Keep another value</button>

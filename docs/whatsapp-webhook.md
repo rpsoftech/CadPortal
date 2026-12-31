@@ -125,9 +125,10 @@ or `duplicate`.
 ## What the bot does with an incoming message
 
 1. **STOP** (or `UNSUBSCRIBE`) marks the number as asking for no messages, until they write a flow's code
-   again.
+   again. A pattern or a flow for any message does not start one for them, and what the bot had already
+   queued is not sent. For a shop's other contact number it is that number's STOP only, not the shop's.
 2. **A chat waiting for a person** (handed off, or taken over by a reply by hand) stays quiet until staff
-   hand it back on the Chat bot screen.
+   hand it back on the Chat bot screen. One that neither side has written in for three days is closed.
 3. **A running chat** takes the message as the answer to the question it waits on.
 4. **A new chat** starts when the message holds a flow's code (like `EXH4`) or matches its pattern, while
    the flow is on, from 00:00 on its first day to 23:59 on its last day (India time) plus 0 to 30 extra
@@ -135,21 +136,28 @@ or `duplicate`.
 5. **Anything else** may get the auto-reply (off by default): one after the wait (default 5 minutes)
    unless someone answers from the stall number first, at most once a day per number, never after STOP.
 
+A visitor whose country code the portal does not list (such as 49) is answered too, but cannot be saved as
+a customer: no visit is counted and no welcome goes. Their answers are in the Chats tab. When a shop's other
+contact number writes, the welcome and card go to that number, and the name they give is saved on the contact,
+not on the customer.
+
 ## Flows
 
 A flow is a set of steps and the links between them, edited on the Chat bot screen:
 
 - **Send a message**, **Ask a question** (keep the answer, save it to the portal, skip when already
-  known, check it with a pattern, numbered choices, a time limit, one follow-up after the question is
+  known, check it with a pattern, numbered choices (the choice is kept, not the number typed), a time limit, one follow-up after the question is
   read, delivered or sent and not answered).
 - **If / else** on the message, an answer, a variable or a portal detail (equals, contains, pattern,
   empty).
 - **Check in the portal** (known customer, missing details, visited before) and **Do in the portal**
   (count the visit, send the welcome and contact card).
 - **Fetch from a web API**: GET or POST to an allowed host only, with a sealed secret in a header, at most
-  10 seconds. Values from the JSON answer are kept by path, such as `data.items[*].url`; an empty path
+  10 seconds. At most 4 such calls wait at the same time; one that gets no turn in its time takes the
+  `error` way. Values from the JSON answer are kept by path, such as `data.items[*].url`; an empty path
   keeps the whole answer (a plain list of picture addresses).
-- **Send pictures** from a kept list, at most 30 at a time, one per send through the queue.
+- **Send pictures** from a kept list, at most 30 at a time, each a message of its own in the send queue, with the pause
+  from Settings between them. Texts to other visitors go in between.
 - **Set a variable**, or add to one, for paging loops (page 1, 2, 3 until the list comes back empty).
 - **Hand to a person**: pauses the chat and messages up to 5 staff numbers. A keyword pattern on the
   flow, too many wrong answers or a reply by hand do the same.

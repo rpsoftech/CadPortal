@@ -66,6 +66,13 @@ func (e *Engine) callAPI(r *run, a API) (map[string]any, error) {
 	if client == nil {
 		client = noRedirect
 	}
+	// The call holds a database connection, so only a few run at once; the wait counts in the time limit.
+	select {
+	case r.e.slots() <- struct{}{}:
+		defer func() { <-r.e.slots() }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%s was not asked: too many API steps at once", u.Host)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s did not answer: %v", u.Host, cleanErr(err))
@@ -105,7 +112,7 @@ func cleanErr(err error) error {
 
 func jsonEscape(s string) string {
 	b, _ := json.Marshal(s)
-	return strings.Trim(string(b), `"`)
+	return string(b[1 : len(b)-1]) // only the quotes around it, never one the person typed
 }
 
 var anyTagRE = regexp.MustCompile(`\{(answer|contact|var)\.[A-Za-z0-9_-]+\}`)

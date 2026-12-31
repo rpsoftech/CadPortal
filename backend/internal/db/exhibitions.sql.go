@@ -2584,8 +2584,8 @@ func (q *Queries) ListWhatsappLog(ctx context.Context, arg ListWhatsappLogParams
 }
 
 const logWhatsappMessage = `-- name: LogWhatsappMessage :one
-INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, created_at, wa_message_id, exhibition_id
+INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, wa_message_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, created_at, wa_message_id, exhibition_id
 `
 
 type LogWhatsappMessageParams struct {
@@ -2597,6 +2597,7 @@ type LogWhatsappMessageParams struct {
 	Status            string      `json:"status"`
 	Error             string      `json:"error"`
 	SentBy            pgtype.Int8 `json:"sent_by"`
+	WaMessageID       string      `json:"wa_message_id"`
 }
 
 func (q *Queries) LogWhatsappMessage(ctx context.Context, arg LogWhatsappMessageParams) (WhatsappMessage, error) {
@@ -2609,6 +2610,7 @@ func (q *Queries) LogWhatsappMessage(ctx context.Context, arg LogWhatsappMessage
 		arg.Status,
 		arg.Error,
 		arg.SentBy,
+		arg.WaMessageID,
 	)
 	var i WhatsappMessage
 	err := row.Scan(
@@ -2736,7 +2738,10 @@ func (q *Queries) OptedOutNumbers(ctx context.Context, numbers []string) ([]stri
 const portalOwnMessage = `-- name: PortalOwnMessage :one
 SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = $1::text AND wa_message_id <> '')
      OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE $2::text = ANY (to_numbers)
-                AND btrim(body) = btrim($3::text) AND created_at > now() - interval '15 minutes'))::boolean
+                AND btrim(body) = btrim($3::text) AND created_at > now() - interval '15 minutes')
+     OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = $2::text AND created_at > now() - interval '15 minutes'
+                AND btrim(body) <> '' AND (btrim(body) = btrim($3::text)
+                     OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim($3::text), '[0-9]{6}', '••••••')))))::boolean
 `
 
 type PortalOwnMessageParams struct {
@@ -2746,7 +2751,7 @@ type PortalOwnMessageParams struct {
 }
 
 // A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
-// or the same text queued to that number in the last 15 minutes.
+// or the same text queued or sent to that number in the last 15 minutes. A code's text is logged masked.
 func (q *Queries) PortalOwnMessage(ctx context.Context, arg PortalOwnMessageParams) (bool, error) {
 	row := q.db.QueryRow(ctx, portalOwnMessage, arg.WaMessageID, arg.Number, arg.Body)
 	var column_1 bool
@@ -2966,6 +2971,34 @@ func (q *Queries) RevokeDesignLink(ctx context.Context, id int64) (CustomerDesig
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const setContactName = `-- name: SetContactName :exec
+UPDATE customer_contacts SET name = $1 WHERE id = $2
+`
+
+type SetContactNameParams struct {
+	Name string `json:"name"`
+	ID   int64  `json:"id"`
+}
+
+func (q *Queries) SetContactName(ctx context.Context, arg SetContactNameParams) error {
+	_, err := q.db.Exec(ctx, setContactName, arg.Name, arg.ID)
+	return err
+}
+
+const setContactOptOut = `-- name: SetContactOptOut :exec
+UPDATE customer_contacts SET opted_out = $1::boolean WHERE id = $2
+`
+
+type SetContactOptOutParams struct {
+	OptOut bool  `json:"opt_out"`
+	ID     int64 `json:"id"`
+}
+
+func (q *Queries) SetContactOptOut(ctx context.Context, arg SetContactOptOutParams) error {
+	_, err := q.db.Exec(ctx, setContactOptOut, arg.OptOut, arg.ID)
+	return err
 }
 
 const setCustomerCardPhoto = `-- name: SetCustomerCardPhoto :one
@@ -3271,6 +3304,26 @@ type SkipQueuedForNumberParams struct {
 func (q *Queries) SkipQueuedForNumber(ctx context.Context, arg SkipQueuedForNumberParams) error {
 	_, err := q.db.Exec(ctx, skipQueuedForNumber, arg.CustomerID, arg.OldNumber)
 	return err
+}
+
+const splitSavedNumber = `-- name: SplitSavedNumber :one
+SELECT country_code, mobile FROM customers WHERE country_code || mobile = $1::text
+UNION ALL
+SELECT country_code, mobile FROM customer_contacts WHERE country_code || mobile = $1::text
+LIMIT 1
+`
+
+type SplitSavedNumberRow struct {
+	CountryCode string `json:"country_code"`
+	Mobile      string `json:"mobile"`
+}
+
+// The country code and mobile of a full number as staff saved it, for codes the portal cannot split itself.
+func (q *Queries) SplitSavedNumber(ctx context.Context, number string) (SplitSavedNumberRow, error) {
+	row := q.db.QueryRow(ctx, splitSavedNumber, number)
+	var i SplitSavedNumberRow
+	err := row.Scan(&i.CountryCode, &i.Mobile)
+	return i, err
 }
 
 const topExhibitionDesigns = `-- name: TopExhibitionDesigns :many
@@ -3762,17 +3815,19 @@ func (q *Queries) VisitExists(ctx context.Context, arg VisitExistsParams) (bool,
 
 const welcomeQueued = `-- name: WelcomeQueued :one
 SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting'
-               AND status <> 'failed')::boolean
+               AND status <> 'failed' AND $3::text = ANY (to_numbers))::boolean
 `
 
 type WelcomeQueuedParams struct {
 	CustomerID   pgtype.Int8 `json:"customer_id"`
 	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+	Number       string      `json:"number"`
 }
 
 // A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
+// Counted for the number it went to: a shop's other number that wrote has its own welcome.
 func (q *Queries) WelcomeQueued(ctx context.Context, arg WelcomeQueuedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, welcomeQueued, arg.CustomerID, arg.ExhibitionID)
+	row := q.db.QueryRow(ctx, welcomeQueued, arg.CustomerID, arg.ExhibitionID, arg.Number)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

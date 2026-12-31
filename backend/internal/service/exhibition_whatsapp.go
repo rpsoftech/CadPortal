@@ -84,7 +84,7 @@ func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip [
 	}
 	msg := ExOrderMessage(d)
 	to := WhatsAppNumber(d.Customer.CountryCode, d.Customer.Mobile)
-	res, sendErr := sender.SendDocument(ctx, []string{to}, d.Number+".pdf", slip, msg)
+	res, waID, sendErr := sendDocumentID(ctx, sender, to, d.Number+".pdf", slip, msg)
 	sendErr = sentTo(to, res, sendErr)
 	status, errText := "sent", ""
 	if sendErr != nil {
@@ -102,7 +102,7 @@ func (s *Service) SendExhibitionOrder(ctx context.Context, id, uid int64, slip [
 	if _, err := s.Q.LogWhatsappMessage(ctx, db.LogWhatsappMessageParams{
 		CustomerID: pgtype.Int8{Int64: d.Customer.ID, Valid: true}, ExhibitionOrderID: pgtype.Int8{Int64: id, Valid: true},
 		Kind: "order", ToNumber: WhatsAppNumber(d.Customer.CountryCode, d.Customer.Mobile), Body: msg, Status: status, Error: errText,
-		SentBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
+		SentBy: pgtype.Int8{Int64: uid, Valid: uid > 0}, WaMessageID: waID,
 	}); err != nil {
 		return d, mapErr(err)
 	}

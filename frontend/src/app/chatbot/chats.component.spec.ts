@@ -15,7 +15,6 @@ const row = {
   status: 'paused',
   node_id: 'shop',
   test: false,
-  vars: {},
   last_text: 'Hello?',
   started_at: '2026-12-31T10:00:00Z',
   updated_at: '2026-12-31T10:05:00Z',

@@ -2,7 +2,6 @@ package chatbot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -11,18 +10,17 @@ import (
 
 // ConversationView is one conversation as the admin screen lists it.
 type ConversationView struct {
-	ID        int64          `json:"id"`
-	FlowID    int64          `json:"flow_id"`
-	FlowName  string         `json:"flow_name"`
-	Number    string         `json:"number"`
-	Name      string         `json:"name"` // the WhatsApp name of the latest message that gave one
-	Status    string         `json:"status"`
-	NodeID    string         `json:"node_id"`
-	Test      bool           `json:"test"`
-	Vars      map[string]any `json:"vars"`
-	LastText  string         `json:"last_text"` // the latest message either way
-	StartedAt time.Time      `json:"started_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	ID        int64     `json:"id"`
+	FlowID    int64     `json:"flow_id"`
+	FlowName  string    `json:"flow_name"`
+	Number    string    `json:"number"`
+	Name      string    `json:"name"` // the WhatsApp name of the latest message that gave one
+	Status    string    `json:"status"`
+	NodeID    string    `json:"node_id"`
+	Test      bool      `json:"test"`
+	LastText  string    `json:"last_text"` // the latest message either way
+	StartedAt time.Time `json:"started_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ChatLine is one message of a chat. From is visitor, bot or staff (typed on the stall phone).
@@ -46,7 +44,7 @@ const maxChatLines = 500 // the newest messages of one chat that are shown
 
 // A copy of the host's own message reported back by the WhatsApp server (handled own) is not a line of
 // the chat: the bot's messages are listed once, from chatbot_messages.
-const convSelect = `SELECT c.id, c.flow_id, f.name, c.number, COALESCE(n.sender_name, ''), c.status, c.node_id, c.test, c.vars,
+const convSelect = `SELECT c.id, c.flow_id, f.name, c.number, COALESCE(n.sender_name, ''), c.status, c.node_id, c.test,
 		COALESCE(l.body, ''), c.started_at, c.updated_at
 	FROM chatbot_conversations c
 	JOIN chatbot_flows f ON f.id = c.flow_id
@@ -60,12 +58,10 @@ const convSelect = `SELECT c.id, c.flow_id, f.name, c.number, COALESCE(n.sender_
 
 func scanConversation(r pgx.Row) (ConversationView, error) {
 	var c ConversationView
-	var vars []byte
-	if err := r.Scan(&c.ID, &c.FlowID, &c.FlowName, &c.Number, &c.Name, &c.Status, &c.NodeID, &c.Test, &vars, &c.LastText,
+	if err := r.Scan(&c.ID, &c.FlowID, &c.FlowName, &c.Number, &c.Name, &c.Status, &c.NodeID, &c.Test, &c.LastText,
 		&c.StartedAt, &c.UpdatedAt); err != nil {
 		return c, err
 	}
-	_ = json.Unmarshal(vars, &c.Vars)
 	c.LastText = clip(c.LastText, 200)
 	return c, nil
 }

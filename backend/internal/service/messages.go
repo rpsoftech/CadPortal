@@ -356,8 +356,9 @@ func (s *Service) queueWelcome(ctx context.Context, q *db.Queries, c db.Customer
 	if c.WhatsappOptOut || s.whatsApp(ctx) == nil {
 		return nil
 	}
-	// One welcome per customer per exhibition, however often they come back or are typed in.
-	if done, err := q.WelcomeQueued(ctx, db.WelcomeQueuedParams{CustomerID: pgtype.Int8{Int64: c.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true}}); err != nil || done {
+	// One welcome per number per exhibition, however often they come back or are typed in.
+	if done, err := q.WelcomeQueued(ctx, db.WelcomeQueuedParams{CustomerID: pgtype.Int8{Int64: c.ID, Valid: true}, ExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true},
+		Number: WhatsAppNumber(c.CountryCode, c.Mobile)}); err != nil || done {
 		return err
 	}
 	return s.queueWelcomeNow(ctx, q, c, e, uid)
@@ -399,8 +400,9 @@ func safeFileName(s string) string {
 }
 
 // SendNextQueued sends the oldest queued WhatsApp message, if any, and reports whether it found
-// one. A message to many visitors goes after everything else, so a visitor in a chat is answered at
-// once. Numbers that opted out since the message was queued are left out.
+// one. A message to many visitors goes after everything else, and pictures after other visitors' texts,
+// so a visitor in a chat is answered at once; the messages of one number keep their order. Numbers that
+// opted out since the message was queued are left out.
 func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 	sender := s.whatsApp(ctx)
 	if sender == nil {
@@ -423,9 +425,12 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 	)
 	err = tx.QueryRow(ctx, `SELECT o.id, o.customer_id, o.exhibition_id, o.kind, o.to_numbers, o.body, o.file_name, o.file_data,
 		       o.bot_ref, o.media_urls,
-		       COALESCE(c.whatsapp_opt_out, false)
+		       COALESCE(c.whatsapp_opt_out, false) AND NOT (o.kind IN ('chat', 'greeting', 'contact_card') AND EXISTS (
+		           SELECT 1 FROM customer_contacts k WHERE k.customer_id = c.id AND k.country_code || k.mobile = ANY (o.to_numbers)))
 		FROM whatsapp_outbox o LEFT JOIN customers c ON c.id = o.customer_id
-		WHERE o.status = 'queued' ORDER BY (o.kind = 'bulk'), o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).
+		WHERE o.status = 'queued' AND NOT EXISTS (SELECT 1 FROM whatsapp_outbox p
+			WHERE p.status = 'queued' AND p.kind <> 'bulk' AND p.to_numbers = o.to_numbers AND p.id < o.id)
+		ORDER BY (o.kind = 'bulk'), (cardinality(o.media_urls) > 0), o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).
 		Scan(&id, &customerID, &exhibitionID, &kind, &to, &body, &fileName, &fileData, &botRef, &mediaURLs, &optedOut)
 	if err == pgx.ErrNoRows {
 		return false, nil
@@ -449,6 +454,12 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 		}
 		to = kept
 		optedOut = optedOut || len(to) == 0
+	}
+	// STOP from a number that is no saved customer is known only to the bot.
+	if kind == "chat" && s.Bot != nil && len(to) == 1 && !optedOut {
+		if optedOut, err = s.Bot.OptedOut(ctx, whatsapp.Digits(to[0])); err != nil {
+			return false, err
+		}
 	}
 	if optedOut {
 		_, err = tx.Exec(ctx, `UPDATE whatsapp_outbox SET status = 'skipped', error = 'the customer asked for no messages' WHERE id = $1`, id)
@@ -546,8 +557,28 @@ type idSender interface {
 	SendMediaURLIDs(ctx context.Context, to []string, fileURL, caption string) (whatsapp.Results, whatsapp.IDs, error)
 }
 
-// sendQueued sends one queued message: a file, pictures by address (one call each, the caption with the
-// first; the ids are the first picture's), or text.
+// sendTextID and sendDocumentID send to one number and answer WhatsApp's id of the message too, where the
+// sender gives one, so a copy the WhatsApp server reports back is known as the portal's own.
+func sendTextID(ctx context.Context, sender WhatsAppSender, to, msg string) (whatsapp.Results, string, error) {
+	if s, ok := sender.(idSender); ok {
+		res, ids, err := s.SendTextIDs(ctx, []string{to}, msg)
+		return res, ids[whatsapp.Digits(to)], err
+	}
+	res, err := sender.SendText(ctx, []string{to}, msg)
+	return res, "", err
+}
+
+func sendDocumentID(ctx context.Context, sender WhatsAppSender, to, fileName string, data []byte, caption string) (whatsapp.Results, string, error) {
+	if s, ok := sender.(idSender); ok {
+		res, ids, err := s.SendDocumentIDs(ctx, []string{to}, fileName, data, caption)
+		return res, ids[whatsapp.Digits(to)], err
+	}
+	res, err := sender.SendDocument(ctx, []string{to}, fileName, data, caption)
+	return res, "", err
+}
+
+// sendQueued sends one queued message: a file, a picture by address with its caption, or text. Each
+// picture is a queued message of its own, so the pause between messages holds for pictures too.
 func (s *Service) sendQueued(ctx context.Context, sender WhatsAppSender, to []string, body, fileName string, fileData []byte, mediaURLs []string) (whatsapp.Results, whatsapp.IDs, error) {
 	ids, withIDs := sender.(idSender)
 	switch {
@@ -555,25 +586,7 @@ func (s *Service) sendQueued(ctx context.Context, sender WhatsAppSender, to []st
 		if !withIDs {
 			return nil, nil, errors.New("this WhatsApp sender cannot send pictures by address")
 		}
-		var first whatsapp.Results
-		var firstIDs whatsapp.IDs
-		for i, u := range mediaURLs {
-			caption := ""
-			if i == 0 {
-				caption = body
-			}
-			res, got, err := ids.SendMediaURLIDs(ctx, to, u, caption)
-			if err != nil {
-				if i == 0 {
-					return nil, nil, err
-				}
-				return nil, firstIDs, fmt.Errorf("sent %d of %d pictures: %w", i, len(mediaURLs), err)
-			}
-			if i == 0 {
-				first, firstIDs = res, got
-			}
-		}
-		return first, firstIDs, nil
+		return ids.SendMediaURLIDs(ctx, to, mediaURLs[0], body)
 	case fileName != "" && withIDs:
 		return ids.SendDocumentIDs(ctx, to, fileName, fileData, body)
 	case fileName != "":

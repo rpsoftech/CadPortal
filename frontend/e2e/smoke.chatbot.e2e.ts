@@ -81,4 +81,29 @@ test('Chat bot: a visitor writes, and the open Chats tab shows it as it happens'
   await page.goto(`/chatbot/flows/${made.id}`);
   await expect(page.locator('svg g.box .reached').first()).toHaveText(/[1-9]/);
   await expect(page.getByRole('button', { name: who })).toBeVisible();
+
+  // A choice's link follows its new id, and goes with the choice when it is removed: both can be saved.
+  const saved = page.getByText('Flow saved');
+  const save = async () => {
+    await page.getByRole('button', { name: 'Save the flow' }).click();
+    await expect(saved).toBeVisible();
+    await page.getByRole('button', { name: 'OK' }).click();
+    await expect(saved).toHaveCount(0);
+  };
+  await page.getByRole('button', { name: 'Add a choice' }).click();
+  await page.getByRole('textbox', { name: 'Label', exact: true }).fill('Rings');
+  await page.getByRole('combobox', { name: 'choice: Rings' }).click();
+  await page.getByRole('option', { name: /^person/ }).click();
+  const id = page.getByRole('textbox', { name: 'Id', exact: true });
+  await id.fill('rings');
+  await id.press('Tab');
+  await save();
+  await expect(id).toHaveValue('rings');
+  await expect(page.getByRole('combobox', { name: 'choice: Rings' })).toContainText('person');
+  await page
+    .locator('.row', { has: id })
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click();
+  await save();
+  await expect(page.locator('.error-box')).toHaveCount(0);
 });

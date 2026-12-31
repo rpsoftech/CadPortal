@@ -60,6 +60,11 @@ func TestChatBotRoutes(t *testing.T) {
 	if w := post("status", sec, `{"message_id":"none","status":"lost"}`); w.Code != 400 {
 		t.Errorf("bad status: %d", w.Code)
 	}
+	// The webhooks are calls of a machine, not actions of a user: none fills the audit log.
+	var logged int
+	if err := svc.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action LIKE '%whatsapp%'`).Scan(&logged); err != nil || logged != 0 {
+		t.Errorf("webhook calls in the audit log: %d %v", logged, err)
+	}
 	got429 := false
 	for i := 0; i < 20 && !got429; i++ {
 		got429 = post("incoming", "wrong", msg).Code == 429
