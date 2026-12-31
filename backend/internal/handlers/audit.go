@@ -27,6 +27,9 @@ type auditRoute struct {
 // is missing here is still recorded, under "<method> <path>", so a new endpoint is never
 // silently unaudited. Request bodies are never recorded.
 var auditRoutes = map[string]auditRoute{
+	"PUT /api/v1/settings/brand/:kind":    {action: "settings.brand_image", entity: "settings", idParam: "kind"},
+	"DELETE /api/v1/settings/brand/:kind": {action: "settings.brand_image_remove", entity: "settings", idParam: "kind"},
+
 	"POST /api/v1/auth/login":           {skip: true}, // recorded by the login handler (it knows the email)
 	"POST /api/v1/auth/change-password": {action: "auth.password_change", entity: "user"},
 	"POST /api/v1/auth/logout":          {action: "auth.logout", entity: "user"},
@@ -97,6 +100,10 @@ var auditRoutes = map[string]auditRoute{
 	"POST /api/v1/downloads/cad-zip":          {action: "download.cad_zip", entity: "variation"},
 	"POST /api/v1/downloads/cad-zip/link":     {skip: true}, // checks and signs only; the download is recorded when it runs
 	"GET /api/v1/downloads/cad-zip/file":      {action: "download.cad_zip", entity: "variation", reads: true},
+	"POST /api/v1/billing/docs":               {action: "billing.create", entity: "billing_doc"},
+	"PUT /api/v1/billing/docs/:id":            {action: "billing.update", entity: "billing_doc", idParam: "id"},
+	"POST /api/v1/billing/docs/:id/status":    {action: "billing.status", entity: "billing_doc", idParam: "id"},
+	"GET /api/v1/billing/docs/:id/slip.pdf":   {action: "billing.slip_pdf", entity: "billing_doc", idParam: "id", reads: true},
 	"GET /api/v1/masters/export":              {action: "export.master_data", entity: "master_data", reads: true},
 }
 

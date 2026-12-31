@@ -110,6 +110,8 @@ type Service struct {
 	Bot *chatbot.Engine
 
 	info appInfoCache // firm name and module switches, see AppInfo
+
+	brandImages brandImageCache
 	// SettingsKey encrypts secrets kept on the Settings screen (main sets it from JWT_SECRET).
 	SettingsKey []byte
 

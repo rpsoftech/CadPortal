@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, Injector, effect, inject, signal, viewChild } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -9,10 +9,10 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter } from 'rxjs';
 import { AppInfoService } from './core/app-info.service';
 import { AuthService } from './core/auth.service';
+import { BrandService } from './core/brand.service';
 import { AppUpdateService } from './core/app-update.service';
 import { IdleService } from './core/idle.service';
 import { SessionRenewService } from './core/session-renew.service';
-import { OfflineOrdersService } from './features/exhibitions/offline-orders.service';
 import { ChangePasswordDialogComponent } from './shared/change-password-dialog.component';
 
 /** The page part of an address: no query or fragment. */
@@ -27,9 +27,11 @@ export function pagePath(url: string): string {
     <a class="skip-link" href="#main" (click)="skipToContent($event)">Skip to content</a>
     <header>
       <mat-toolbar>
-        <a routerLink="/" class="brand" [attr.aria-label]="appInfo.firmName() + ', home'">
-          <img src="brand/mark-cream.png" alt="" class="brand-mark" />
-          <span>{{ appInfo.firmShort() }}</span>
+        <a routerLink="/" class="brand" [attr.aria-label]="brand.name() + ', home'">
+          @if (brand.mark(); as src) {
+            <img [src]="src" alt="" class="brand-mark" />
+          }
+          <span [class.with-mark]="brand.mark()">{{ brand.shortName() }}</span>
         </a>
         @if (auth.user(); as u) {
           <nav class="links" aria-label="Main">
@@ -39,6 +41,9 @@ export function pagePath(url: string): string {
             @if (auth.canStall() && appInfo.on('exhibitions')) {
               <a matButton routerLink="/exhibitions">Exhibitions</a>
               <a matButton routerLink="/customers">Customers</a>
+            }
+            @if (auth.canStall()) {
+              <a matButton routerLink="/billing">Billing</a>
             }
             @if (auth.canEdit()) {
               @if (appInfo.on('costing')) {
@@ -64,6 +69,9 @@ export function pagePath(url: string): string {
             @if (auth.canStall() && appInfo.on('exhibitions')) {
               <a mat-menu-item routerLink="/exhibitions">Exhibitions</a>
               <a mat-menu-item routerLink="/customers">Customers</a>
+            }
+            @if (auth.canStall()) {
+              <a mat-menu-item routerLink="/billing">Billing</a>
             }
             @if (auth.canEdit()) {
               @if (appInfo.on('costing')) {
@@ -143,14 +151,14 @@ export function pagePath(url: string): string {
     }
     /* The smallest phones: the name would push the bar past the screen, so the brand shows only its mark. */
     @media (max-width: 400px) {
-      .brand span {
+      .brand .with-mark {
         display: none;
       }
       .account {
         max-width: 48vw;
       }
     }
-    @media (max-width: 1100px) {
+    @media (max-width: 1200px) {
       .links {
         display: none;
       }
@@ -171,6 +179,7 @@ export function pagePath(url: string): string {
 export class App {
   protected readonly auth = inject(AuthService);
   protected readonly appInfo = inject(AppInfoService);
+  protected readonly brand = inject(BrandService);
   private readonly router = inject(Router);
   private readonly title = inject(Title);
   private readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
@@ -183,10 +192,20 @@ export class App {
   private readonly updates = inject(AppUpdateService);
   /** Instantiated here so a login in use is renewed before its token runs out, on every screen. */
   private readonly renewal = inject(SessionRenewService);
-  /** Instantiated here so orders kept on the phone without internet are sent from any screen. */
-  private readonly phoneOrders = inject(OfflineOrdersService);
+  private readonly injector = inject(Injector);
 
   constructor() {
+    this.brand.load();
+    // Orders kept on a stall phone without internet are sent from any screen. The sender is loaded only
+    // for stall staff once signed in, so it stays out of the first download.
+    let phoneOrders = false;
+    effect(() => {
+      if (phoneOrders || !this.auth.user() || !this.auth.canStall()) return;
+      phoneOrders = true;
+      void import('./features/exhibitions/offline-orders.service').then((m) =>
+        this.injector.get(m.OfflineOrdersService),
+      );
+    });
     // After a route change, move focus to the page heading and announce the page title, so keyboard and
     // screen-reader users start at the top of the new page instead of on a link that no longer exists.
     let first = true;

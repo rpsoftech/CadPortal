@@ -40,9 +40,6 @@ const (
 	ExOrderRequested = "requested"
 )
 
-// FormatExhibitionOrderNumber builds EXO-0001; it grows past four digits rather than being cut.
-func FormatExhibitionOrderNumber(seq int32) string { return fmt.Sprintf("EXO-%04d", seq) }
-
 // ---------- Exhibitions ----------
 
 type ExhibitionInput struct {
@@ -1107,12 +1104,12 @@ func (s *Service) CreateExhibitionOrder(ctx context.Context, exhibitionID int64,
 		if err != nil {
 			return err
 		}
-		seq, err := q.NextExhibitionOrderSeq(ctx) // locks the counter row until commit: no gaps
+		seq, number, err := nextExhibitionOrderNumber(ctx, q) // locks the counter row until commit: no gaps
 		if err != nil {
 			return err
 		}
 		o, err := q.CreateExhibitionOrder(ctx, db.CreateExhibitionOrderParams{
-			Seq: seq, Number: FormatExhibitionOrderNumber(seq), ExhibitionID: exhibitionID, CustomerID: in.CustomerID,
+			Seq: seq, Number: number, ExhibitionID: exhibitionID, CustomerID: in.CustomerID,
 			Notes: notes, CreatedBy: pgtype.Int8{Int64: uid, Valid: uid > 0},
 			ClientRef: pgtype.Text{String: ref, Valid: ref != ""},
 		})

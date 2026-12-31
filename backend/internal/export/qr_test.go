@@ -108,7 +108,7 @@ func TestJobBagQRDecodesToTheVariationReference(t *testing.T) {
 			if c.want == long {
 				jb.VariationCode = long
 			}
-			pdf, err := RenderJobBagPDF(jb)
+			pdf, err := RenderJobBagPDF(testBrand, jb)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,7 +136,7 @@ func TestJobBagQRIsBigEnoughAndTheCodeIsPrintedBeneathIt(t *testing.T) {
 	if symbol := qrBoxMM * float64(n) / float64(n+2*qrQuiet); symbol < 22 {
 		t.Errorf("symbol is %.1f mm, want at least 22", symbol)
 	}
-	pdf, _ := RenderJobBagPDF(jb)
+	pdf, _ := RenderJobBagPDF(testBrand, jb)
 	if !bytes.Contains(pdf, []byte("(LR0001-V1)Tj")) {
 		t.Error("the readable code is not printed")
 	}
@@ -145,7 +145,7 @@ func TestJobBagQRIsBigEnoughAndTheCodeIsPrintedBeneathIt(t *testing.T) {
 func TestSeveralBagsEachCarryTheirOwnQRAndPageNumbers(t *testing.T) {
 	compress = false
 	defer func() { compress = true }()
-	b := NewJobBagsPDF("test")
+	b := NewJobBagsPDF(testBrand, "test")
 	var want []string
 	for i := 1; i <= 4; i++ {
 		jb := jobBagFixture()
@@ -193,7 +193,7 @@ func TestTwoHundredBagsStayModest(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	b := NewJobBagsPDF("200 bags")
+	b := NewJobBagsPDF(testBrand, "200 bags")
 	for i := 1; i <= 200; i++ {
 		jb := jobBagFixture()
 		jb.VariationCode = fmt.Sprintf("LR0001-V%d", i)

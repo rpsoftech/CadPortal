@@ -81,7 +81,7 @@ func Thumbnail(data []byte) (jpegBytes []byte, width, height int, err error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, 0, 0, errors.New("not a readable photo: empty image")
 	}
-	if cfg.Width*cfg.Height > MaxPixels {
+	if cfg.Width <= 0 || cfg.Height <= 0 || tooManyPixels(cfg) {
 		return nil, 0, 0, fmt.Errorf("photo is too large: %d x %d pixels (limit %d megapixels)", cfg.Width, cfg.Height, MaxPixels/1_000_000)
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))

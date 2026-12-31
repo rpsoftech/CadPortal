@@ -154,7 +154,7 @@ func (h *H) orderJobBagsPDF(c *gin.Context, orderID int64, number string) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	b := export.NewJobBagsPDF(fmt.Sprintf("%s: %d job bags", number, len(bags)))
+	b := export.NewJobBagsPDF(h.paperBrand(c), fmt.Sprintf("%s: %d job bags", number, len(bags)))
 	for _, ob := range bags {
 		ob.Photo = h.S.OrderBagPhoto(c, ob.ThumbKey)
 		if err := b.AddBag(ob.JobBag); err != nil {

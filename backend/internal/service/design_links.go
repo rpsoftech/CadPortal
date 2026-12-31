@@ -391,12 +391,12 @@ func (s *Service) SendLinkOrder(ctx context.Context, token string, in LinkOrderI
 			}
 			return err
 		}
-		seq, err := q.NextExhibitionOrderSeq(ctx)
+		seq, number, err := nextExhibitionOrderNumber(ctx, q)
 		if err != nil {
 			return err
 		}
 		o, err := q.CreateRequestedOrder(ctx, db.CreateRequestedOrderParams{
-			Seq: seq, Number: FormatExhibitionOrderNumber(seq), ExhibitionID: l.ExhibitionID, CustomerID: l.CustomerID,
+			Seq: seq, Number: number, ExhibitionID: l.ExhibitionID, CustomerID: l.CustomerID,
 			Notes: notes, LinkID: pgtype.Int8{Int64: l.ID, Valid: true},
 		})
 		if err != nil {

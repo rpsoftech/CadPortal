@@ -2640,6 +2640,273 @@
       ]
     },
     {
+      "name": "Billing",
+      "item": [
+        {
+          "name": "List estimate slips, newest first, with totals and without lines (admin, designer; reception for bills only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/docs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "docs"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Text search on number, party name, mobile or notes"
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Default 50, max 200"
+                },
+                {
+                  "key": "offset",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Responses: 200: Documents; 400: Invalid input; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
+          "name": "Create a sale, purchase or opening stock document (admin, designer; reception for bills only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/docs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "docs"
+              ],
+              "query": []
+            },
+            "description": "An estimate slip, not a tax invoice: no tax anywhere. Numbers are per kind and gap-free (`EST-0001`,\n`PUR-0001`, `OPN-0001`). The server computes fine weight and labour of every line and ignores any\n`fine_g` or `labour_rs` sent. Percent labour: fine = net x (touch + wastage + labour) / 100. Fine labour:\nfine = net x (touch + wastage) / 100 + labour grams. Per gram: rupees = net x labour. Fixed: rupees =\nlabour. Each line is rounded once, half away from zero (fine 3 dp, rupees 2 dp); totals are the sums of\nthe rounded lines. A design locked to an alloy takes only that purity (empty is filled in).\n\nSend a fresh `client_ref` with each new document: if the answer is lost, sending the same request again\nreturns the document already made (200) instead of a second one. That holds even when what is sent differs\nfrom it: on a 200, compare the answer and send a change with PUT.\n\nResponses: 200: This client_ref was already used; the document it made; 201: Created; 400: Invalid input; 403: The role may not do this; 409: Conflict (duplicate code or checksum, state does not allow it); 413: Request or file too large; 422: Design codes that match no design (all listed, nothing is saved)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"sale\",\n  \"client_ref\": \"7b0c2c1e-4a2f-4f0d-9a1e-2f5c8d0b1a11\",\n  \"party_name\": \"Mehta Jewellers\",\n  \"lines\": [\n    {\n      \"item_name\": \"Ring\",\n      \"metal\": \"gold\",\n      \"purity\": \"22KY\",\n      \"gross_weight_g\": \"101\",\n      \"net_weight_g\": \"100\",\n      \"touch\": \"91.6\",\n      \"wastage_pct\": \"3\",\n      \"labour_type\": \"per_gram\",\n      \"labour_value\": \"50\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One document with its lines (admin, designer; reception for bills only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/docs/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "docs",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: Document; 403: The role may not do this; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Replace the header and lines (admin, designer; reception for bills only)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/docs/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "docs",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Kind and number never change. Send `updated_at` as read: if the document changed since, the answer is 409.\nA cancelled document cannot be edited (409). A design deleted after it was billed stays on the document.\nA line with the same design and purity as before keeps them even if the design is locked to an alloy\nsince. With the same `customer_id`, the stored party name and mobile are kept.\nAn empty `doc_date` keeps the stored date.\n\nResponses: 200: Document; 400: Invalid input; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it); 413: Request or file too large; 422: Design codes that match no design (all listed, nothing is saved)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"updated_at\": \"2026-12-30T10:00:00.123456Z\",\n  \"party_name\": \"Mehta Jewellers\",\n  \"lines\": [\n    {\n      \"item_name\": \"Ring\",\n      \"metal\": \"gold\",\n      \"gross_weight_g\": \"101\",\n      \"net_weight_g\": \"100\",\n      \"touch\": \"91.6\",\n      \"labour_type\": \"fixed\",\n      \"labour_value\": \"1500\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel a document or bring it back (admin, designer; reception for bills only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/docs/{{id}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "docs",
+                "{{id}}",
+                "status"
+              ],
+              "query": []
+            },
+            "description": "Documents are never deleted. Send `updated_at` as read: if the document changed since, the answer is 409.\nSetting the status it already has changes nothing.\n\nResponses: 200: Document; 400: Invalid input; 403: The role may not do this; 404: Not found; 409: Conflict (duplicate code or checksum, state does not allow it)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"cancelled\",\n  \"updated_at\": \"2026-12-30T10:00:00.123456Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Printable estimate slip (admin, designer; reception for bills only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/docs/{{id}}/slip.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "docs",
+                "{{id}}",
+                "slip.pdf"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: PDF, shown inline; 403: The role may not do this; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Up to 10 designs for the item box (admin, designer; reception for bills only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "items"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Part of a code or name; codes that start with it come first"
+                }
+              ]
+            },
+            "description": "Responses: 200: Designs; 400: Invalid input; 403: The role may not do this"
+          },
+          "response": []
+        },
+        {
+          "name": "Stock balance per item (admin, designer)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/billing/stock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "billing",
+                "stock"
+              ],
+              "query": []
+            },
+            "description": "Opening stock + purchases - bills, active documents only, per design (or typed item name), metal and purity. Below zero means more was billed than was put in.\n\nResponses: 200: One row per item; 403: The role may not do this"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Downloads",
       "item": [
         {
@@ -4614,6 +4881,144 @@
           "response": []
         },
         {
+          "name": "The firm's names, colours and pictures (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/brand",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "brand"
+              ],
+              "query": []
+            },
+            "description": "For every page, before sign-in too. Set on the Settings screen; a fresh install answers a neutral name and no pictures.\n\nResponses: 200: OK",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Web app manifest of the installed app, in the firm's brand (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/brand/manifest.webmanifest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "brand",
+                "manifest.webmanifest"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A picture of the brand as PNG (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/brand/images/{{name}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "brand",
+                "images",
+                "{{name}}"
+              ],
+              "query": [
+                {
+                  "key": "v",
+                  "value": "",
+                  "disabled": true,
+                  "description": "The picture's version; with it the answer may be cached for good"
+                }
+              ]
+            },
+            "description": "The uploaded pictures (404 when there is none) and the app icon in its sizes, which always exist.\n\nResponses: 200: OK; 404: Not found",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Set a picture of the brand (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/brand/{{kind}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "brand",
+                "{{kind}}"
+              ],
+              "query": []
+            },
+            "description": "PNG, JPEG or WebP, at most 4 MB; stored as a smaller PNG. The icon must be square, at least 192 x 192.\n\nResponses: 200: OK; 400: Invalid input; 403: The role may not do this; 404: Not found",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a picture of the brand (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/brand/{{kind}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "brand",
+                "{{kind}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 403: The role may not do this; 404: Not found"
+          },
+          "response": []
+        },
+        {
           "name": "Portal settings (admin)",
           "request": {
             "method": "GET",
@@ -4659,7 +5064,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_version\": \"v1\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {}\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_version\": \"v1\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {},\n  \"brand_color\": \"#37474f\",\n  \"brand_text_color\": \"#ffffff\",\n  \"order_prefix\": \"ORD-\",\n  \"exhibition_order_prefix\": \"EXO-\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4706,7 +5111,7 @@
                 }
               ]
             },
-            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. It also carries their history for reception: the 3 newest `last_remarks` ([{body, by, exhibition_name, at}], the automatic note about a skipped WhatsApp code left out), `liked_designs` ([{code, name}]) and the 5 newest `recent_orders` ([{id, number, status, created_at, exhibition_name, pieces, items}], items reading like \"Lakshmiji-1-1 \u00d7 2 999, Ganesh-1-1 \u00d7 1 22K\"; no prices). 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. It also carries their history for reception: the 3 newest `last_remarks` ([{body, by, exhibition_name, at}], the automatic note about a skipped WhatsApp code left out), `liked_designs` ([{code, name}]) and the 5 newest `recent_orders` ([{id, number, status, created_at, exhibition_name, pieces, items}], items reading like \"Lakshmiji-1-1 \u00c3\u2014 2 999, Ganesh-1-1 \u00c3\u2014 1 22K\"; no prices). 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },
@@ -6127,6 +6532,29 @@
               ]
             },
             "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "One chat with its messages, oldest first: from visitor, bot or staff (typed on the stall phone); a bot message's delivery is empty while it waits, then failed, sent, delivered or read (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/conversations/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "conversations",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
           },
           "response": []
         },

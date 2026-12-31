@@ -66,20 +66,21 @@ func placeQR(pdf *fpdf.Fpdf, text, label string, tr func(string) string) error {
 
 // JobBagsPDF builds one PDF out of any number of job bags, a page (or more) per bag, in the order added.
 type JobBagsPDF struct {
-	pdf *fpdf.Fpdf
-	tr  func(string) string
-	cur service.JobBag // the bag being drawn; the footer reads it
-	err error
+	brand Brand
+	pdf   *fpdf.Fpdf
+	tr    func(string) string
+	cur   service.JobBag // the bag being drawn; the footer reads it
+	err   error
 }
 
-func NewJobBagsPDF(title string) *JobBagsPDF {
+func NewJobBagsPDF(brand Brand, title string) *JobBagsPDF {
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.SetCompression(compress)
 	pdf.SetMargins(15, 15, 15)
 	pdf.SetAutoPageBreak(true, 15)
 	pdf.SetTitle(title, false)
 	pdf.AliasNbPages("{nb}")
-	b := &JobBagsPDF{pdf: pdf, tr: pdf.UnicodeTranslatorFromDescriptor("")} // UTF-8 -> cp1252 for core fonts
+	b := &JobBagsPDF{brand: brand, pdf: pdf, tr: pdf.UnicodeTranslatorFromDescriptor("")} // UTF-8 -> cp1252 for core fonts
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-20)
 		pdf.SetFont("Helvetica", "I", 8)
@@ -90,8 +91,8 @@ func NewJobBagsPDF(title string) *JobBagsPDF {
 }
 
 // RenderJobBagPDF draws a single job bag.
-func RenderJobBagPDF(jb service.JobBag) ([]byte, error) {
-	b := NewJobBagsPDF("Job Bag " + jb.VariationCode)
+func RenderJobBagPDF(brand Brand, jb service.JobBag) ([]byte, error) {
+	b := NewJobBagsPDF(brand, "Job Bag "+jb.VariationCode)
 	if err := b.AddBag(jb); err != nil {
 		return nil, err
 	}
@@ -128,7 +129,7 @@ func (b *JobBagsPDF) AddBag(jb service.JobBag) error {
 	}
 	pdf.SetXY(15, 15)
 	pdf.SetRightMargin(15 + qrBoxMM + 3)
-	placeJobBagBrand(pdf)
+	placeJobBagBrand(pdf, b.brand)
 	pdf.SetRightMargin(rightMargin)
 	pdf.SetFont("Helvetica", "B", 20)
 	pdf.CellFormat(0, 10, "JOB BAG", "", 1, "L", false, 0, "")

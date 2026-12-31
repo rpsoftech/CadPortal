@@ -6,11 +6,20 @@ import {
   Router,
   RouterStateSnapshot,
   UrlTree,
+  convertToParamMap,
   provideRouter,
 } from '@angular/router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Observable, firstValueFrom } from 'rxjs';
-import { authGuard, guestGuard, homeGuard, moduleGuard, roleGuard, safeReturnUrl } from './guards';
+import {
+  authGuard,
+  billingKindGuard,
+  guestGuard,
+  homeGuard,
+  moduleGuard,
+  roleGuard,
+  safeReturnUrl,
+} from './guards';
 
 const state = (url: string) => ({ url }) as RouterStateSnapshot;
 const route = {} as ActivatedRouteSnapshot;
@@ -119,6 +128,21 @@ describe('guards', () => {
     expect(
       TestBed.runInInjectionContext(() => guestGuard(route, state('/login'))) instanceof UrlTree,
     ).toBe(true);
+  });
+});
+
+describe('billingKindGuard', () => {
+  it.each([
+    ['reception', 'sale', true],
+    ['reception', 'purchase', '/billing'],
+    ['reception', 'opening', '/billing'],
+    ['designer', 'purchase', true],
+  ])('%s, new %s: %s', (role, kind, want) => {
+    session(role);
+    setup();
+    const to = { paramMap: convertToParamMap({ kind }) } as ActivatedRouteSnapshot;
+    const out = TestBed.runInInjectionContext(() => billingKindGuard(to, state('/x')));
+    expect(out instanceof UrlTree ? out.toString() : out).toBe(want);
   });
 });
 

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,8 @@ func TestWriteCostingCSV(t *testing.T) {
 	}
 }
 
+var testBrand = Brand{Name: "Silver Line"}
+
 func TestRenderJobBagPDF(t *testing.T) {
 	compress = false
 	defer func() { compress = true }()
@@ -72,7 +75,7 @@ func TestRenderJobBagPDF(t *testing.T) {
 		File3dmName: "rose.3dm", File3dmSHA256: strings.Repeat("ab", 32),
 		GeneratedAt: time.Date(2026, 10, 20, 9, 30, 0, 0, time.UTC),
 	}
-	pdf, err := RenderJobBagPDF(jb)
+	pdf, err := RenderJobBagPDF(testBrand, jb)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +90,7 @@ func TestRenderJobBagPDF(t *testing.T) {
 
 	// No seats still renders.
 	jb.BOM.Lines, jb.BOM.TotalPcs = nil, 0
-	if _, err := RenderJobBagPDF(jb); err != nil {
+	if _, err := RenderJobBagPDF(testBrand, jb); err != nil {
 		t.Errorf("no seats: %v", err)
 	}
 }
@@ -118,16 +121,23 @@ func TestJobBagPDFShowsThePhotoWhenThereIsOne(t *testing.T) {
 	compress = false
 	defer func() { compress = true }()
 
-	without, err := RenderJobBagPDF(jobBagFixture())
+	without, err := RenderJobBagPDF(testBrand, jobBagFixture())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The company logo is a PNG; only a design photo is a JPEG (DCTDecode).
-	if !bytes.Contains(without, []byte("/Subtype /Image")) {
-		t.Error("the job bag should carry the company logo")
+	images := func(pdf []byte) int { return bytes.Count(pdf, []byte("/Subtype /Image")) }
+	if !bytes.Contains(without, []byte("(SILVER LINE)")) {
+		t.Error("the job bag should carry the firm's name")
 	}
-	if !bytes.Contains(without, []byte(CompanyName)) {
-		t.Error("the job bag should carry the company name")
+	// The firm's logo is a PNG from Settings; only a design photo is a JPEG (DCTDecode).
+	var logo bytes.Buffer
+	png.Encode(&logo, image.NewNRGBA(image.Rect(0, 0, 40, 50))) //nolint:errcheck
+	branded, err := RenderJobBagPDF(Brand{Name: "Silver Line", Logo: logo.Bytes()}, jobBagFixture())
+	if err != nil || images(branded) <= images(without) {
+		t.Errorf("the job bag should carry the logo: %d images, %d without one, %v", images(branded), images(without), err)
+	}
+	if broken, err := RenderJobBagPDF(Brand{Name: "Silver Line", Logo: []byte("not a picture")}, jobBagFixture()); err != nil || !bytes.Contains(broken, []byte("(SILVER LINE)")) {
+		t.Errorf("a broken logo spoils the job bag: %v", err)
 	}
 	if bytes.Contains(without, []byte("/DCTDecode")) {
 		t.Error("a job bag without a photo should hold no JPEG")
@@ -136,7 +146,7 @@ func TestJobBagPDFShowsThePhotoWhenThereIsOne(t *testing.T) {
 	for name, size := range map[string][2]int{"landscape": {480, 320}, "portrait": {240, 480}, "tiny": {16, 16}} {
 		jb := jobBagFixture()
 		jb.Photo = testJPEG(size[0], size[1])
-		pdf, err := RenderJobBagPDF(jb)
+		pdf, err := RenderJobBagPDF(testBrand, jb)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -157,7 +167,7 @@ func TestJobBagPDFSurvivesAPhotoThatCannotBeUsed(t *testing.T) {
 	} {
 		jb := jobBagFixture()
 		jb.Photo = bad
-		pdf, err := RenderJobBagPDF(jb)
+		pdf, err := RenderJobBagPDF(testBrand, jb)
 		if err != nil || !bytes.HasPrefix(pdf, []byte("%PDF-")) {
 			t.Errorf("%s: the sheet must still be made: %v", name, err)
 		}

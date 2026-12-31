@@ -1,5 +1,13 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard, homeGuard, moduleGuard, roleGuard } from './core/guards';
+import {
+  authGuard,
+  billingKindGuard,
+  guestGuard,
+  homeGuard,
+  moduleGuard,
+  roleGuard,
+} from './core/guards';
+import { billingLeaveGuard } from './features/billing/billing-leave.guard';
 
 const portalRoles = roleGuard('admin', 'designer', 'production');
 const stallRoles = roleGuard('admin', 'designer', 'reception');
@@ -159,6 +167,36 @@ export const routes: Routes = [
         canActivate: [roleGuard('admin', 'designer')],
         loadComponent: () =>
           import('./features/removed/removed.component').then((m) => m.RemovedComponent),
+      },
+      {
+        path: 'billing',
+        title: 'Billing',
+        canActivate: [stallRoles],
+        loadComponent: () =>
+          import('./features/billing/billing.component').then((m) => m.BillingComponent),
+      },
+      {
+        path: 'billing/new/:kind',
+        title: 'New billing entry',
+        canActivate: [stallRoles, billingKindGuard],
+        canDeactivate: [billingLeaveGuard],
+        loadComponent: () =>
+          import('./features/billing/billing-doc.component').then((m) => m.BillingDocComponent),
+      },
+      {
+        path: 'billing/stock', // before billing/:id
+        title: 'Stock',
+        canActivate: [roleGuard('admin', 'designer')],
+        loadComponent: () =>
+          import('./features/billing/billing-stock.component').then((m) => m.BillingStockComponent),
+      },
+      {
+        path: 'billing/:id',
+        title: 'Billing entry',
+        canActivate: [stallRoles],
+        canDeactivate: [billingLeaveGuard],
+        loadComponent: () =>
+          import('./features/billing/billing-doc.component').then((m) => m.BillingDocComponent),
       },
       {
         path: 'costing-sheets',

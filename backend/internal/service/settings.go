@@ -67,6 +67,12 @@ type SettingsView struct {
 	FirmShortName string          `json:"firm_short_name"`
 	Modules       map[string]bool `json:"modules"`
 	ModuleList    []ModuleInfo    `json:"module_list"`
+
+	// The brand as it applies, with its colours and pictures.
+	Brand Brand `json:"brand"`
+	// The letters in front of new order numbers as they apply; empty means the number alone.
+	OrderPrefix           string `json:"order_prefix"`
+	ExhibitionOrderPrefix string `json:"exhibition_order_prefix"`
 }
 
 // SettingsInput changes settings. A nil field is left as it is; an empty string clears it.
@@ -87,6 +93,13 @@ type SettingsInput struct {
 	FirmShortName *string `json:"firm_short_name"`
 	// Modules turns modules on (true) or off (false); a module left out keeps its switch.
 	Modules map[string]bool `json:"modules"`
+
+	// Colours like #37474f; empty goes back to the neutral ones.
+	BrandColor     *string `json:"brand_color"`
+	BrandTextColor *string `json:"brand_text_color"`
+	// Unlike the others, an empty order prefix is a choice of its own: numbers without letters.
+	OrderPrefix           *string `json:"order_prefix"`
+	ExhibitionOrderPrefix *string `json:"exhibition_order_prefix"`
 }
 
 type settings struct {
@@ -96,6 +109,8 @@ type settings struct {
 	staffOTP                                      bool
 	firmName, firmShort                           string
 	modulesOff                                    []string
+	brandColor, brandText                         string
+	orderPrefix, exOrderPrefix                    string
 }
 
 // version is the WhatsApp server API version sends use; v1 until an admin picks v2.
@@ -107,19 +122,30 @@ func (st settings) version() string {
 }
 
 func (s *Service) loadSettings(ctx context.Context) (settings, error) {
-	rows, err := s.Q.ListSettings(ctx)
+	st, err := readSettings(ctx, s.Q)
+	if err != nil {
+		return settings{}, err
+	}
+	if st.waToken != "" {
+		// A token that cannot be opened (the server's key changed) counts as none.
+		st.waToken, _ = s.openSecret(st.waToken)
+	}
+	return st, nil
+}
+
+// readSettings reads the settings as stored: the WhatsApp token is still sealed.
+func readSettings(ctx context.Context, q *db.Queries) (settings, error) {
+	rows, err := q.ListSettings(ctx)
 	if err != nil {
 		return settings{}, mapErr(err)
 	}
-	var st settings
+	st := settings{orderPrefix: DefaultOrderPrefix, exOrderPrefix: DefaultExhibitionOrderPrefix}
 	for _, r := range rows {
 		switch r.Key {
 		case settingWhatsAppURL:
 			st.waURL = r.Value
 		case settingWhatsAppToken:
-			if tok, err := s.openSecret(r.Value); err == nil {
-				st.waToken = tok
-			}
+			st.waToken = r.Value
 		case settingWhatsAppVer:
 			st.waVersion = r.Value
 		case settingPublicBaseURL:
@@ -142,6 +168,14 @@ func (s *Service) loadSettings(ctx context.Context) (settings, error) {
 			st.firmShort = r.Value
 		case settingModulesOff:
 			st.modulesOff = parseModulesOff(r.Value)
+		case settingBrandColor:
+			st.brandColor = r.Value
+		case settingBrandText:
+			st.brandText = r.Value
+		case settingOrderPrefix:
+			st.orderPrefix = r.Value
+		case settingExhibitionOrderPrefix:
+			st.exOrderPrefix = r.Value
 		}
 	}
 	return st, nil
@@ -152,6 +186,10 @@ func (s *Service) GetSettings(ctx context.Context) (SettingsView, error) {
 	if err != nil {
 		return SettingsView{}, err
 	}
+	images, err := s.Q.ListBrandImages(ctx)
+	if err != nil {
+		return SettingsView{}, mapErr(err)
+	}
 	v := SettingsView{
 		WhatsAppURL: st.waURL, WhatsAppTokenSet: st.waToken != "", WhatsAppVersion: st.version(), PublicBaseURL: st.baseURL,
 		EnvWhatsApp: s.WhatsApp != nil, EnvPublicBaseURL: s.AppBaseURL,
@@ -159,6 +197,7 @@ func (s *Service) GetSettings(ctx context.Context) (SettingsView, error) {
 		ContactNumbers: st.contactNum, SendIntervalSeconds: st.interval(), StaffOTPRequired: st.staffOTP,
 		BuiltIn: builtInTemplates, Placeholders: placeholderHelp,
 		FirmName: st.firmName, FirmShortName: st.firmShort, Modules: map[string]bool{}, ModuleList: Modules,
+		Brand: brandFrom(st, images), OrderPrefix: st.orderPrefix, ExhibitionOrderPrefix: st.exOrderPrefix,
 	}
 	for _, m := range Modules {
 		v.Modules[m.Key] = !slices.Contains(st.modulesOff, m.Key)
@@ -283,6 +322,9 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 			}
 		}
 		if err := saveAppSettings(ctx, q, in, by); err != nil {
+			return err
+		}
+		if err := saveOrderPrefixes(ctx, q, in, by); err != nil {
 			return err
 		}
 		if in.WhatsAppToken != nil {

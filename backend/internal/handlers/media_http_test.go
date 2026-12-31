@@ -275,9 +275,13 @@ func TestJobBagPDFCarriesThePhotoOverHTTP(t *testing.T) {
 		return w.Body.Bytes()
 	}
 	images := func() int { return bytes.Count(pdf(), []byte("/Subtype /Image")) }
-	logoOnly := images() // the company logo (PNG with a soft mask) is always on the sheet
-	if logoOnly == 0 {
-		t.Fatal("the job bag has no company logo")
+	bare := images()
+	if _, err := svc.SetBrandImage(context.Background(), service.BrandPaper, photoPNG(60, 80), 0); err != nil {
+		t.Fatal(err)
+	}
+	logoOnly := images()
+	if logoOnly <= bare {
+		t.Fatal("the job bag does not carry the firm's logo from Settings")
 	}
 	b, ct := mediaForm(t, "", "front.png", photoPNG(600, 400))
 	if w := do(r, "POST", fmt.Sprintf("/api/v1/designs/%d/media", design), token(t, auth.Designer), ct, b); w.Code != 201 {
