@@ -22,7 +22,7 @@ export const ROLES: { value: UserRole; label: string; hint: string }[] = [
   {
     value: 'reception',
     label: 'Reception',
-    hint: 'Exhibition stall: visitors, customers and exhibition orders; no CAD files or rates',
+    hint: 'Exhibition stall: visitors, customers, exhibition orders and bills; no CAD files or rates',
   },
 ];
 

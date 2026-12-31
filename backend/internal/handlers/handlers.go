@@ -209,6 +209,7 @@ func (h *H) Register(r *gin.Engine) {
 	v1.GET("/downloads/order-zip/file", h.orderZipFile)
 
 	h.registerExhibitions(v1, stall, admin)
+	h.registerBilling(v1, stall, editor)
 }
 
 func fail(c *gin.Context, err error) {
