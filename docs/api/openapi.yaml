@@ -2722,12 +2722,12 @@ paths:
               schema: {type: string, format: binary}
         "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/settings/brand/{kind}:
-    parameters:
-      - {name: kind, in: path, required: true, schema: {type: string, enum: [paper, logo, mark, icon]}, example: logo, description: "paper: beside the name on PDFs; logo: sign-in page; mark: top bar; icon: app and browser tab"}
     put:
       tags: [Exhibitions]
       summary: "Set a picture of the brand (admin)"
       description: "PNG, JPEG or WebP, at most 4 MB; stored as a smaller PNG. The icon must be square, at least 192 x 192."
+      parameters:
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [paper, logo, mark, icon]}, example: logo, description: "paper: beside the name on PDFs; logo: sign-in page; mark: top bar; icon: app and browser tab"}
       requestBody:
         required: true
         content:
@@ -2745,6 +2745,8 @@ paths:
     delete:
       tags: [Exhibitions]
       summary: "Remove a picture of the brand (admin)"
+      parameters:
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [paper, logo, mark, icon]}, example: logo, description: "paper: beside the name on PDFs; logo: sign-in page; mark: top bar; icon: app and browser tab"}
       responses:
         "200":
           description: OK
