@@ -161,5 +161,5 @@ test('stock: opening stock less a bill', async ({ page }) => {
   await expect(row).toHaveCount(1);
   await expect(row.locator('td').nth(3)).toHaveText('6');
   await expect(row).toContainText('70.000');
-  await expect(row).toContainText('64.120');
+  await expect(row).toContainText('66.220');
 });

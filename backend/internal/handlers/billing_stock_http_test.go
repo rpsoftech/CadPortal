@@ -75,17 +75,17 @@ func TestBillingStock(t *testing.T) {
 
 	send("POST", base, body("opening", line(code, 10, "101", "100", nil)), 201)
 	send("POST", base, body("purchase", line(code, 5, "50.5", "50", nil)), 201)
-	// The bill's 3% wastage and its labour in fine are a charge: they take no metal out of stock.
+	// Fine is net x (91.6 touch + 3 wastage); the bill's labour in fine is left out.
 	bill := send("POST", base, body("sale", line(code, 3, "30.3", "30", billMap{"labour_type": "fine", "labour_value": "2"})), 201)
 	billPath := fmt.Sprintf("%s/%d", base, bill.ID)
-	check("10 + 5 - 3", code+"||gold|22KY|12|0|121.200|120.000|109.920")
+	check("10 + 5 - 3", code+"||gold|22KY|12|0|121.200|120.000|113.520")
 
 	edit := body("sale", line(code, 4, "40.4", "40", nil))
 	edit["updated_at"] = bill.UpdatedAt
 	send("PUT", billPath, edit, 200)
-	check("edited bill", code+"||gold|22KY|11|0|111.100|110.000|100.760")
+	check("edited bill", code+"||gold|22KY|11|0|111.100|110.000|104.060")
 	send("POST", billPath+"/status", billMap{"status": "cancelled"}, 200)
-	check("cancelled bill", code+"||gold|22KY|15|0|151.500|150.000|137.400")
+	check("cancelled bill", code+"||gold|22KY|15|0|151.500|150.000|141.900")
 	send("POST", billPath+"/status", billMap{"status": "active"}, 200)
 
 	// A new number stays the same item; another purity is another row; capitals do not count. A bill
@@ -97,16 +97,25 @@ func TestBillingStock(t *testing.T) {
 		line("", nil, "5", "5", billMap{"item_name": "chain", "metal": "silver", "purity": "", "touch": "92.5"})), 201)
 	send("POST", base, body("purchase", line("", 6, "20", "20", billMap{"item_name": "Chain", "metal": "silver", "purity": "", "touch": "92.5"})), 201)
 	check("numbers, purities and names",
-		"Idol-9||gold|18KY|-1|0|-10.000|-10.000|-7.500",
-		"Idol-9||gold|22KY|10|0|110.100|109.000|99.844",
-		"|Chain|silver||6|1|15.000|15.000|13.875")
+		"Idol-9||gold|18KY|-1|0|-10.000|-10.000|-7.800",
+		"Idol-9||gold|22KY|10|0|110.100|109.000|103.114",
+		"|Chain|silver||6|1|15.000|15.000|14.325")
+
+	// The owner's example: touch 100 + wastage 2 is net x 102%.
+	coin := send("POST", base, body("purchase", line("", 1, "100", "100", billMap{"item_name": "Coin", "purity": "24K", "touch": "100", "wastage_pct": "2"})), 201)
+	check("touch 100, wastage 2",
+		"Idol-9||gold|18KY|-1|0|-10.000|-10.000|-7.800",
+		"Idol-9||gold|22KY|10|0|110.100|109.000|103.114",
+		"|Chain|silver||6|1|15.000|15.000|14.325",
+		"|Coin|gold|24K|1|0|100.000|100.000|102.000")
+	send("POST", fmt.Sprintf("%s/%d/status", base, coin.ID), billMap{"status": "cancelled"}, 200)
 
 	// A deleted design's stock is still there.
 	if err := svc.DeleteDesign(context.Background(), designID); err != nil {
 		t.Fatal(err)
 	}
 	check("deleted design",
-		"Idol-9||gold|18KY|-1|0|-10.000|-10.000|-7.500",
-		"Idol-9||gold|22KY|10|0|110.100|109.000|99.844",
-		"|Chain|silver||6|1|15.000|15.000|13.875")
+		"Idol-9||gold|18KY|-1|0|-10.000|-10.000|-7.800",
+		"Idol-9||gold|22KY|10|0|110.100|109.000|103.114",
+		"|Chain|silver||6|1|15.000|15.000|14.325")
 }

@@ -3410,7 +3410,7 @@ paths:
                     lines_without_pieces: {type: integer, description: "Lines that gave no pieces; above 0 the pieces cannot be trusted"}
                     gross_weight_g: {type: string}
                     net_weight_g: {type: string}
-                    fine_g: {type: string, description: "Net x touch, without wastage and labour"}
+                    fine_g: {type: string, description: "Net x (touch + wastage) / 100, without labour"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
 components:

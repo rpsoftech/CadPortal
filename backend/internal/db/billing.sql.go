@@ -20,7 +20,7 @@ SELECT COALESCE(d.code, '')::text AS design_code,
        (count(*) FILTER (WHERE l.pieces IS NULL))::int AS lines_without_pieces,
        COALESCE(sum(s.sign * l.gross_weight_g), 0)::numeric AS gross_weight_g,
        COALESCE(sum(s.sign * l.net_weight_g), 0)::numeric AS net_weight_g,
-       COALESCE(sum(s.sign * round(l.net_weight_g * l.touch / 100, 3)), 0)::numeric AS fine_g
+       COALESCE(sum(s.sign * round(l.net_weight_g * (l.touch + l.wastage_pct) / 100, 3)), 0)::numeric AS fine_g
 FROM billing_lines l
 JOIN billing_docs b ON b.id = l.doc_id AND b.status = 'active'
 CROSS JOIN LATERAL (SELECT CASE WHEN l.kind = 'sale' THEN -1 ELSE 1 END AS sign) s
@@ -43,7 +43,7 @@ type BillingStockRow struct {
 
 // What is left of each item: opening stock + purchases - bills, active documents only. An item is a design
 // (by id, so a changed number stays one item) or a typed name, apart per metal and purity; capitals do not
-// count. Fine is the metal itself, net x touch: wastage and labour on a bill are a charge, not metal.
+// count. Fine = net x (touch + wastage) / 100 (owner, Dec 31 2026); labour is not in it.
 func (q *Queries) BillingStock(ctx context.Context) ([]BillingStockRow, error) {
 	rows, err := q.db.Query(ctx, billingStock)
 	if err != nil {

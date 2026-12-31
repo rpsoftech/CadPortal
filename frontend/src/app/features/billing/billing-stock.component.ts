@@ -31,8 +31,8 @@ export function grams(v: string): string {
     <div class="page">
       <h1>Stock</h1>
       <p class="muted">
-        Opening stock + purchases − bills. Cancelled ones are left out. Fine is net × touch, without
-        wastage and labour.
+        Opening stock + purchases − bills. Cancelled ones are left out. Fine is net × (touch +
+        wastage), without labour.
       </p>
       <a matButton routerLink="/billing">Back to billing</a>
       <div>

@@ -581,7 +581,7 @@ type StockRow struct {
 	LinesWithoutPieces int32           `json:"lines_without_pieces"` // above 0: the pieces cannot be trusted
 	GrossWeightG       decimal.Decimal `json:"gross_weight_g"`
 	NetWeightG         decimal.Decimal `json:"net_weight_g"`
-	FineG              decimal.Decimal `json:"fine_g"` // net x touch, without wastage and labour
+	FineG              decimal.Decimal `json:"fine_g"` // net x (touch + wastage) / 100, without labour
 }
 
 // BillingStock is worked out from the documents each time, so it always equals them.

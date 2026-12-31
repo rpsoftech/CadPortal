@@ -89,7 +89,7 @@ export interface StockRow {
   lines_without_pieces: number;
   gross_weight_g: string;
   net_weight_g: string;
-  /** Net x touch, without wastage and labour. */
+  /** Net x (touch + wastage) / 100, without labour. */
   fine_g: string;
 }
 
