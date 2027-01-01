@@ -172,6 +172,8 @@ lines.
 
 ## Testing with the real WhatsApp server
 
+To run this branch on a server of its own, with settings and rollback: [chatbot-test-server.md](chatbot-test-server.md).
+
 Everything up to the WhatsApp server is tested against a stand-in for it (`TestChatBotWholeRoundTrip`),
 so only this is left once the server is ready:
 
