@@ -117,7 +117,7 @@ If something is off, see the table at the end of [whatsapp-webhook.md](whatsapp-
 
 Use the smallest step that helps.
 
-1. **Stop one chat flow:** switch the flow off. New visitors get no answer; chats already running go on.
+1. **Stop one chat flow:** switch the flow off. New visitors get no answer and running chats end. Test numbers still work.
 2. **Stop the bot:** Settings, untick "WhatsApp chat bot". The webhooks answer `404` and no timed message goes. Messages already in the
    send queue still go.
 3. **Stop all sending now:**
