@@ -220,3 +220,46 @@ func TestChatFlowNameFits(t *testing.T) {
 		t.Errorf("a long name: %+v %v", chat, err)
 	}
 }
+
+// What counts as the portal's own copy: a text it queued or sent, not one that failed (staff may type it
+// again by hand), and a picture without a caption only while one is still going out.
+func TestOwnCopyOfAPortalMessage(t *testing.T) {
+	s, _, _ := botService(t)
+	ctx := context.Background()
+	const num = "919876500020"
+	own := func(text string) bool {
+		t.Helper()
+		out, err := s.Q.PortalOwnMessage(ctx, db.PortalOwnMessageParams{WaMessageID: "X", Number: num, Body: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	queue := func(status, body string, media []string) {
+		t.Helper()
+		if _, err := s.Pool.Exec(ctx, `DELETE FROM whatsapp_outbox`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Pool.Exec(ctx, `INSERT INTO whatsapp_outbox (kind, to_numbers, body, media_urls, status) VALUES ('chat', ARRAY[$1], $2, $3, $4)`,
+			num, body, media, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pic := []string{"https://img.example.com/a.jpg"}
+	for _, c := range []struct {
+		status, body string
+		media        []string
+		typed        string
+		want         bool
+	}{
+		{"queued", "Hello", []string{}, "Hello", true}, {"sent", "Hello", []string{}, " Hello ", true},
+		{"failed", "Hello", []string{}, "Hello", false}, {"skipped", "Hello", []string{}, "Hello", false},
+		{"queued", "", pic, "", true}, {"sent", "", pic, "", false}, {"failed", "", pic, "", false},
+		{"queued", "Hello", []string{}, "", false},
+	} {
+		queue(c.status, c.body, c.media)
+		if got := own(c.typed); got != c.want {
+			t.Errorf("%s %q with %d pictures, typed %q: own %v", c.status, c.body, len(c.media), c.typed, got)
+		}
+	}
+}

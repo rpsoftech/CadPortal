@@ -3169,14 +3169,14 @@ paths:
     post:
       tags: [Chat bot]
       summary: "A message to the stall number (WhatsApp server, no login)"
-      description: "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored or duplicate."
+      description: "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored, no_number (only a lid, and no number known for it) or duplicate."
       security: []
       parameters: [{name: X-Webhook-Secret, in: header, required: true, schema: {type: string}}]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [message_id], properties: {message_id: {type: string, maxLength: 200}, from: {type: string, example: "919876543210"}, to: {type: string}, name: {type: string}, text: {type: string}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
+            schema: {type: object, required: [message_id], properties: {message_id: {type: string, maxLength: 200}, from: {type: string, example: "919876543210"}, to: {type: string}, name: {type: string}, text: {type: string}, lid: {type: string, example: "123456789012345@lid", description: "WhatsApp's hidden id of the sender; enough by itself when the phone number is not known"}, group_id: {type: string, description: "The group it was written in; such a message is ignored"}, from_me: {type: boolean, description: "Sent by hand from the stall number; ignored here"}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
       responses:
         "200":
           description: OK
@@ -3191,14 +3191,14 @@ paths:
     post:
       tags: [Chat bot]
       summary: "A message the stall number sent (WhatsApp server, no login)"
-      description: "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over or duplicate."
+      description: "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over, ignored or duplicate."
       security: []
       parameters: [{name: X-Webhook-Secret, in: header, required: true, schema: {type: string}}]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [message_id], properties: {message_id: {type: string, maxLength: 200}, from: {type: string, example: "919876543210"}, to: {type: string}, name: {type: string}, text: {type: string}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
+            schema: {type: object, required: [message_id], properties: {message_id: {type: string, maxLength: 200}, from: {type: string, example: "919876543210"}, to: {type: string}, name: {type: string}, text: {type: string}, lid: {type: string, example: "123456789012345@lid", description: "WhatsApp's hidden id of the receiver; enough by itself when the phone number is not known"}, group_id: {type: string, description: "The group it was written in; such a message is ignored"}, from_me: {type: boolean, description: "Sent by hand from the stall number"}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
       responses:
         "200":
           description: OK

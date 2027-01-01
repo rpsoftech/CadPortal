@@ -36,6 +36,14 @@ describe('FlowCanvasComponent', () => {
     expect(el.querySelector('g.box.start')?.getAttribute('aria-label')).toContain('first step');
   });
 
+  it('takes a link dropped anywhere on a box, its dots and count too', () => {
+    const f = mount(new Map([['ask', { node_id: 'ask', reached: 5, branches: {} }]]));
+    const el = f.nativeElement as HTMLElement;
+    for (const part of ['.port', '.reached', '.title', '.body']) {
+      expect(el.querySelector(part)!.closest('[data-node]')?.getAttribute('data-node')).toBe('ask');
+    }
+  });
+
   it('picks a step with Enter and moves it with the arrow keys', () => {
     const f = mount();
     const picked: string[] = [];

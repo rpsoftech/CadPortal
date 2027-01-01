@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,17 +249,24 @@ func writeErr(w http.ResponseWriter, status int, err error) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 }
 
-// clientIP is the address the request came from; a proxy in front sets X-Real-IP.
+// clientIP is the address the request came from. X-Real-IP is believed only from a proxy beside the
+// program, on this machine or its private network.
 func clientIP(r *http.Request) string {
-	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
-		return ip
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || !(peer.Unmap().IsLoopback() || peer.Unmap().IsPrivate()) {
+		return host
+	}
+	if ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP"))); err == nil {
+		return ip.Unmap().String()
 	}
 	return host
 }
+
+const maxFailAddrs = 10000 // the most addresses the limit remembers
 
 // failLimiter allows each address 10 wrong secrets, then one every 10 seconds.
 type failLimiter struct {
@@ -274,11 +282,11 @@ type bucket struct {
 func (l *failLimiter) allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.tokens) > 10000 {
-		l.tokens = map[string]*bucket{}
-	}
 	b := l.tokens[key]
 	if b == nil {
+		if len(l.tokens) >= maxFailAddrs {
+			l.forget(now)
+		}
 		b = &bucket{n: 10, seen: now}
 		l.tokens[key] = b
 	}
@@ -292,6 +300,23 @@ func (l *failLimiter) allow(key string, now time.Time) bool {
 	}
 	b.n--
 	return true
+}
+
+// forget makes room: every address whose tries have all come back, and when none has, the one with the
+// most tries left, never the whole list.
+func (l *failLimiter) forget(now time.Time) {
+	most, which := -1.0, ""
+	for k, b := range l.tokens {
+		left := b.n + now.Sub(b.seen).Seconds()/10
+		if left >= 10 {
+			delete(l.tokens, k)
+		} else if left > most {
+			most, which = left, k
+		}
+	}
+	if len(l.tokens) >= maxFailAddrs {
+		delete(l.tokens, which)
+	}
 }
 
 // StepCount is how many conversations reached a step and which ways they went from it.

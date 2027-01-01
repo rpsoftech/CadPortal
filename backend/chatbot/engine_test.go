@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -182,6 +183,16 @@ func newEngine(t *testing.T) (*Engine, *fakeHost) {
 	pool := testPool(t)
 	h := newFakeHost()
 	return &Engine{Pool: pool, Host: h, Key: []byte("test-key-0123456789")}, h
+}
+
+// apiAt makes the engine reach srv as api.example.com, and answers that address: an API step does not
+// call this machine.
+func apiAt(e *Engine, srv *httptest.Server) string {
+	e.HTTP = &http.Client{CheckRedirect: noRedirect, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
+		}}}
+	return "http://api.example.com"
 }
 
 // The exhibition chat as a flow: count the visit, then ask only what is missing.
@@ -430,8 +441,8 @@ func TestAPIAndPictures(t *testing.T) {
 			map[string]any{"url": "https://img/" + page + "a.jpg"}, map[string]any{"url": "https://img/" + page + "b.jpg"}}})
 	}))
 	defer srv.Close()
-	u, _ := url.Parse(srv.URL)
-	hosts := []string{u.Host}
+	api := apiAt(e, srv)
+	hosts := []string{"api.example.com"}
 	if _, err := e.UpdateSettings(ctx, SettingsInput{APIHosts: &hosts}); err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +454,7 @@ func TestAPIAndPictures(t *testing.T) {
 		Nodes: []Node{
 			{ID: "cat", Type: NodeQuestion, Text: "Which category?", Var: "cat"},
 			{ID: "page1", Type: NodeSet, SetVar: "page", Value: "1"},
-			{ID: "fetch", Type: NodeAPI, API: &API{Method: "GET", URL: srv.URL + "/photos?cat={answer.cat}&page={var.page}",
+			{ID: "fetch", Type: NodeAPI, API: &API{Method: "GET", URL: api + "/photos?cat={answer.cat}&page={var.page}",
 				Header: "X-Key", Secret: "shop_key", Map: []APIMap{{Var: "photos", Path: "items[*].url"}, {Var: "cat", Path: "category"}}}},
 			{ID: "send", Type: NodeMedia, Media: &Media{List: "var.photos", Caption: "{var.cat} designs"}},
 			{ID: "more", Type: NodeQuestion, Text: "What next?", Options: []Option{{ID: "more", Label: "More images"},

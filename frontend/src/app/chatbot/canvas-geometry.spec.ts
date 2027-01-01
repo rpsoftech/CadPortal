@@ -32,6 +32,9 @@ describe('canvas geometry', () => {
       settings: {},
     };
     expect(canvasSize(g, { a: 80 })).toEqual({ w: 1500 + NODE_W + 400, h: 900 + 80 + 300 });
-    expect(snap(-12, 47)).toEqual({ x: 0, y: 50 });
+    // Never 0, 0: that is how a step without a place is saved.
+    expect(snap(-12, 47)).toEqual({ x: 10, y: 50 });
+    const corner = snap(0, 0);
+    expect(nodePos({ id: 'a', type: 'end', ...corner }, 3)).toEqual(corner);
   });
 });

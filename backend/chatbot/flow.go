@@ -347,7 +347,7 @@ func (g Graph) Check(cat Catalog, checkText func(string) error) error {
 				return invalidf("%s: the value is at most %d characters", where, maxText)
 			}
 			if n.Add {
-				if _, err := strconv.ParseFloat(strings.TrimSpace(n.Value), 64); err != nil {
+				if _, ok := finite(n.Value); !ok {
 					return invalidf("%s: adding needs a number, such as 1", where)
 				}
 			}

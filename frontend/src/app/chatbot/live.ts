@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, inject } from '@angular/core';
 import type { ChatLine, Conversation } from './chatbot-api';
 
@@ -10,6 +11,12 @@ export function whileInFront(fn: () => void): void {
     if (document.visibilityState !== 'hidden') fn();
   }, LIVE_EVERY_MS);
   inject(DestroyRef).onDestroy(() => clearInterval(timer));
+}
+
+/** Whether a load failed in a way that asking again will not mend: signed out, not allowed, or gone. */
+export function gone(e: Error | undefined): boolean {
+  const why = e?.cause ?? e; // a resource wraps what was thrown
+  return why instanceof HttpErrorResponse && [401, 403, 404].includes(why.status);
 }
 
 export const STATUS_LABELS: Record<Conversation['status'], string> = {

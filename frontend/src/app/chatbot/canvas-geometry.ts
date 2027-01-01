@@ -47,7 +47,7 @@ export function canvasSize(g: Graph, heights: Record<string, number>): { w: numb
   return { w, h };
 }
 
-/** A position kept on the canvas and on a 10 px grid, so steps line up. */
+/** A position kept on the canvas and on a 10 px grid, so steps line up; at least 10, as 0, 0 means no place. */
 export function snap(x: number, y: number): { x: number; y: number } {
-  return { x: Math.max(0, Math.round(x / 10) * 10), y: Math.max(0, Math.round(y / 10) * 10) };
+  return { x: Math.max(10, Math.round(x / 10) * 10), y: Math.max(10, Math.round(y / 10) * 10) };
 }

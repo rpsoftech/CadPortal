@@ -213,6 +213,25 @@ func receiptID(v any) string {
 	return ""
 }
 
+// receiptError is the failure a send receipt names, or nil when it names none.
+func receiptError(v any) error {
+	r, ok := v.(map[string]any)
+	if !ok || len(r) == 0 {
+		return errors.New("the WhatsApp server's answer is not a send receipt")
+	}
+	why, _ := r["error"].(string)
+	if why = strings.TrimSpace(why); why == "" && r["error"] != nil && r["error"] != false && r["error"] != "" {
+		why = "the WhatsApp server could not send it"
+	}
+	if st, _ := r["status"].(string); why == "" && (strings.EqualFold(st, "failed") || strings.EqualFold(st, "error")) {
+		why = "the WhatsApp server could not send it"
+	}
+	if why == "" {
+		return nil
+	}
+	return errors.New(why)
+}
+
 // post sends the body and reads the server's answer: a map from number to false (not sent) or a
 // receipt. An error return means nothing is known to have been sent.
 func (c *Client) post(ctx context.Context, path string, nums []string, body any) (Results, IDs, error) {
@@ -266,12 +285,18 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 				out[n] = ErrNotOnWhatsApp
 			}
 		case string:
-			out[n] = nil // the message's id
-			ids[n] = receiptID(v)
+			if id := receiptID(v); id != "" {
+				out[n], ids[n] = nil, id
+			} else {
+				out[n] = fmt.Errorf("WhatsApp server gave an empty answer for %s", n)
+			}
 		default:
 			// A send receipt object. {"id": "...", "status": "unconfirmed"} (version 2, WhatsApp did not answer
-			// in time) counts as sent: it may have gone out, and sending again could say it twice.
-			out[n] = nil
+			// in time) counts as sent: it may have gone out, and sending again could say it twice. So does a
+			// receipt whose id is not in a known place, as version 1 may give; one that names a failure does not.
+			if out[n] = receiptError(v); out[n] != nil {
+				continue
+			}
 			if id := receiptID(v); id != "" {
 				ids[n] = id
 			}

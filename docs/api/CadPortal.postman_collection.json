@@ -5111,7 +5111,7 @@
                 }
               ]
             },
-            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. It also carries their history for reception: the 3 newest `last_remarks` ([{body, by, exhibition_name, at}], the automatic note about a skipped WhatsApp code left out), `liked_designs` ([{code, name}]) and the 5 newest `recent_orders` ([{id, number, status, created_at, exhibition_name, pieces, items}], items reading like \"Lakshmiji-1-1 \u00d7 2 999, Ganesh-1-1 \u00d7 1 22K\"; no prices). 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
+            "description": "For the reception summary as staff type the number. A number saved as one of a shop's other numbers (customer contacts) answers with that shop's customer and `matched_contact` ({name, role}); adding such a number as a new customer is a 409 naming the shop. The answer also lists the shop's other numbers in `contacts` ([{name, role, country_code, mobile}]) and, with `exhibition_id`, says in `visited` whether the customer is already a visitor of that exhibition. It also carries their history for reception: the 3 newest `last_remarks` ([{body, by, exhibition_name, at}], the automatic note about a skipped WhatsApp code left out), `liked_designs` ([{code, name}]) and the 5 newest `recent_orders` ([{id, number, status, created_at, exhibition_name, pieces, items}], items reading like \"Lakshmiji-1-1 \u00c3\u2014 2 999, Ganesh-1-1 \u00c3\u2014 1 22K\"; no prices). 404 when the number is not in the list.\n\nResponses: 200: OK; 400: Invalid input"
           },
           "response": []
         },
@@ -6090,13 +6090,13 @@
               ],
               "query": []
             },
-            "description": "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "description": "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored, no_number (only a lid, and no number known for it) or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"message_id\": \"\",\n  \"from\": \"919876543210\",\n  \"to\": \"\",\n  \"name\": \"\",\n  \"text\": \"\",\n  \"timestamp\": 1\n}",
+              "raw": "{\n  \"message_id\": \"\",\n  \"from\": \"919876543210\",\n  \"to\": \"\",\n  \"name\": \"\",\n  \"text\": \"\",\n  \"lid\": \"123456789012345@lid\",\n  \"group_id\": \"\",\n  \"from_me\": false,\n  \"timestamp\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6130,13 +6130,13 @@
               ],
               "query": []
             },
-            "description": "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "description": "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over, ignored or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"message_id\": \"\",\n  \"from\": \"919876543210\",\n  \"to\": \"\",\n  \"name\": \"\",\n  \"text\": \"\",\n  \"timestamp\": 1\n}",
+              "raw": "{\n  \"message_id\": \"\",\n  \"from\": \"919876543210\",\n  \"to\": \"\",\n  \"name\": \"\",\n  \"text\": \"\",\n  \"lid\": \"123456789012345@lid\",\n  \"group_id\": \"\",\n  \"from_me\": false,\n  \"timestamp\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"

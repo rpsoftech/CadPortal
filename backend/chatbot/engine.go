@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -23,7 +24,7 @@ type Engine struct {
 	Pool *pgxpool.Pool
 	Host Host
 	Key  []byte
-	// HTTP calls API steps; nil uses a client that follows no redirects.
+	// HTTP calls API steps; nil uses a client that follows no redirects and reaches only public addresses.
 	HTTP *http.Client
 
 	hooksOnce, adminOnce sync.Once
@@ -202,8 +203,11 @@ func loadConv(ctx context.Context, tx pgx.Tx, where string, arg any) (*conversat
 }
 
 func (c *conversation) save(ctx context.Context, tx pgx.Tx) error {
-	vars, _ := json.Marshal(c.Vars)
-	_, err := tx.Exec(ctx, `UPDATE chatbot_conversations SET contact_ref = $2, status = $3, node_id = $4, tries = $5,
+	vars, err := json.Marshal(c.Vars)
+	if err != nil {
+		return fmt.Errorf("the chat's values: %w", err)
+	}
+	_, err = tx.Exec(ctx, `UPDATE chatbot_conversations SET contact_ref = $2, status = $3, node_id = $4, tries = $5,
 		vars = $6, followup_sent = $7, updated_at = now() WHERE id = $1`,
 		c.ID, c.ContactRef, c.Status, c.NodeID, c.Tries, vars, c.FollowUpSent)
 	return err
@@ -349,7 +353,7 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 		} else if err != nil {
 			return err
 		}
-		if err := lockNumber(ctx, tx, num+lid); err != nil {
+		if err := lockNumber(ctx, tx, num, lid); err != nil {
 			return err
 		}
 		var inID int64
@@ -385,8 +389,12 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 }
 
 // lockNumber makes the messages of one number wait for each other, so two sent together (the code, then
-// "hello") are handled one after the other in the same chat.
-func lockNumber(ctx context.Context, tx pgx.Tx, num string) error {
+// "hello") are handled one after the other in the same chat. The lid counts only when no number is known:
+// the same person's messages may come with it or without.
+func lockNumber(ctx context.Context, tx pgx.Tx, num, lid string) error {
+	if num == "" {
+		num = lid
+	}
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('chatbot:' || $1, 0))`, num)
 	return err
 }
@@ -796,9 +804,11 @@ func (r *run) walk(id string) (string, error) {
 		case NodeSet:
 			key := "var." + n.SetVar
 			if n.Add {
-				by, _ := strconv.ParseFloat(strings.TrimSpace(n.Value), 64)
-				cur, _ := strconv.ParseFloat(strings.TrimSpace(text(r.conv.Vars[key])), 64)
-				r.conv.Vars[key] = cur + by
+				by, _ := finite(n.Value)
+				cur, _ := finite(text(r.conv.Vars[key])) // what is no number counts as 0
+				if sum := cur + by; !math.IsInf(sum, 0) {
+					r.conv.Vars[key] = sum
+				}
 			} else {
 				r.conv.Vars[key] = fillOwnTags(n.Value, r.value)
 			}
@@ -818,6 +828,15 @@ func (r *run) walk(id string) (string, error) {
 	// A flow that goes round without waiting is stopped, not left to spin.
 	r.conv.Status = "done"
 	return "done", nil
+}
+
+// finite reads a number; NaN and infinity are none (they cannot be saved as JSON).
+func finite(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
 }
 
 // limitTime starts a question's time limit, if it has one.
@@ -1021,7 +1040,7 @@ func (e *Engine) Outgoing(ctx context.Context, in Message, now time.Time) (Resul
 		} else if err != nil {
 			return err
 		}
-		if err := lockNumber(ctx, tx, num+lid); err != nil {
+		if err := lockNumber(ctx, tx, num, lid); err != nil {
 			return err
 		}
 		var id int64
@@ -1389,7 +1408,7 @@ func (e *Engine) dueAutoReplies(ctx context.Context, now time.Time) (int, error)
 // autoReply sends one waiting auto-reply, unless someone answered, one went in the last day, the person
 // sent STOP or the auto-reply was switched off since.
 func (e *Engine) autoReply(ctx context.Context, tx pgx.Tx, num string, now time.Time) (bool, error) {
-	if err := lockNumber(ctx, tx, num); err != nil {
+	if err := lockNumber(ctx, tx, num, ""); err != nil {
 		return false, err
 	}
 	var since time.Time

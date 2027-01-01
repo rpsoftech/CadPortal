@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -236,14 +235,14 @@ func TestAPICallsAtOnceAreLimited(t *testing.T) {
 		io.WriteString(w, `{}`)
 	}))
 	defer srv.Close()
-	u, _ := url.Parse(srv.URL)
-	hosts := []string{u.Host}
+	api := apiAt(e, srv)
+	hosts := []string{"api.example.com"}
 	if _, err := e.UpdateSettings(ctx, SettingsInput{APIHosts: &hosts}); err != nil {
 		t.Fatal(err)
 	}
 	fl := FlowInput{Name: "Api", On: true, TriggerCode: "APIS", Graph: Graph{
 		Start: "get",
-		Nodes: []Node{{ID: "get", Type: NodeAPI, API: &API{Method: "GET", URL: srv.URL, TimeoutSeconds: 1}},
+		Nodes: []Node{{ID: "get", Type: NodeAPI, API: &API{Method: "GET", URL: api, TimeoutSeconds: 1}},
 			{ID: "ok", Type: NodeMessage, Text: "Got it."}, {ID: "bad", Type: NodeMessage, Text: "Try later."}, {ID: "end", Type: NodeEnd}},
 		Edges: []Edge{{From: "get", To: "ok", When: "ok"}, {From: "get", To: "bad", When: "error"}, {From: "ok", To: "end"}, {From: "bad", To: "end"}},
 	}}

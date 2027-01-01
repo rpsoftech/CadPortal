@@ -185,3 +185,26 @@ func TestVersionPicksTheSendPath(t *testing.T) {
 		t.Error("an unknown version falls back to v1, and /v2 comes off the address")
 	}
 }
+
+// An answer that names no message, or names a failure, is not a sent message. A receipt without an id in
+// a known place (version 1's shape) still is.
+func TestAnswersThatAreNotSent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"911111111111": "", "912222222222": "  ", "913333333333": null, "914444444444": {"status": "failed", "error": "no session"},
+			"915555555555": {"error": "timed out"}, "916666666666": {"id": "", "status": "unconfirmed"}, "917777777777": {"ID": "abc"}, "919999999999": {}}`))
+	}))
+	defer srv.Close()
+	nums := []string{"911111111111", "912222222222", "913333333333", "914444444444", "915555555555", "916666666666", "917777777777", "918888888888", "919999999999"}
+	res, ids, err := New(srv.URL, "tok").SendTextIDs(context.Background(), nums, "hi")
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("%v %v", ids, err)
+	}
+	for i, n := range nums {
+		if sent := i == 5 || i == 6; (res[n] == nil) != sent {
+			t.Errorf("%s: %v", n, res[n])
+		}
+	}
+	if !strings.Contains(res["914444444444"].Error(), "no session") {
+		t.Errorf("the server's reason is lost: %v", res["914444444444"])
+	}
+}

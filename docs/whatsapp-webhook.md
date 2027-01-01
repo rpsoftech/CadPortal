@@ -153,7 +153,8 @@ A flow is a set of steps and the links between them, edited on the Chat bot scre
 - **Check in the portal** (known customer, missing details, visited before) and **Do in the portal**
   (count the visit, send the welcome and contact card).
 - **Fetch from a web API**: GET or POST to an allowed host only, with a sealed secret in a header, at most
-  10 seconds. At most 4 such calls wait at the same time; one that gets no turn in its time takes the
+  10 seconds. The host must be on the public internet: an address on this server or its private
+  network is refused, also when a public name points at it. At most 4 such calls wait at the same time; one that gets no turn in its time takes the
   `error` way. Values from the JSON answer are kept by path, such as `data.items[*].url`; an empty path
   keeps the whole answer (a plain list of picture addresses).
 - **Send pictures** from a kept list, at most 30 at a time, each a message of its own in the send queue, with the pause

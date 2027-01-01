@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -167,6 +168,23 @@ func (e *Engine) GetSettings(ctx context.Context) (Settings, error) {
 
 var hostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
 
+// goodHost says whether h can be on the allowed list: a name or a public address, with a port or without.
+// A name that points at a private address is refused when it is called.
+func goodHost(h string) bool {
+	if !hostRE.MatchString(h) || len(h) > 253 {
+		return false
+	}
+	name, port, ok := strings.Cut(h, ":")
+	if n, err := strconv.Atoi(port); ok && (err != nil || n < 1 || n > 65535) {
+		return false
+	}
+	if name == "localhost" || strings.HasSuffix(name, ".localhost") {
+		return false
+	}
+	ip, err := netip.ParseAddr(name)
+	return err != nil || public(ip)
+}
+
 // UpdateSettings changes the settings that are given.
 func (e *Engine) UpdateSettings(ctx context.Context, in SettingsInput) (Settings, error) {
 	err := e.tx(ctx, func(tx pgx.Tx) error {
@@ -260,8 +278,8 @@ func (e *Engine) UpdateSettings(ctx context.Context, in SettingsInput) (Settings
 				if h == "" || seen[h] {
 					continue
 				}
-				if !hostRE.MatchString(h) || len(h) > 253 {
-					return invalidf("%q is not a host name, such as api.example.com", h)
+				if !goodHost(h) {
+					return invalidf("%q is not a public host name, such as api.example.com", h)
 				}
 				seen[h] = true
 				hosts = append(hosts, h)

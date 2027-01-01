@@ -16,6 +16,39 @@ export const NODE_LABELS: Record<NodeType, string> = {
 
 export const NODE_TYPES = Object.keys(NODE_LABELS) as NodeType[];
 
+/** Whether parsed JSON has the shape of a flow's graph, so the editor can show it; the server checks the rest. */
+export function isGraph(x: unknown): x is Graph {
+  const obj = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  const list = (v: unknown, ok: (i: unknown) => boolean) => Array.isArray(v) && v.every(ok);
+  const maybe = (v: unknown, ok: (i: unknown) => boolean) => v === undefined || ok(v);
+  const objs = (v: unknown) => list(v, obj);
+  return (
+    obj(x) &&
+    typeof x['start'] === 'string' &&
+    list(
+      x['nodes'],
+      (n) =>
+        obj(n) &&
+        typeof n['id'] === 'string' &&
+        NODE_TYPES.includes(n['type'] as NodeType) &&
+        maybe(n['options'], objs) &&
+        maybe(n['rules'], objs) &&
+        maybe(n['api'], (a) => obj(a) && maybe(a['map'], objs)) &&
+        ['validate', 'follow_up', 'media'].every((k) => maybe(n[k], obj)),
+    ) &&
+    list(
+      x['edges'],
+      (e) => obj(e) && typeof e['from'] === 'string' && typeof e['to'] === 'string',
+    ) &&
+    maybe(x['entries'], objs) &&
+    maybe(
+      x['settings'],
+      (s) => obj(s) && maybe(s['test_numbers'], (t) => list(t, (n) => typeof n === 'string')),
+    )
+  );
+}
+
 /** The ways out of a step that the editor offers, as edge conditions ('' is the default). */
 export function exits(n: FlowNode, cat: Catalog | undefined): string[] {
   switch (n.type) {
@@ -83,7 +116,9 @@ export function pruneLinks(g: Graph, id: string, cat: Catalog | undefined): Grap
 export function renameExit(g: Graph, id: string, from: string, to: string): Graph {
   const n = g.nodes.find((x) => x.id === id);
   const taken = [...(n?.options ?? []), ...(n?.rules ?? [])].some((x) => x.id === to);
-  if (!n || taken || !/^[A-Za-z0-9_-]{1,40}$/.test(to)) return g;
+  // A question's own ways out; the server refuses them as a choice's id.
+  const reserved = n?.type === 'question' && (to === 'invalid' || to === 'timeout');
+  if (!n || taken || reserved || !/^[A-Za-z0-9_-]{1,40}$/.test(to)) return g;
   const swap = <T extends { id: string }>(list: T[] | undefined): T[] | undefined =>
     list?.map((x) => (x.id === from ? { ...x, id: to } : x));
   return {

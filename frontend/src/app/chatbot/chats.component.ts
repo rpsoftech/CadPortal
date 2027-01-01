@@ -7,7 +7,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { of } from 'rxjs';
 import { ChatbotApi, Conversation } from './chatbot-api';
-import { STATUS_LABELS, deliveryLabel, whileInFront } from './live';
+import { STATUS_LABELS, deliveryLabel, gone, whileInFront } from './live';
 
 /**
  * The chats of one flow, or of every flow, as they happen: the list and the messages of the picked one,
@@ -21,7 +21,16 @@ import { STATUS_LABELS, deliveryLabel, whileInFront } from './live';
       Only chats waiting for a person
     </mat-checkbox>
     @if (chats.error() || chat.error()) {
-      <p class="error-box" role="alert">The chats could not be loaded. Trying again.</p>
+      <p class="error-box" role="alert">
+        The chats could not be loaded.
+        {{ lost() ? 'Open this page again to retry.' : 'Trying again.' }}
+      </p>
+    }
+    @if (hidden.error()) {
+      <p class="error-box" role="alert">
+        Messages from people whose number WhatsApp hides could not be loaded. Look at the stall
+        phone.
+      </p>
     }
     @if (hiddenList().length) {
       <section class="note" aria-label="Written without a phone number">
@@ -217,6 +226,7 @@ export class BotChatsComponent {
     params: () => this.flowId(),
     stream: ({ params }) => (params ? of([]) : this.api.hiddenSenders()),
   });
+  protected readonly lost = computed(() => gone(this.chats.error()) || gone(this.chat.error()));
   protected readonly hiddenList = computed(() =>
     this.hidden.hasValue() ? this.hidden.value() : [],
   );
@@ -228,9 +238,9 @@ export class BotChatsComponent {
   }
 
   private refresh(): void {
-    this.chats.reload();
-    if (!this.flowId()) this.hidden.reload();
-    if (this.picked()) this.chat.reload();
+    if (!gone(this.chats.error())) this.chats.reload();
+    if (!this.flowId() && !gone(this.hidden.error())) this.hidden.reload();
+    if (this.picked() && !gone(this.chat.error())) this.chat.reload();
   }
 
   protected handBack(c: Conversation): void {

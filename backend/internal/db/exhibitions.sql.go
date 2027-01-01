@@ -2738,7 +2738,9 @@ func (q *Queries) OptedOutNumbers(ctx context.Context, numbers []string) ([]stri
 const portalOwnMessage = `-- name: PortalOwnMessage :one
 SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = $1::text AND wa_message_id <> '')
      OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE $2::text = ANY (to_numbers)
-                AND btrim(body) = btrim($3::text) AND created_at > now() - interval '15 minutes')
+                AND btrim(body) = btrim($3::text) AND created_at > now() - interval '15 minutes'
+                AND CASE WHEN btrim(body) <> '' THEN status IN ('queued', 'sent')
+                         ELSE status = 'queued' AND (file_name <> '' OR cardinality(media_urls) > 0) END)
      OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = $2::text AND created_at > now() - interval '15 minutes'
                 AND btrim(body) <> '' AND (btrim(body) = btrim($3::text)
                      OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim($3::text), '[0-9]{6}', '••••••')))))::boolean
@@ -2752,6 +2754,7 @@ type PortalOwnMessageParams struct {
 
 // A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
 // or the same text queued or sent to that number in the last 15 minutes. A code's text is logged masked.
+// A picture without a caption matches only while one is going out: once sent, its id is saved with it.
 func (q *Queries) PortalOwnMessage(ctx context.Context, arg PortalOwnMessageParams) (bool, error) {
 	row := q.db.QueryRow(ctx, portalOwnMessage, arg.WaMessageID, arg.Number, arg.Body)
 	var column_1 bool

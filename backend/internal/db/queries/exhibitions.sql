@@ -264,9 +264,12 @@ SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind <> 'chat' AND @number::t
 -- name: PortalOwnMessage :one
 -- A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
 -- or the same text queued or sent to that number in the last 15 minutes. A code's text is logged masked.
+-- A picture without a caption matches only while one is going out: once sent, its id is saved with it.
 SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = @wa_message_id::text AND wa_message_id <> '')
      OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE @number::text = ANY (to_numbers)
-                AND btrim(body) = btrim(@body::text) AND created_at > now() - interval '15 minutes')
+                AND btrim(body) = btrim(@body::text) AND created_at > now() - interval '15 minutes'
+                AND CASE WHEN btrim(body) <> '' THEN status IN ('queued', 'sent')
+                         ELSE status = 'queued' AND (file_name <> '' OR cardinality(media_urls) > 0) END)
      OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = @number::text AND created_at > now() - interval '15 minutes'
                 AND btrim(body) <> '' AND (btrim(body) = btrim(@body::text)
                      OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim(@body::text), '[0-9]{6}', '••••••')))))::boolean;

@@ -1,6 +1,7 @@
 import { Graph } from './chatbot-api';
 import {
   exits,
+  isGraph,
   newExitId,
   newNode,
   pruneLinks,
@@ -77,6 +78,29 @@ describe('flow model', () => {
     expect(target(y, 'a', 'more')).toBe('');
     expect(renameExit(x, 'a', 'more', 'two words')).toBe(x);
     expect(renameExit(x, 'a', 'more', 'more')).toBe(x);
+    // The ways out for a wrong answer and no answer in time are not names for a choice.
+    expect(renameExit(x, 'a', 'more', 'invalid')).toBe(x);
+    expect(renameExit(x, 'a', 'more', 'timeout')).toBe(x);
     expect(newExitId([{ id: 'choice2' }], 'choice')).toBe('choice3');
+  });
+
+  it('knows a flow from other JSON', () => {
+    expect(isGraph(g())).toBe(true);
+    for (const x of [
+      null,
+      [],
+      {},
+      { ...g(), nodes: {} },
+      { ...g(), nodes: [null] },
+      { ...g(), nodes: [{ id: 'a', type: 'dance' }] },
+      { ...g(), nodes: [{ id: 'a', type: 'question', options: 'x' }] },
+      { ...g(), edges: undefined },
+      { ...g(), edges: [1] },
+      { ...g(), entries: {} },
+      { ...g(), settings: [] },
+      { ...g(), settings: { test_numbers: '91' } },
+    ]) {
+      expect(isGraph(x)).toBe(false);
+    }
   });
 });

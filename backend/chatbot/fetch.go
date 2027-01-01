@@ -7,17 +7,60 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
 const maxAPIBody = 512 << 10 // the most of an API answer read
 
-var noRedirect = &http.Client{
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// publicOnly is the client API steps use: it follows no redirects and checks the address it is about to
+// connect to, after the name is looked up, so no name can lead it to this machine or the private network.
+var publicOnly = &http.Client{
+	CheckRedirect: noRedirect,
+	Transport: &http.Transport{
+		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, Control: refusePrivate}).DialContext,
+		ForceAttemptHTTP2:   true,
+		TLSHandshakeTimeout: 10 * time.Second,
+		MaxIdleConns:        10,
+		IdleConnTimeout:     time.Minute,
+	},
+}
+
+func refusePrivate(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil || !public(ap.Addr()) {
+		return errors.New("not a public address")
+	}
+	return nil
+}
+
+// Ranges beside the private, loopback, link-local and multicast ones that are not the public internet:
+// this network, carrier NAT, protocol assignments, benchmarks, reserved, and IPv6 forms that hold an IPv4 address.
+var notPublic = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
+}
+
+func public(ip netip.Addr) bool {
+	ip = ip.Unmap().WithZone("")
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	for _, p := range notPublic {
+		if p.Contains(ip) {
+			return false
+		}
+	}
+	return true
 }
 
 // callAPI runs an API step: the address on the allowed list, its secret added, a short time limit, and
@@ -64,7 +107,7 @@ func (e *Engine) callAPI(r *run, a API) (map[string]any, error) {
 	}
 	client := r.e.HTTP
 	if client == nil {
-		client = noRedirect
+		client = publicOnly
 	}
 	// The call holds a database connection, so only a few run at once; the wait counts in the time limit.
 	select {

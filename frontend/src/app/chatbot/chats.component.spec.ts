@@ -102,4 +102,36 @@ describe('BotChatsComponent', () => {
     await vi.advanceTimersByTimeAsync(LIVE_EVERY_MS * 3);
     http.expectNone('/api/v1/chatbot/conversations');
   });
+
+  const fail = (status: number) => [{ error: 'x' }, { status, statusText: 'x' }] as const;
+
+  it('says when the hidden senders cannot be loaded, and tries again', async () => {
+    const f = TestBed.createComponent(BotChatsComponent);
+    f.detectChanges();
+    http.expectOne('/api/v1/chatbot/conversations').flush([]);
+    http.expectOne('/api/v1/chatbot/hidden-senders').flush(...fail(500));
+    await settle(f);
+    expect(f.nativeElement.querySelector('[role=alert]')?.textContent).toContain('WhatsApp hides');
+    await vi.advanceTimersByTimeAsync(LIVE_EVERY_MS);
+    f.detectChanges();
+    http.expectOne('/api/v1/chatbot/conversations').flush([]);
+    http.expectOne('/api/v1/chatbot/hidden-senders').flush([]);
+    await settle(f);
+    expect(f.nativeElement.querySelector('[role=alert]')).toBeNull();
+    http.verify();
+  });
+
+  it.each([401, 403, 404])('stops asking after a %i', async (status) => {
+    const f = TestBed.createComponent(BotChatsComponent);
+    f.detectChanges();
+    http.expectOne('/api/v1/chatbot/conversations').flush(...fail(status));
+    http.expectOne('/api/v1/chatbot/hidden-senders').flush(...fail(status));
+    await settle(f);
+    await vi.advanceTimersByTimeAsync(LIVE_EVERY_MS * 3);
+    f.detectChanges();
+    http.verify();
+    expect(f.nativeElement.querySelector('[role=alert]')?.textContent).not.toContain(
+      'Trying again',
+    );
+  });
 });

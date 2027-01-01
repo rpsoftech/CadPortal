@@ -3,6 +3,12 @@
   @if (loaded.isLoading()) {
     <mat-progress-bar mode="indeterminate" aria-label="Loading the flow" />
   }
+  @if (loaded.error()) {
+    <p class="error-box" role="alert">
+      The flow could not be loaded.
+      <button matButton type="button" (click)="loaded.reload()">Try again</button>
+    </p>
+  }
   @if (draft(); as d) {
     <h1>{{ d.name }}</h1>
     @if (d.key) {
@@ -113,7 +119,7 @@
       </mat-checkbox>
       <app-flow-canvas
         [graph]="cg"
-        [catalog]="$any(catalog.value())"
+        [catalog]="cat()"
         [counts]="counts()"
         [selected]="selected() || cg.start"
         (moved)="moveNode($event)"
@@ -132,7 +138,7 @@
           <span class="kind">{{ labels[n.type] }}</span>
           <mat-form-field appearance="outline">
             <mat-label>Step id</mat-label>
-            <input matInput [ngModel]="n.id" (change)="rename(n, $any($event.target).value)" />
+            <input matInput [ngModel]="n.id" (change)="rename(n, $any($event.target))" />
           </mat-form-field>
           @if (d.graph.start === n.id) {
             <span class="note">First step</span>
@@ -170,9 +176,9 @@
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Save it into</mat-label>
-                <mat-select [(ngModel)]="n.save_to">
+                <mat-select [ngModel]="n.save_to" (ngModelChange)="setSaveTo(n, $event)">
                   <mat-option [value]="undefined">Nowhere</mat-option>
-                  @for (f of catalog.value()?.fields ?? []; track f.key) {
+                  @for (f of cat()?.fields ?? []; track f.key) {
                     <mat-option [value]="f.key">{{ f.label }}</mat-option>
                   }
                 </mat-select>
@@ -322,7 +328,7 @@
             <mat-form-field appearance="outline">
               <mat-label>Check</mat-label>
               <mat-select [(ngModel)]="n.call" (ngModelChange)="tidy(n)">
-                @for (c of catalog.value()?.checks ?? []; track c.key) {
+                @for (c of cat()?.checks ?? []; track c.key) {
                   <mat-option [value]="c.key">{{ c.label }}</mat-option>
                 }
               </mat-select>
@@ -332,7 +338,7 @@
             <mat-form-field appearance="outline" class="full">
               <mat-label>Action</mat-label>
               <mat-select [(ngModel)]="n.call" (ngModelChange)="tidy(n)">
-                @for (c of catalog.value()?.actions ?? []; track c.key) {
+                @for (c of cat()?.actions ?? []; track c.key) {
                   <mat-option [value]="c.key">{{ c.label }}</mat-option>
                 }
               </mat-select>
@@ -343,7 +349,7 @@
               <div class="grid">
                 <mat-form-field appearance="outline">
                   <mat-label>Method</mat-label>
-                  <mat-select [(ngModel)]="a.method">
+                  <mat-select [ngModel]="a.method" (ngModelChange)="setMethod(a, $event)">
                     <mat-option value="GET">GET</mat-option>
                     <mat-option value="POST">POST</mat-option>
                   </mat-select>

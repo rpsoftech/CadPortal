@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -47,7 +47,13 @@ function message(e: unknown): string {
             @if (flows.isLoading()) {
               <mat-progress-bar mode="indeterminate" aria-label="Loading flows" />
             }
-            @if (flows.value(); as list) {
+            @if (flows.error()) {
+              <p class="error-box" role="alert">
+                The flows could not be loaded.
+                <button matButton type="button" (click)="flows.reload()">Try again</button>
+              </p>
+            }
+            @if (flowList(); as list) {
               @if (!list.length) {
                 <p class="muted">
                   No flows yet. An exhibition's WhatsApp messages tab can make its chat flow.
@@ -95,6 +101,15 @@ function message(e: unknown): string {
           </ng-template>
         </mat-tab>
         <mat-tab label="Settings">
+          @if (settings.isLoading()) {
+            <mat-progress-bar mode="indeterminate" aria-label="Loading the settings" />
+          }
+          @if (settings.error()) {
+            <p class="error-box" role="alert">
+              The settings could not be loaded.
+              <button matButton type="button" (click)="settings.reload()">Try again</button>
+            </p>
+          }
           @if (st(); as s) {
             <form class="tab col" (submit)="$event.preventDefault(); save()">
               <h2>Webhooks</h2>
@@ -227,7 +242,12 @@ function message(e: unknown): string {
               <div class="row wrap">
                 <mat-form-field appearance="outline">
                   <mat-label>Name</mat-label>
-                  <input matInput [(ngModel)]="secretName" name="secretName" />
+                  <input
+                    matInput
+                    [(ngModel)]="secretName"
+                    name="secretName"
+                    (keydown.enter)="$event.preventDefault(); saveApiSecret()"
+                  />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>Value</mat-label>
@@ -236,6 +256,7 @@ function message(e: unknown): string {
                     type="password"
                     [(ngModel)]="secretValue"
                     name="secretValue"
+                    (keydown.enter)="$event.preventDefault(); saveApiSecret()"
                     autocomplete="new-password"
                   />
                 </mat-form-field>
@@ -273,7 +294,8 @@ export class ChatbotPageComponent {
   private readonly router = inject(Router);
   protected readonly base = location.origin;
   protected readonly flows = rxResource({ stream: () => this.api.flows() });
-  private readonly settings = rxResource({ stream: () => this.api.settings() });
+  protected readonly flowList = computed(() => (this.flows.hasValue() ? this.flows.value() : null));
+  protected readonly settings = rxResource({ stream: () => this.api.settings() });
   protected readonly st = signal<BotSettings | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -290,8 +312,7 @@ export class ChatbotPageComponent {
 
   constructor() {
     effect(() => {
-      const s = this.settings.value();
-      if (s) this.fill(s);
+      if (this.settings.hasValue()) this.fill(this.settings.value());
     });
   }
 
@@ -371,7 +392,7 @@ export class ChatbotPageComponent {
     this.api.saveSecret(this.secretName.trim(), this.secretValue).subscribe({
       next: (s) => {
         this.st.set(s);
-        this.secretValue = '';
+        this.secretName = this.secretValue = '';
         this.snack.open('Secret saved', 'OK', { duration: 3000 });
       },
       error: (e) => this.error.set(message(e)),
