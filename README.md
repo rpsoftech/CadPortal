@@ -226,9 +226,9 @@ KEEP=30 BACKUP_DIR=/srv/cad-backups scripts/backup.sh
 scripts/restore.sh backups/cad_portal-20261021-020000.dump
 ```
 
-  It asks you to type the database name, stops the API while tables are rebuilt, restores in a
-  single transaction (a failed restore leaves the database as it was) and starts the API
-  again. Use `--yes` to skip the prompt. CI runs `scripts/backup_restore_test.sh` against the
+  It asks you to type the database name, stops the API, restores into a spare database that replaces the
+  old one only once it is complete (a failed restore leaves the database as it was; there must be disk
+  space for both for a moment) and starts the API again. A dump from before a migration works too. Use `--yes` to skip the prompt. CI runs `scripts/backup_restore_test.sh` against the
   production stack, so a backup that cannot be restored fails the build.
 
 - **Updating:** `git pull`, then `docker compose -f docker-compose.prod.yml up -d --build`.

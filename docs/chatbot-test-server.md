@@ -17,8 +17,6 @@ Jan 1 to 3 show. Not for staging or production, and not merged to main. Webhook 
 - No test yet with the real WhatsApp server or a real phone. That is what this server is for.
 - No buttons: choices go as numbered lines.
 - Customers and visits taken on the test server stay there. Nothing copies them to the live portal.
-- `scripts/restore.sh` cannot put a backup from before this branch over the upgraded database. Use the steps
-  under Rollback.
 
 ## Before you start
 
@@ -131,14 +129,12 @@ Use the smallest step that helps.
    data for good.
 
 **If you put the branch on a portal that already ran main** (not advised), make a backup first with
-`scripts/backup.sh`. Starting main again on the upgraded database fails with `no migration found for version 40`, and
-`scripts/restore.sh` fails too. Put the backup into an emptied database. **This deletes everything entered since the backup:**
+`scripts/backup.sh`. Starting main again on the upgraded database fails with `no migration found for version 40`, so
+put the backup back first. **This deletes everything entered since the backup:**
 
 ```bash
-git checkout main
-docker compose -f docker-compose.prod.yml build api web
 docker compose -f docker-compose.prod.yml stop api web
-docker compose -f docker-compose.prod.yml exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-docker compose -f docker-compose.prod.yml exec -T db sh -c 'pg_restore --no-owner --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backups/<the backup>.dump
-docker compose -f docker-compose.prod.yml up -d --wait
+scripts/restore.sh backups/<the backup>.dump     # this branch's script: main's cannot do it until this PR is merged
+git checkout main
+docker compose -f docker-compose.prod.yml up -d --build --wait
 ```
