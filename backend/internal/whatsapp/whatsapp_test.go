@@ -228,3 +228,14 @@ func TestTokenNeverInAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenNeverInAReceiptError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"919876543210": {"error": "bad token tok-12345"}}`))
+	}))
+	defer srv.Close()
+	res, err := New(srv.URL, "tok-12345").SendText(context.Background(), []string{"919876543210"}, "hi")
+	if err != nil || res["919876543210"] == nil || res["919876543210"].Error() != "bad token ***" {
+		t.Errorf("%v %v", res, err)
+	}
+}

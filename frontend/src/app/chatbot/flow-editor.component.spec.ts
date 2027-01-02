@@ -177,6 +177,7 @@ describe('FlowEditorComponent', () => {
     user.set({ role: 'admin' });
 
     c.save();
+    c.save(); // one save at a time
     const sent = http.expectOne((r) => r.method === 'PUT');
     sent.flush({ ...flow(1), graph: (sent.request.body as FlowInput).graph });
     ask.mockClear();

@@ -343,7 +343,7 @@ export class FlowEditorComponent {
 
   protected save(): void {
     const d = this.draft();
-    if (!d) return;
+    if (!d || this.busy()) return;
     d.graph.settings.test_numbers = this.testNumbers
       .split(/[\s,]+/)
       .map((x) => x.replace(/\D/g, ''))
