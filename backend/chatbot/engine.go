@@ -31,6 +31,7 @@ type Engine struct {
 	hooks, admin         http.Handler
 	slotsOnce            sync.Once
 	apiSlots             chan struct{}
+	turns                turns
 }
 
 const maxAPICalls = 4 // API steps that may wait on an outside server at the same time
@@ -115,7 +116,7 @@ var lidRE = regexp.MustCompile(`^[0-9]{1,30}@lid$`)
 
 // other finds who a message is with: their number, or only their LID when no number is known. A LID is
 // digits too, so it is never read as a number: that could be a stranger's.
-func other(ctx context.Context, tx pgx.Tx, addr, rawLID string) (num, lid string, err error) {
+func other(ctx context.Context, tx querier, addr, rawLID string) (num, lid string, err error) {
 	addr = strings.TrimSpace(addr)
 	lid = strings.ToLower(strings.TrimSpace(rawLID))
 	if a := strings.ToLower(addr); strings.HasSuffix(a, "@lid") {
@@ -346,7 +347,21 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 	text := clip(in.Text, 4000)
 	name := clip(strings.TrimSpace(in.Name), 120)
 	out := Result{OK: true}
-	err := e.tx(ctx, func(tx pgx.Tx) error {
+	// An API step is asked outside the transaction, so the number's lock is not held all the way: this
+	// turn keeps the next message, and the timers, of the same person waiting until this one is done.
+	who, lid, err := other(ctx, e.pool(), in.From, in.LID)
+	if err != nil && !errors.Is(err, ErrInvalid) {
+		return Result{}, err
+	}
+	if who == "" {
+		who = lid
+	}
+	done, err := e.turns.wait(ctx, who)
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
+	err = e.txAPI(ctx, func(tx pgx.Tx, calls *apiCalls) error {
 		num, lid, err := other(ctx, tx, in.From, in.LID)
 		if errors.Is(err, ErrInvalid) {
 			return invalidf("from: the sender's number with its country code, like 919876543210, or a lid")
@@ -372,7 +387,7 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 			_, err = tx.Exec(ctx, `UPDATE chatbot_inbound SET handled = $2 WHERE id = $1`, inID, out.Handled)
 			return err
 		}
-		r := &run{e: e, tx: tx, ctx: ctx, now: now, number: num, sender: name, text: text}
+		r := &run{e: e, tx: tx, ctx: ctx, now: now, number: num, sender: name, text: text, calls: calls}
 		handled, err := r.incoming()
 		if err != nil {
 			return err
@@ -413,6 +428,7 @@ type run struct {
 	contact  Contact
 	optOut   bool
 	lastStep int64
+	calls    *apiCalls // the answers of API steps asked so far
 }
 
 func (r *run) hostConv() Conv {
@@ -766,8 +782,11 @@ func (r *run) walk(id string) (string, error) {
 			id = r.take(n.ID, outcome)
 		case NodeAPI:
 			outcome := "ok"
-			vals, err := r.e.callAPI(r, *n.API)
-			if err != nil {
+			vals, err := r.callAPI(*n.API)
+			var ask *needAPI
+			if errors.As(err, &ask) {
+				return "", err // asked outside the transaction, which then runs again
+			} else if err != nil {
 				outcome = "error"
 				r.conv.Vars["var._error"] = clip(err.Error(), 300)
 			}
@@ -1260,17 +1279,17 @@ const retryDue = 5 * time.Minute
 // put off and does not hold up the others.
 func (e *Engine) RunDue(ctx context.Context, now time.Time) (int, error) {
 	type timer struct {
-		conv       int64
-		kind, node string
+		conv               int64
+		kind, node, number string
 	}
-	rows, err := e.pool().Query(ctx, `SELECT conversation_id, kind, node_id FROM chatbot_timers WHERE due_at <= $1
-		ORDER BY due_at LIMIT 200`, now)
+	rows, err := e.pool().Query(ctx, `SELECT t.conversation_id, t.kind, t.node_id, c.number FROM chatbot_timers t
+		JOIN chatbot_conversations c ON c.id = t.conversation_id WHERE t.due_at <= $1 ORDER BY t.due_at LIMIT 200`, now)
 	if err != nil {
 		return 0, err
 	}
 	due, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (timer, error) {
 		var t timer
-		err := r.Scan(&t.conv, &t.kind, &t.node)
+		err := r.Scan(&t.conv, &t.kind, &t.node, &t.number)
 		return t, err
 	})
 	if err != nil {
@@ -1279,8 +1298,12 @@ func (e *Engine) RunDue(ctx context.Context, now time.Time) (int, error) {
 	n := 0
 	var errs []error
 	for _, t := range due {
+		free, ok := e.turns.try(t.number)
+		if !ok {
+			continue // a message of theirs is being handled; the timer, if still wanted, runs next time
+		}
 		var done bool
-		err := e.tx(ctx, func(tx pgx.Tx) error {
+		err := e.txAPI(ctx, func(tx pgx.Tx, calls *apiCalls) error {
 			// The conversation first, then its timer: the order an incoming message takes them in.
 			if _, err := tx.Exec(ctx, `SELECT 1 FROM chatbot_conversations WHERE id = $1 FOR UPDATE`, t.conv); err != nil {
 				return err
@@ -1293,9 +1316,10 @@ func (e *Engine) RunDue(ctx context.Context, now time.Time) (int, error) {
 			} else if err != nil {
 				return err
 			}
-			done, err = e.fire(ctx, tx, t.conv, t.kind, t.node, since, now)
+			done, err = e.fire(ctx, tx, t.conv, t.kind, t.node, since, now, calls)
 			return err
 		})
+		free()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("chat %d, %s: %w", t.conv, t.kind, err))
 			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_timers SET due_at = $4 WHERE conversation_id = $1 AND kind = $2 AND node_id = $3`,
@@ -1312,7 +1336,7 @@ func (e *Engine) RunDue(ctx context.Context, now time.Time) (int, error) {
 	return n + m, errors.Join(append(errs, err)...)
 }
 
-func (e *Engine) fire(ctx context.Context, tx pgx.Tx, convID int64, kind, node string, since, now time.Time) (bool, error) {
+func (e *Engine) fire(ctx context.Context, tx pgx.Tx, convID int64, kind, node string, since, now time.Time, calls *apiCalls) (bool, error) {
 	conv, err := loadConv(ctx, tx, `id = $1`, convID)
 	if err != nil || conv == nil || conv.Status != "active" || conv.NodeID != node {
 		return false, err
@@ -1329,7 +1353,7 @@ func (e *Engine) fire(ctx context.Context, tx pgx.Tx, convID int64, kind, node s
 		conv.Number, since).Scan(&wrote); err != nil {
 		return false, err
 	}
-	r := &run{e: e, tx: tx, ctx: ctx, now: now, number: conv.Number, flow: f, conv: conv}
+	r := &run{e: e, tx: tx, ctx: ctx, now: now, number: conv.Number, flow: f, conv: conv, calls: calls}
 	if err := r.loadContact(); err != nil {
 		return false, err
 	}
@@ -1386,11 +1410,16 @@ func (e *Engine) dueAutoReplies(ctx context.Context, now time.Time) (int, error)
 	n := 0
 	var errs []error
 	for _, num := range nums {
+		free, ok := e.turns.try(num)
+		if !ok {
+			continue
+		}
 		var sent bool
 		err := e.tx(ctx, func(tx pgx.Tx) (err error) {
 			sent, err = e.autoReply(ctx, tx, num, now)
 			return err
 		})
+		free()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("auto-reply: %w", err))
 			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_autoreply SET due_at = $2 WHERE number = $1`, num, now.Add(retryDue)); err != nil {

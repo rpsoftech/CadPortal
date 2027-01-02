@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const maxAPIBody = 512 << 10 // the most of an API answer read
@@ -63,34 +65,107 @@ func public(ip netip.Addr) bool {
 	return true
 }
 
-// callAPI runs an API step: the address on the allowed list, its secret added, a short time limit, and
-// the mapped values out of the JSON answer. Fetch only: the step's answer is never saved anywhere but
-// the conversation's variables.
-func (e *Engine) callAPI(r *run, a API) (map[string]any, error) {
+// apiRequest is an API step's call with everything filled in, so it can be made without the database.
+type apiRequest struct {
+	method, url, body, header, secret string
+	timeout                           time.Duration
+}
+
+type apiAnswer struct {
+	req apiRequest
+	doc any
+	err error
+}
+
+// apiCalls holds the answers a message's API steps got so far, in the order they were asked.
+type apiCalls struct {
+	done []apiAnswer
+	next int
+}
+
+// needAPI stops a transaction at an API step that is not asked yet.
+type needAPI struct {
+	at  int
+	req apiRequest
+}
+
+func (*needAPI) Error() string { return "an API step is to be asked" }
+
+// txAPI runs fn in a transaction that is never open while an outside server is asked: at an API step
+// everything is taken back, the server is asked, and fn runs again from the start with the answer. fn
+// must change nothing outside its transaction. When the chat changed meanwhile, such as staff taking it
+// over, fn sees that, and the answer is left unused.
+func (e *Engine) txAPI(ctx context.Context, fn func(pgx.Tx, *apiCalls) error) error {
+	calls := &apiCalls{}
+	for range 2 * maxSteps {
+		calls.next = 0
+		err := e.tx(ctx, func(tx pgx.Tx) error { return fn(tx, calls) })
+		var ask *needAPI
+		if !errors.As(err, &ask) {
+			return err
+		}
+		doc, err := e.askAPI(ctx, ask.req)
+		if ctx.Err() != nil {
+			return ctx.Err() // the caller is gone, which says nothing about the server asked
+		}
+		calls.done = append(calls.done[:ask.at], apiAnswer{ask.req, doc, err})
+	}
+	return errors.New("the chat kept changing while its API steps were asked")
+}
+
+// callAPI is an API step inside the transaction: the address on the allowed list, its secret added, and
+// the mapped values out of the JSON answer, or needAPI when that answer is still to be fetched. Fetch
+// only: the step's answer is never saved anywhere but the conversation's variables.
+func (r *run) callAPI(a API) (map[string]any, error) {
 	st, err := loadSettings(r.ctx, r.tx)
 	if err != nil {
 		return nil, err
 	}
-	raw := fillTagsEscaped(a.URL, r.value, url.QueryEscape)
-	u, err := allowedURL(raw, st.hosts)
+	u, err := allowedURL(fillTagsEscaped(a.URL, r.value, url.QueryEscape), st.hosts)
 	if err != nil {
 		return nil, err
 	}
-	var body io.Reader
+	req := apiRequest{method: a.Method, url: u.String(), timeout: time.Duration(a.TimeoutSeconds) * time.Second}
+	if req.timeout <= 0 {
+		req.timeout = 5 * time.Second
+	}
 	if a.Method == "POST" {
-		b := fillTagsEscaped(a.Body, r.value, jsonEscape)
-		if b != "" && !json.Valid([]byte(b)) {
+		req.body = fillTagsEscaped(a.Body, r.value, jsonEscape)
+		if req.body != "" && !json.Valid([]byte(req.body)) {
 			return nil, errors.New("the API body is not valid JSON once its tags are filled")
 		}
-		body = bytes.NewReader([]byte(b))
 	}
-	timeout := time.Duration(a.TimeoutSeconds) * time.Second
-	if timeout <= 0 {
-		timeout = 5 * time.Second
+	if a.Secret != "" {
+		req.header = a.Header
+		if req.secret, err = r.e.apiSecret(r.ctx, r.tx, a.Secret); err != nil {
+			return nil, err
+		}
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, timeout)
+	c := r.calls
+	at := c.next
+	if at >= len(c.done) || c.done[at].req != req {
+		return nil, &needAPI{at, req}
+	}
+	c.next++
+	if c.done[at].err != nil {
+		return nil, c.done[at].err
+	}
+	out := make(map[string]any, len(a.Map))
+	for _, m := range a.Map {
+		out[m.Var] = pick(c.done[at].doc, m.Path)
+	}
+	return out, nil
+}
+
+// askAPI makes an API step's call and reads its JSON answer, within the step's time limit.
+func (e *Engine) askAPI(ctx context.Context, a apiRequest) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, a.Method, u.String(), body)
+	var body io.Reader
+	if a.method == "POST" {
+		body = strings.NewReader(a.body)
+	}
+	req, err := http.NewRequestWithContext(ctx, a.method, a.url, body)
 	if err != nil {
 		return nil, err
 	}
@@ -98,27 +173,24 @@ func (e *Engine) callAPI(r *run, a API) (map[string]any, error) {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if a.Secret != "" {
-		sec, err := r.e.apiSecret(r.ctx, r.tx, a.Secret)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set(a.Header, sec)
+	if a.header != "" {
+		req.Header.Set(a.header, a.secret)
 	}
-	client := r.e.HTTP
+	host := req.URL.Host
+	client := e.HTTP
 	if client == nil {
 		client = publicOnly
 	}
-	// The call holds a database connection, so only a few run at once; the wait counts in the time limit.
+	// Only a few at once, to go easy on the servers asked; the wait counts in the time limit.
 	select {
-	case r.e.slots() <- struct{}{}:
-		defer func() { <-r.e.slots() }()
+	case e.slots() <- struct{}{}:
+		defer func() { <-e.slots() }()
 	case <-ctx.Done():
-		return nil, fmt.Errorf("%s was not asked: too many API steps at once", u.Host)
+		return nil, fmt.Errorf("%s was not asked: too many API steps at once", host)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s did not answer: %v", u.Host, cleanErr(err))
+		return nil, fmt.Errorf("%s did not answer: %v", host, cleanErr(err))
 	}
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxAPIBody+1))
@@ -126,22 +198,18 @@ func (e *Engine) callAPI(r *run, a API) (map[string]any, error) {
 		return nil, err
 	}
 	if len(payload) > maxAPIBody {
-		return nil, fmt.Errorf("%s answered more than %d KB", u.Host, maxAPIBody>>10)
+		return nil, fmt.Errorf("%s answered more than %d KB", host, maxAPIBody>>10)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, fmt.Errorf("%s answered %d", u.Host, resp.StatusCode)
+		return nil, fmt.Errorf("%s answered %d", host, resp.StatusCode)
 	}
 	var doc any
 	if len(bytes.TrimSpace(payload)) > 0 {
 		if err := json.Unmarshal(payload, &doc); err != nil {
-			return nil, fmt.Errorf("%s did not answer JSON", u.Host)
+			return nil, fmt.Errorf("%s did not answer JSON", host)
 		}
 	}
-	out := make(map[string]any, len(a.Map))
-	for _, m := range a.Map {
-		out[m.Var] = pick(doc, m.Path)
-	}
-	return out, nil
+	return doc, nil
 }
 
 // cleanErr keeps the address's query (it may hold a tag's value) out of an error.

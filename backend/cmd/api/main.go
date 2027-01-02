@@ -167,8 +167,8 @@ func run() error {
 	svc.SettingsKey = []byte(jwtSecret) // encrypts secrets kept on the Settings screen
 	// The WhatsApp chat bot module, with the portal as its host. Its secrets are kept with a key made from
 	// the same secret, and it does nothing until a webhook secret is set on its screen.
-	// It has a few database connections of its own, so a flow that waits on a slow outside API cannot hold
-	// up the rest of the portal.
+	// It has a few database connections of its own, so a busy chat bot cannot take those of the rest of
+	// the portal. None is held while a flow waits on an outside API.
 	botCfg, err := pgxpool.ParseConfig(dbURL)
 	if err != nil {
 		return err

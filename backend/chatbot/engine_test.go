@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ type fakeHost struct {
 	contacts map[string]*Contact
 	queued   []string // number|text|ref
 	media    []string
+	mediaRef []string
 	handoffs []string
 	optOuts  map[string]bool
 	visits   int
@@ -86,12 +88,30 @@ func (h *fakeHost) Render(_ context.Context, _ pgx.Tx, c Conv, t string) string 
 	return strings.ReplaceAll(t, "{customer_name}", name)
 }
 
-func (h *fakeHost) Queue(_ context.Context, _ pgx.Tx, c Conv, t, ref string) error {
+// dropUndone forgets what was queued in a transaction that was taken back, as a real host's tables do.
+func (h *fakeHost) dropUndone(ctx context.Context, tx pgx.Tx) {
+	kept := func(ref string) bool {
+		var ok bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chatbot_messages WHERE 'cb:' || id = $1)`, ref).Scan(&ok)
+		return err != nil || ok
+	}
+	h.queued = slices.DeleteFunc(h.queued, func(q string) bool { return !kept(q[strings.LastIndex(q, "|")+1:]) })
+	for i := len(h.media) - 1; i >= 0; i-- {
+		if !kept(h.mediaRef[i]) {
+			h.media, h.mediaRef = slices.Delete(h.media, i, i+1), slices.Delete(h.mediaRef, i, i+1)
+		}
+	}
+}
+
+func (h *fakeHost) Queue(ctx context.Context, tx pgx.Tx, c Conv, t, ref string) error {
+	h.dropUndone(ctx, tx)
 	h.queued = append(h.queued, c.Number+"|"+t+"|"+ref)
 	return nil
 }
 
-func (h *fakeHost) QueueMedia(_ context.Context, _ pgx.Tx, c Conv, urls []string, caption, ref string) error {
+func (h *fakeHost) QueueMedia(ctx context.Context, tx pgx.Tx, c Conv, urls []string, caption, ref string) error {
+	h.dropUndone(ctx, tx)
+	h.mediaRef = append(h.mediaRef, ref)
 	h.media = append(h.media, strings.Join(urls, ","))
 	return nil
 }
