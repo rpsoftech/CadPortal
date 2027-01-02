@@ -14,7 +14,7 @@ import sys
 import yaml
 
 HERE = pathlib.Path(__file__).parent
-spec = yaml.safe_load((HERE / "openapi.yaml").read_text())
+spec = yaml.safe_load((HERE / "openapi.yaml").read_text(encoding="utf-8"))
 METHODS = ("get", "post", "put", "delete")
 
 # Path parameters get readable collection variables instead of raw {id}.
@@ -194,7 +194,7 @@ def main():
     n = sum(len(f["item"]) for f in coll["item"])
     if "--check" in sys.argv[1:]:
         stale = [name for name, text in files.items()
-                 if not (HERE / name).exists() or (HERE / name).read_text() != text]
+                 if not (HERE / name).exists() or (HERE / name).read_text(encoding="utf-8") != text]
         if stale:
             print("Out of date: " + ", ".join(stale))
             print("Run `python3 docs/api/gen_postman.py` and commit the result.")
@@ -202,7 +202,7 @@ def main():
         print(f"Postman files are current ({n} requests in {len(coll['item'])} folders)")
         return
     for name, text in files.items():
-        (HERE / name).write_text(text)
+        (HERE / name).write_text(text, encoding="utf-8", newline="\n")
     print(f"{n} requests in {len(coll['item'])} folders")
 
 
