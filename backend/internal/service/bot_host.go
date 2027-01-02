@@ -46,6 +46,7 @@ func (BotHost) Catalog() chatbot.Catalog {
 			{Key: "visited_before", Label: "Visited an earlier exhibition", Outcomes: []string{"yes", "no"}},
 		},
 		Actions: []chatbot.Call{
+			{Key: "save_customer", Label: "Save the customer (any flow; counts no visit, sends no welcome)"},
 			{Key: "start_visit", Label: "Save the customer, count today's visit, send the welcome and card (exhibition flows only)"},
 		},
 	}
@@ -162,55 +163,32 @@ func (h BotHost) Check(ctx context.Context, tx pgx.Tx, c chatbot.Conv, call stri
 	return "", fmt.Errorf("unknown check %q", call)
 }
 
-// Action start_visit: the visitor wrote from this number, so it is theirs, on WhatsApp and their yes to
-// replies (Keyur, Dec 27). A new number becomes a customer; the visit is counted; the welcome and the
-// contact card go once per exhibition, to the number that wrote. A shop's other contact counts as the
-// shop's visit and changes nothing on the shop's own number.
+// Action runs start_visit or save_customer. Both save who wrote (see saveWriter); save_customer stops there,
+// so a flow without an exhibition can save customers too. start_visit also counts the visit and sends the
+// welcome and the contact card once per exhibition, to the number that wrote. A shop's other contact counts
+// as the shop's visit and changes nothing on the shop's own number.
 func (h BotHost) Action(ctx context.Context, tx pgx.Tx, c chatbot.Conv, call string, _ map[string]string) (string, string, error) {
-	if call != "start_visit" {
+	q := db.New(tx)
+	switch call {
+	case "save_customer":
+		p, ok, err := h.saveWriter(ctx, q, c, pgtype.Int8{})
+		if err != nil || !ok {
+			return "", "", err
+		}
+		return "", strconv.FormatInt(p.cust.ID, 10), nil
+	case "start_visit":
+	default:
 		return "", "", fmt.Errorf("unknown action %q", call)
 	}
-	q := db.New(tx)
 	e, ok := h.exhibition(ctx, q, c.FlowKey)
 	if !ok {
 		return "", "", nil // not an exhibition's flow: nothing to count
 	}
-	p, found, err := h.person(ctx, q, c.Number)
-	if err != nil {
+	p, ok, err := h.saveWriter(ctx, q, c, pgtype.Int8{Int64: e.ID, Valid: true})
+	if err != nil || !ok {
 		return "", "", err
 	}
 	cust := p.cust
-	if !found {
-		cc, mobile, err := NormalizePhone("", "+"+c.Number)
-		if err != nil {
-			// A country code the portal does not list: it cannot be saved as a customer, but the chat goes
-			// on, and staff find it under Chats.
-			return "", "", nil
-		}
-		name := strings.TrimSpace(c.SenderName)
-		if name == "" || utf8.RuneCountInString(name) > 120 {
-			name = botVisitorName
-		}
-		if cust, err = q.CreateCustomer(ctx, db.CreateCustomerParams{
-			Name: name, CountryCode: cc, Mobile: mobile, WhatsappConsent: true,
-			FirstExhibitionID: pgtype.Int8{Int64: e.ID, Valid: true}, Source: "whatsapp",
-		}); err != nil {
-			return "", "", err
-		}
-	}
-	if p.contact == nil {
-		if err := q.MarkCustomerVerified(ctx, cust.ID); err != nil {
-			return "", "", err
-		}
-		if !cust.WhatsappConsent {
-			if err := q.GiveCustomerConsent(ctx, cust.ID); err != nil {
-				return "", "", err
-			}
-		}
-		if cust, err = q.GetCustomer(ctx, cust.ID); err != nil {
-			return "", "", err
-		}
-	}
 	if _, err := q.UpsertVisit(ctx, db.UpsertVisitParams{ExhibitionID: e.ID, CustomerID: cust.ID, Source: "whatsapp"}); err != nil {
 		return "", "", err
 	}
@@ -225,6 +203,48 @@ func (h BotHost) Action(ctx context.Context, tx pgx.Tx, c chatbot.Conv, call str
 		return "", "", err
 	}
 	return "", strconv.FormatInt(cust.ID, 10), nil
+}
+
+// saveWriter saves who writes as a customer: they wrote from this number, so it is theirs, on WhatsApp and
+// their yes to replies (Keyur, Dec 27). A new number becomes a customer, first met at the exhibition if one
+// is given; a known one keeps its details. A shop's other contact changes nothing on the shop. It answers
+// false for a number that cannot be saved.
+func (h BotHost) saveWriter(ctx context.Context, q *db.Queries, c chatbot.Conv, exhibition pgtype.Int8) (botPerson, bool, error) {
+	p, found, err := h.person(ctx, q, c.Number)
+	if err != nil {
+		return botPerson{}, false, err
+	}
+	if !found {
+		cc, mobile, err := NormalizePhone("", "+"+c.Number)
+		if err != nil {
+			// A country code the portal does not list: it cannot be saved as a customer, but the chat goes
+			// on, and staff find it under Chats.
+			return botPerson{}, false, nil
+		}
+		name := strings.TrimSpace(c.SenderName)
+		if name == "" || utf8.RuneCountInString(name) > 120 {
+			name = botVisitorName
+		}
+		if p.cust, err = q.CreateCustomer(ctx, db.CreateCustomerParams{
+			Name: name, CountryCode: cc, Mobile: mobile, WhatsappConsent: true,
+			FirstExhibitionID: exhibition, Source: "whatsapp",
+		}); err != nil {
+			return botPerson{}, false, err
+		}
+	}
+	if p.contact != nil {
+		return p, true, nil
+	}
+	if err := q.MarkCustomerVerified(ctx, p.cust.ID); err != nil {
+		return botPerson{}, false, err
+	}
+	if !p.cust.WhatsappConsent {
+		if err := q.GiveCustomerConsent(ctx, p.cust.ID); err != nil {
+			return botPerson{}, false, err
+		}
+	}
+	p.cust, err = q.GetCustomer(ctx, p.cust.ID)
+	return p, err == nil, err
 }
 
 // SaveField saves a chat answer into the customer; a city takes the spelling saved most often for it.
