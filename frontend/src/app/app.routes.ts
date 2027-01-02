@@ -7,6 +7,7 @@ import {
   moduleGuard,
   roleGuard,
 } from './core/guards';
+import { flowLeaveGuard } from './chatbot/flow-leave.guard';
 import { billingLeaveGuard } from './features/billing/billing-leave.guard';
 
 const portalRoles = roleGuard('admin', 'designer', 'production');
@@ -235,6 +236,7 @@ export const routes: Routes = [
         path: 'chatbot/flows/:id',
         title: 'Chat flow',
         canActivate: [roleGuard('admin'), chatbotOn],
+        canDeactivate: [flowLeaveGuard],
         loadComponent: () =>
           import('./chatbot/flow-editor.component').then((m) => m.FlowEditorComponent),
       },

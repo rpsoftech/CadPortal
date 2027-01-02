@@ -134,3 +134,20 @@ func TestAddingKeepsToNumbers(t *testing.T) {
 		t.Error("values that cannot be written were saved")
 	}
 }
+
+// The WhatsApp server fetches a picture's address, so an address on a private network is not handed to it.
+func TestPictureAddresses(t *testing.T) {
+	for _, u := range []string{"https://img.example.com/a.jpg", "http://img.example.com:8080/a.jpg?x=1", "https://IMG.Example.COM/a.jpg", "https://8.8.8.8/a.jpg"} {
+		if !publicURL(u) {
+			t.Errorf("%s refused", u)
+		}
+	}
+	for _, u := range []string{"", "ftp://img.example.com/a", "file:///etc/passwd", "https://", "http://localhost/a", "http://127.0.0.1/a",
+		"http://10.0.0.5/a", "http://192.168.1.4:9000/a", "http://169.254.169.254/latest", "http://[::1]/a", "http://minio:9000/a", "http://nas.local/a",
+		"http://db.internal/a", "http://127.1/a", "http://2130706433/a", "http://0x7f.0x1/a", "http://img.example.com@10.0.0.5/a", "http://user:pw@img.example.com/a",
+		"http://localhost./a"} {
+		if publicURL(u) {
+			t.Errorf("%s allowed", u)
+		}
+	}
+}

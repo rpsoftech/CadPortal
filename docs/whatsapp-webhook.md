@@ -159,7 +159,8 @@ A flow is a set of steps and the links between them, edited on the Chat bot scre
   meanwhile: the person's next message waits, and staff can take the chat over. Values from the JSON answer are kept by path, such as `data.items[*].url`; an empty path
   keeps the whole answer (a plain list of picture addresses).
 - **Send pictures** from a kept list, at most 30 at a time, each a message of its own in the send queue, with the pause
-  from Settings between them. Texts to other visitors go in between.
+  from Settings between them. Texts to other visitors go in between. The WhatsApp server fetches the pictures, so
+  each address needs a full public name or IP; one on a private network, or a one-word name, is left out.
 - **Set a variable**, or add to one, for paging loops (page 1, 2, 3 until the list comes back empty).
 - **Hand to a person**: pauses the chat and messages up to 5 staff numbers. A keyword pattern on the
   flow, too many wrong answers or a reply by hand do the same.

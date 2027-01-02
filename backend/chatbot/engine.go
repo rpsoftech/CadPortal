@@ -798,7 +798,7 @@ func (r *run) walk(id string) (string, error) {
 			urls := list(r.conv.Vars[n.Media.List])
 			var keep []string
 			for _, u := range urls {
-				if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+				if publicURL(u) {
 					keep = append(keep, u)
 				}
 			}

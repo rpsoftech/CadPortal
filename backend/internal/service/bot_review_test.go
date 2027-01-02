@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -261,5 +262,45 @@ func TestOwnCopyOfAPortalMessage(t *testing.T) {
 		if got := own(c.typed); got != c.want {
 			t.Errorf("%s %q with %d pictures, typed %q: own %v", c.status, c.body, len(c.media), c.typed, got)
 		}
+	}
+}
+
+// With the chat bot module off no flow is made, as its own screens refuse one too.
+func TestNoExhibitionFlowWithTheModuleOff(t *testing.T) {
+	s, _, e := botService(t)
+	ctx := context.Background()
+	if _, err := s.UpdateSettings(ctx, SettingsInput{Modules: map[string]bool{ModuleChatbot: false}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	e2, err := s.CreateExhibition(ctx, ExhibitionInput{Name: "Second", StartsOn: "2026-12-26", EndsOn: "2026-12-28"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{e.ID, e2.ID} {
+		if _, err := s.MakeExhibitionFlow(ctx, id); !errors.Is(err, ErrInvalid) {
+			t.Errorf("exhibition %d: %v", id, err)
+		}
+	}
+	if chat, err := s.GetExhibitionChat(ctx, e2.ID); err != nil || chat.FlowID != 0 || chat.BotOn {
+		t.Errorf("made anyway: %+v %v", chat, err)
+	}
+}
+
+// A message to several numbers keeps its place behind one of them's earlier picture.
+func TestQueueKeepsOrderAcrossSharedNumbers(t *testing.T) {
+	s, wa, _ := botService(t)
+	ctx := context.Background()
+	if _, err := s.Q.QueueBotMessage(ctx, db.QueueBotMessageParams{ToNumber: "919876500031", Body: "first",
+		MediaUrls: []string{"https://img.example.com/a.jpg"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Q.QueueWhatsapp(ctx, db.QueueWhatsappParams{Kind: "greeting", ToNumbers: []string{"919876500031", "919876500032"}, Body: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.SendNextQueued(ctx); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if len(wa.urls) != 1 {
+		t.Error("the later text went before the picture")
 	}
 }

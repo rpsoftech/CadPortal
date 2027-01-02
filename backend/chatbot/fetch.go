@@ -65,6 +65,29 @@ func public(ip netip.Addr) bool {
 	return true
 }
 
+// publicURL says whether a picture's address may go to the WhatsApp server, which fetches it: a web address on
+// a full public name or public IP. That server looks the name up itself, so what a name leads to is not known here.
+func publicURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return public(ip)
+	}
+	// One word, or a last part that starts with a digit (127.1, 0x7f.0x1), is a local name or an IP in disguise.
+	dot := strings.LastIndexByte(host, '.')
+	if dot < 1 || dot == len(host)-1 || host[dot+1] >= '0' && host[dot+1] <= '9' {
+		return false
+	}
+	switch host[dot+1:] {
+	case "localhost", "local", "internal", "lan", "home", "corp", "intranet":
+		return false
+	}
+	return true
+}
+
 // apiRequest is an API step's call with everything filled in, so it can be made without the database.
 type apiRequest struct {
 	method, url, body, header, secret string

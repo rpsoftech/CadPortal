@@ -208,3 +208,23 @@ func TestAnswersThatAreNotSent(t *testing.T) {
 		t.Errorf("the server's reason is lost: %v", res["914444444444"])
 	}
 }
+
+// A server that repeats the token in its error must not get it into the portal's message log.
+func TestTokenNeverInAnError(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusOK} {
+		for _, body := range []string{`{"message": "bad token tok-12345"}`, strings.Repeat("x", 195) + " tok-12345"} {
+			if code == http.StatusOK && strings.HasPrefix(body, "{") {
+				body = `["tok-12345"]`
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(code)
+				w.Write([]byte(body))
+			}))
+			_, err := New(srv.URL, "tok-12345").SendText(context.Background(), []string{"919876543210"}, "hi")
+			srv.Close()
+			if err == nil || strings.Contains(err.Error(), "tok-") {
+				t.Errorf("%d: %v", code, err)
+			}
+		}
+	}
+}

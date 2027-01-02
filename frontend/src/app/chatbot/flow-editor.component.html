@@ -486,7 +486,7 @@
     }
 
     @if (busy()) {
-      <mat-progress-bar mode="indeterminate" aria-label="Saving" />
+      <mat-progress-bar mode="indeterminate" aria-label="Working" />
     }
     @if (error()) {
       <div class="error-box" role="alert">{{ error() }}</div>
@@ -496,7 +496,9 @@
         Save the flow
       </button>
       <span class="spacer"></span>
-      <button matButton type="button" (click)="deleteFlow()">Remove the flow</button>
+      <button matButton type="button" (click)="deleteFlow()" [disabled]="busy()">
+        Remove the flow
+      </button>
     </div>
 
     <h2>Chats</h2>

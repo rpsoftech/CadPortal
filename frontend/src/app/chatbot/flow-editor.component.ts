@@ -11,6 +11,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../core/auth.service';
 import {
   ApiStep,
   ChatbotApi,
@@ -52,6 +53,7 @@ function message(e: unknown): string {
  */
 @Component({
   selector: 'app-flow-editor',
+  host: { '(window:beforeunload)': 'warnUnload($event)' },
   imports: [
     KeyValuePipe,
     FormsModule,
@@ -72,6 +74,7 @@ export class FlowEditorComponent {
   private readonly api = inject(ChatbotApi);
   private readonly snack = inject(MatSnackBar);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
   readonly id = input.required<string>();
   protected readonly labels = NODE_LABELS;
   protected readonly types = NODE_TYPES;
@@ -96,6 +99,8 @@ export class FlowEditorComponent {
   protected readonly showJson = signal(false);
   protected jsonText = '';
   protected testNumbers = '';
+  /** The flow as last loaded or saved, to tell whether anything was changed. */
+  private clean = '';
   protected addType: NodeType = 'question';
   /** Canvas or list; the canvas edits one step at a time, beside it. */
   protected readonly view = signal<'canvas' | 'list'>('canvas');
@@ -127,7 +132,9 @@ export class FlowEditorComponent {
       });
     });
     effect(() => {
-      if (this.loaded.hasValue()) this.fill(this.loaded.value());
+      // fill reads the draft back; followed here, every edit would load the flow again.
+      const f = this.loaded.hasValue() ? this.loaded.value() : null;
+      if (f) untracked(() => this.fill(f));
     });
   }
 
@@ -137,6 +144,11 @@ export class FlowEditorComponent {
     rest.graph.entries ??= [];
     this.draft.set(structuredClone(rest));
     this.readTestNumbers(rest.graph);
+    this.clean = this.state();
+  }
+
+  private state(): string {
+    return JSON.stringify([this.draft(), this.testNumbers]);
   }
 
   private readTestNumbers(g: Graph): void {
@@ -305,7 +317,7 @@ export class FlowEditorComponent {
   }
 
   protected openJson(): void {
-    this.jsonText = JSON.stringify(this.graph(), null, 2);
+    this.jsonText = this.asJson();
     this.showJson.set(true);
   }
 
@@ -354,11 +366,43 @@ export class FlowEditorComponent {
     });
   }
 
+  canLeave(): boolean {
+    return (
+      !this.unsaved() || confirm('Leave without saving? Your changes to this flow will be lost.')
+    );
+  }
+
+  protected warnUnload(e: Event): void {
+    if (this.unsaved()) e.preventDefault();
+  }
+
+  /** Not once signed out: nothing may hold back the sign-in screen. */
+  private unsaved(): boolean {
+    if (!this.auth.user() || !this.draft()) return false;
+    const typed = this.showJson() && this.jsonText !== this.asJson();
+    return typed || this.state() !== this.clean;
+  }
+
+  private asJson(): string {
+    return JSON.stringify(this.graph(), null, 2);
+  }
+
   protected deleteFlow(): void {
-    if (!confirm('Remove this flow and its conversations?')) return;
-    this.api.deleteFlow(Number(this.id())).subscribe({
-      next: () => this.router.navigate(['/chatbot']),
-      error: (e) => this.error.set(message(e)),
+    if (this.busy() || !confirm('Remove this flow and its conversations?')) return;
+    this.busy.set(true);
+    this.error.set('');
+    const id = this.id();
+    this.api.deleteFlow(Number(id)).subscribe({
+      next: () => {
+        if (this.id() !== id) return; // another flow is open by now
+        this.draft.set(null); // gone, so there is nothing to ask about on the way out
+        this.router.navigate(['/chatbot']);
+      },
+      error: (e) => {
+        if (this.id() !== id) return;
+        this.error.set(message(e));
+        this.busy.set(false);
+      },
     });
   }
 }
