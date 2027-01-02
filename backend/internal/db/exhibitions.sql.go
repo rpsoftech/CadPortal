@@ -1644,7 +1644,7 @@ func (q *Queries) ListCustomerVisits(ctx context.Context, customerID int64) ([]L
 }
 
 const listCustomerWhatsappMessages = `-- name: ListCustomerWhatsappMessages :many
-SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
+SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, m.wa_message_id, m.exhibition_id, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
 FROM whatsapp_messages m LEFT JOIN users u ON u.id = m.sent_by
 WHERE m.customer_id = $1 ORDER BY m.id DESC LIMIT 100
 `
@@ -1660,6 +1660,8 @@ type ListCustomerWhatsappMessagesRow struct {
 	Error             string             `json:"error"`
 	SentBy            pgtype.Int8        `json:"sent_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	WaMessageID       string             `json:"wa_message_id"`
+	ExhibitionID      pgtype.Int8        `json:"exhibition_id"`
 	SentByName        string             `json:"sent_by_name"`
 }
 
@@ -1683,6 +1685,8 @@ func (q *Queries) ListCustomerWhatsappMessages(ctx context.Context, customerID p
 			&i.Error,
 			&i.SentBy,
 			&i.CreatedAt,
+			&i.WaMessageID,
+			&i.ExhibitionID,
 			&i.SentByName,
 		); err != nil {
 			return nil, err
@@ -2016,6 +2020,8 @@ const listExhibitionVisitors = `-- name: ListExhibitionVisitors :many
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
        (c.card_photo_key <> '')::boolean AS has_card_photo,
+       -- Name, shop or city still to fill (a WhatsApp chat stopped halfway): staff fill it from the card.
+       (c.name = 'Visitor' OR c.shop_name = '' OR c.city = '')::boolean AS details_missing,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -2038,6 +2044,7 @@ type ListExhibitionVisitorsRow struct {
 	CustomerType    string             `json:"customer_type"`
 	WhatsappConsent bool               `json:"whatsapp_consent"`
 	HasCardPhoto    bool               `json:"has_card_photo"`
+	DetailsMissing  bool               `json:"details_missing"`
 	Orders          int32              `json:"orders"`
 }
 
@@ -2065,6 +2072,7 @@ func (q *Queries) ListExhibitionVisitors(ctx context.Context, exhibitionID int64
 			&i.CustomerType,
 			&i.WhatsappConsent,
 			&i.HasCardPhoto,
+			&i.DetailsMissing,
 			&i.Orders,
 		); err != nil {
 			return nil, err
@@ -2250,7 +2258,7 @@ func (q *Queries) ListLinkDesigns(ctx context.Context, arg ListLinkDesignsParams
 }
 
 const listOrderWhatsappMessages = `-- name: ListOrderWhatsappMessages :many
-SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
+SELECT m.id, m.customer_id, m.exhibition_order_id, m.kind, m.to_number, m.body, m.status, m.error, m.sent_by, m.created_at, m.wa_message_id, m.exhibition_id, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
 FROM whatsapp_messages m LEFT JOIN users u ON u.id = m.sent_by
 WHERE m.exhibition_order_id = $1 ORDER BY m.id DESC
 `
@@ -2266,6 +2274,8 @@ type ListOrderWhatsappMessagesRow struct {
 	Error             string             `json:"error"`
 	SentBy            pgtype.Int8        `json:"sent_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	WaMessageID       string             `json:"wa_message_id"`
+	ExhibitionID      pgtype.Int8        `json:"exhibition_id"`
 	SentByName        string             `json:"sent_by_name"`
 }
 
@@ -2289,6 +2299,8 @@ func (q *Queries) ListOrderWhatsappMessages(ctx context.Context, exhibitionOrder
 			&i.Error,
 			&i.SentBy,
 			&i.CreatedAt,
+			&i.WaMessageID,
+			&i.ExhibitionID,
 			&i.SentByName,
 		); err != nil {
 			return nil, err
@@ -2572,8 +2584,8 @@ func (q *Queries) ListWhatsappLog(ctx context.Context, arg ListWhatsappLogParams
 }
 
 const logWhatsappMessage = `-- name: LogWhatsappMessage :one
-INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, created_at
+INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, wa_message_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, created_at, wa_message_id, exhibition_id
 `
 
 type LogWhatsappMessageParams struct {
@@ -2585,6 +2597,7 @@ type LogWhatsappMessageParams struct {
 	Status            string      `json:"status"`
 	Error             string      `json:"error"`
 	SentBy            pgtype.Int8 `json:"sent_by"`
+	WaMessageID       string      `json:"wa_message_id"`
 }
 
 func (q *Queries) LogWhatsappMessage(ctx context.Context, arg LogWhatsappMessageParams) (WhatsappMessage, error) {
@@ -2597,6 +2610,7 @@ func (q *Queries) LogWhatsappMessage(ctx context.Context, arg LogWhatsappMessage
 		arg.Status,
 		arg.Error,
 		arg.SentBy,
+		arg.WaMessageID,
 	)
 	var i WhatsappMessage
 	err := row.Scan(
@@ -2610,6 +2624,8 @@ func (q *Queries) LogWhatsappMessage(ctx context.Context, arg LogWhatsappMessage
 		&i.Error,
 		&i.SentBy,
 		&i.CreatedAt,
+		&i.WaMessageID,
+		&i.ExhibitionID,
 	)
 	return i, err
 }
@@ -2717,6 +2733,81 @@ func (q *Queries) OptedOutNumbers(ctx context.Context, numbers []string) ([]stri
 		return nil, err
 	}
 	return items, nil
+}
+
+const portalOwnMessage = `-- name: PortalOwnMessage :one
+SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = $1::text AND wa_message_id <> '')
+     OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE $2::text = ANY (to_numbers)
+                AND btrim(body) = btrim($3::text) AND created_at > now() - interval '15 minutes'
+                AND CASE WHEN btrim(body) <> '' THEN status IN ('queued', 'sent')
+                         ELSE status = 'queued' AND (file_name <> '' OR cardinality(media_urls) > 0) END)
+     OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = $2::text AND created_at > now() - interval '15 minutes'
+                AND btrim(body) <> '' AND (btrim(body) = btrim($3::text)
+                     OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim($3::text), '[0-9]{6}', '••••••')))))::boolean
+`
+
+type PortalOwnMessageParams struct {
+	WaMessageID string `json:"wa_message_id"`
+	Number      string `json:"number"`
+	Body        string `json:"body"`
+}
+
+// A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
+// or the same text queued or sent to that number in the last 15 minutes. A code's text is logged masked.
+// A picture without a caption matches only while one is going out: once sent, its id is saved with it.
+func (q *Queries) PortalOwnMessage(ctx context.Context, arg PortalOwnMessageParams) (bool, error) {
+	row := q.db.QueryRow(ctx, portalOwnMessage, arg.WaMessageID, arg.Number, arg.Body)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const portalSentTo = `-- name: PortalSentTo :one
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind <> 'chat' AND $1::text = ANY (to_numbers)
+               AND created_at > $2 AND status IN ('queued', 'sent'))::boolean
+`
+
+type PortalSentToParams struct {
+	Number string             `json:"number"`
+	Since  pgtype.Timestamptz `json:"since"`
+}
+
+// The portal (not the bot) queued or sent a message to this number since the given time.
+func (q *Queries) PortalSentTo(ctx context.Context, arg PortalSentToParams) (bool, error) {
+	row := q.db.QueryRow(ctx, portalSentTo, arg.Number, arg.Since)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const queueBotMessage = `-- name: QueueBotMessage :one
+INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, bot_ref, media_urls)
+VALUES ($1, $2, 'chat', ARRAY[$3::text], $4, $5, $6::text[])
+RETURNING id
+`
+
+type QueueBotMessageParams struct {
+	CustomerID   pgtype.Int8 `json:"customer_id"`
+	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+	ToNumber     string      `json:"to_number"`
+	Body         string      `json:"body"`
+	BotRef       string      `json:"bot_ref"`
+	MediaUrls    []string    `json:"media_urls"`
+}
+
+// A message of the chat bot module: text, or pictures by their addresses with a caption.
+func (q *Queries) QueueBotMessage(ctx context.Context, arg QueueBotMessageParams) (int64, error) {
+	row := q.db.QueryRow(ctx, queueBotMessage,
+		arg.CustomerID,
+		arg.ExhibitionID,
+		arg.ToNumber,
+		arg.Body,
+		arg.BotRef,
+		arg.MediaUrls,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const queueBulk = `-- name: QueueBulk :exec
@@ -2885,6 +2976,34 @@ func (q *Queries) RevokeDesignLink(ctx context.Context, id int64) (CustomerDesig
 	return i, err
 }
 
+const setContactName = `-- name: SetContactName :exec
+UPDATE customer_contacts SET name = $1 WHERE id = $2
+`
+
+type SetContactNameParams struct {
+	Name string `json:"name"`
+	ID   int64  `json:"id"`
+}
+
+func (q *Queries) SetContactName(ctx context.Context, arg SetContactNameParams) error {
+	_, err := q.db.Exec(ctx, setContactName, arg.Name, arg.ID)
+	return err
+}
+
+const setContactOptOut = `-- name: SetContactOptOut :exec
+UPDATE customer_contacts SET opted_out = $1::boolean WHERE id = $2
+`
+
+type SetContactOptOutParams struct {
+	OptOut bool  `json:"opt_out"`
+	ID     int64 `json:"id"`
+}
+
+func (q *Queries) SetContactOptOut(ctx context.Context, arg SetContactOptOutParams) error {
+	_, err := q.db.Exec(ctx, setContactOptOut, arg.OptOut, arg.ID)
+	return err
+}
+
 const setCustomerCardPhoto = `-- name: SetCustomerCardPhoto :one
 UPDATE customers SET card_photo_key = $1, card_photo_type = $2 WHERE id = $3 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at, whatsapp_opt_out, whatsapp_status, whatsapp_checked_at, staff_checked_by, staff_checked_at, card_photo_key, card_photo_type
 `
@@ -2897,6 +3016,52 @@ type SetCustomerCardPhotoParams struct {
 
 func (q *Queries) SetCustomerCardPhoto(ctx context.Context, arg SetCustomerCardPhotoParams) (Customer, error) {
 	row := q.db.QueryRow(ctx, setCustomerCardPhoto, arg.CardPhotoKey, arg.CardPhotoType, arg.ID)
+	var i Customer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Mobile,
+		&i.City,
+		&i.ShopName,
+		&i.CustomerType,
+		&i.GstNumber,
+		&i.WhatsappConsent,
+		&i.ConsentAt,
+		&i.FirstExhibitionID,
+		&i.Source,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CountryCode,
+		&i.WhatsappVerifiedAt,
+		&i.WhatsappOptOut,
+		&i.WhatsappStatus,
+		&i.WhatsappCheckedAt,
+		&i.StaffCheckedBy,
+		&i.StaffCheckedAt,
+		&i.CardPhotoKey,
+		&i.CardPhotoType,
+	)
+	return i, err
+}
+
+const setCustomerChatField = `-- name: SetCustomerChatField :one
+UPDATE customers SET
+    name = CASE WHEN $1::text = 'name' THEN $2::text ELSE name END,
+    shop_name = CASE WHEN $1::text = 'shop' THEN $2::text ELSE shop_name END,
+    city = CASE WHEN $1::text = 'city' THEN $2::text ELSE city END
+WHERE id = $3 RETURNING id, name, mobile, city, shop_name, customer_type, gst_number, whatsapp_consent, consent_at, first_exhibition_id, source, created_by, created_at, updated_at, country_code, whatsapp_verified_at, whatsapp_opt_out, whatsapp_status, whatsapp_checked_at, staff_checked_by, staff_checked_at, card_photo_key, card_photo_type
+`
+
+type SetCustomerChatFieldParams struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+	ID    int64  `json:"id"`
+}
+
+// One answer from the WhatsApp chat: only the field asked for changes.
+func (q *Queries) SetCustomerChatField(ctx context.Context, arg SetCustomerChatFieldParams) (Customer, error) {
+	row := q.db.QueryRow(ctx, setCustomerChatField, arg.Field, arg.Value, arg.ID)
 	var i Customer
 	err := row.Scan(
 		&i.ID,
@@ -3142,6 +3307,26 @@ type SkipQueuedForNumberParams struct {
 func (q *Queries) SkipQueuedForNumber(ctx context.Context, arg SkipQueuedForNumberParams) error {
 	_, err := q.db.Exec(ctx, skipQueuedForNumber, arg.CustomerID, arg.OldNumber)
 	return err
+}
+
+const splitSavedNumber = `-- name: SplitSavedNumber :one
+SELECT country_code, mobile FROM customers WHERE country_code || mobile = $1::text
+UNION ALL
+SELECT country_code, mobile FROM customer_contacts WHERE country_code || mobile = $1::text
+LIMIT 1
+`
+
+type SplitSavedNumberRow struct {
+	CountryCode string `json:"country_code"`
+	Mobile      string `json:"mobile"`
+}
+
+// The country code and mobile of a full number as staff saved it, for codes the portal cannot split itself.
+func (q *Queries) SplitSavedNumber(ctx context.Context, number string) (SplitSavedNumberRow, error) {
+	row := q.db.QueryRow(ctx, splitSavedNumber, number)
+	var i SplitSavedNumberRow
+	err := row.Scan(&i.CountryCode, &i.Mobile)
+	return i, err
 }
 
 const topExhibitionDesigns = `-- name: TopExhibitionDesigns :many
@@ -3633,17 +3818,19 @@ func (q *Queries) VisitExists(ctx context.Context, arg VisitExistsParams) (bool,
 
 const welcomeQueued = `-- name: WelcomeQueued :one
 SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting'
-               AND status <> 'failed')::boolean
+               AND status <> 'failed' AND $3::text = ANY (to_numbers))::boolean
 `
 
 type WelcomeQueuedParams struct {
 	CustomerID   pgtype.Int8 `json:"customer_id"`
 	ExhibitionID pgtype.Int8 `json:"exhibition_id"`
+	Number       string      `json:"number"`
 }
 
 // A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
+// Counted for the number it went to: a shop's other number that wrote has its own welcome.
 func (q *Queries) WelcomeQueued(ctx context.Context, arg WelcomeQueuedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, welcomeQueued, arg.CustomerID, arg.ExhibitionID)
+	row := q.db.QueryRow(ctx, welcomeQueued, arg.CustomerID, arg.ExhibitionID, arg.Number)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

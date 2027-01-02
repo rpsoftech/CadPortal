@@ -83,6 +83,8 @@ WHERE v.customer_id = $1 ORDER BY v.first_seen_at DESC;
 SELECT v.id AS visit_id, v.interest, v.source AS visit_source, v.first_seen_at, v.last_seen_at,
        c.id, c.name, c.country_code, c.mobile, c.city, c.shop_name, c.customer_type, c.whatsapp_consent,
        (c.card_photo_key <> '')::boolean AS has_card_photo,
+       -- Name, shop or city still to fill (a WhatsApp chat stopped halfway): staff fill it from the card.
+       (c.name = 'Visitor' OR c.shop_name = '' OR c.city = '')::boolean AS details_missing,
        (SELECT count(*) FROM exhibition_orders o
          WHERE o.customer_id = c.id AND o.exhibition_id = v.exhibition_id AND o.status <> 'dropped')::int AS orders
 FROM exhibition_visits v JOIN customers c ON c.id = v.customer_id
@@ -163,8 +165,8 @@ WHERE d.deleted_at IS NULL
 ORDER BY lower(d.code) = lower($1) DESC LIMIT 1;
 
 -- name: LogWhatsappMessage :one
-INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;
+INSERT INTO whatsapp_messages (customer_id, exhibition_order_id, kind, to_number, body, status, error, sent_by, wa_message_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *;
 
 -- name: ListOrderWhatsappMessages :many
 SELECT m.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS sent_by_name
@@ -248,6 +250,30 @@ INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body,
 VALUES (@customer_id, @exhibition_id, @kind, @to_numbers::text[], @body, @file_name, @file_data, @created_by)
 RETURNING id;
 
+-- name: QueueBotMessage :one
+-- A message of the chat bot module: text, or pictures by their addresses with a caption.
+INSERT INTO whatsapp_outbox (customer_id, exhibition_id, kind, to_numbers, body, bot_ref, media_urls)
+VALUES (@customer_id, @exhibition_id, 'chat', ARRAY[@to_number::text], @body, @bot_ref, @media_urls::text[])
+RETURNING id;
+
+-- name: PortalSentTo :one
+-- The portal (not the bot) queued or sent a message to this number since the given time.
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind <> 'chat' AND @number::text = ANY (to_numbers)
+               AND created_at > @since AND status IN ('queued', 'sent'))::boolean;
+
+-- name: PortalOwnMessage :one
+-- A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
+-- or the same text queued or sent to that number in the last 15 minutes. A code's text is logged masked.
+-- A picture without a caption matches only while one is going out: once sent, its id is saved with it.
+SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = @wa_message_id::text AND wa_message_id <> '')
+     OR EXISTS (SELECT 1 FROM whatsapp_outbox WHERE @number::text = ANY (to_numbers)
+                AND btrim(body) = btrim(@body::text) AND created_at > now() - interval '15 minutes'
+                AND CASE WHEN btrim(body) <> '' THEN status IN ('queued', 'sent')
+                         ELSE status = 'queued' AND (file_name <> '' OR cardinality(media_urls) > 0) END)
+     OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = @number::text AND created_at > now() - interval '15 minutes'
+                AND btrim(body) <> '' AND (btrim(body) = btrim(@body::text)
+                     OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim(@body::text), '[0-9]{6}', '••••••')))))::boolean;
+
 -- name: ListCustomerOutbox :many
 SELECT id, kind, to_numbers, body, file_name, status, results, error, created_at, sent_at
 FROM whatsapp_outbox WHERE customer_id = $1 ORDER BY id DESC LIMIT 50;
@@ -257,8 +283,9 @@ UPDATE customers SET whatsapp_opt_out = @opt_out::boolean WHERE id = @id RETURNI
 
 -- name: WelcomeQueued :one
 -- A welcome that failed (the WhatsApp server was wrong or down) does not count, so the next visit sends it.
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = $1 AND exhibition_id = $2 AND kind = 'greeting'
-               AND status <> 'failed')::boolean;
+-- Counted for the number it went to: a shop's other number that wrote has its own welcome.
+SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE customer_id = @customer_id AND exhibition_id = @exhibition_id AND kind = 'greeting'
+               AND status <> 'failed' AND @number::text = ANY (to_numbers))::boolean;
 
 -- name: ListCustomerContacts :many
 SELECT k.*, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS staff_checked_by_name
@@ -285,6 +312,19 @@ UPDATE customer_contacts SET name = @name, role = @role, opted_out = @opted_out:
     staff_checked_at = CASE WHEN NOT @staff_checked::boolean THEN NULL
                             WHEN staff_checked_at IS NOT NULL THEN staff_checked_at ELSE now() END
 WHERE id = @id AND customer_id = @customer_id RETURNING *;
+
+-- name: SetContactOptOut :exec
+UPDATE customer_contacts SET opted_out = @opt_out::boolean WHERE id = @id;
+
+-- name: SetContactName :exec
+UPDATE customer_contacts SET name = @name WHERE id = @id;
+
+-- name: SplitSavedNumber :one
+-- The country code and mobile of a full number as staff saved it, for codes the portal cannot split itself.
+SELECT country_code, mobile FROM customers WHERE country_code || mobile = @number::text
+UNION ALL
+SELECT country_code, mobile FROM customer_contacts WHERE country_code || mobile = @number::text
+LIMIT 1;
 
 -- name: DeleteCustomerContact :execrows
 DELETE FROM customer_contacts WHERE id = @id AND customer_id = @customer_id;
@@ -502,6 +542,14 @@ SELECT city, uses FROM (
 ) t
 ORDER BY uses DESC, city
 LIMIT sqlc.arg(lim);
+
+-- name: SetCustomerChatField :one
+-- One answer from the WhatsApp chat: only the field asked for changes.
+UPDATE customers SET
+    name = CASE WHEN @field::text = 'name' THEN @value::text ELSE name END,
+    shop_name = CASE WHEN @field::text = 'shop' THEN @value::text ELSE shop_name END,
+    city = CASE WHEN @field::text = 'city' THEN @value::text ELSE city END
+WHERE id = @id RETURNING *;
 
 -- name: AddOrderPhoto :exec
 INSERT INTO exhibition_order_photos (key, media_type, exhibition_id, created_by) VALUES ($1, $2, $3, $4);

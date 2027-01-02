@@ -25,6 +25,8 @@ var moduleRoutes = []struct{ prefix, module string }{
 	{"/api/v1/stall-assets", service.ModuleExhibitions},
 	{"/api/v1/stall/", service.ModuleExhibitions},
 	{"/api/v1/whatsapp/", service.ModuleExhibitions},
+	{"/api/v1/chatbot", service.ModuleChatbot},
+	{"/api/v1/public/whatsapp", service.ModuleChatbot},
 	{"/api/v1/public/visit", service.ModuleExhibitions},
 	{"/api/v1/public/pick", service.ModuleExhibitions},
 }

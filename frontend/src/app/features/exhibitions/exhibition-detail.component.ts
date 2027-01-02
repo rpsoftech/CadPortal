@@ -206,6 +206,11 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
                     <tr>
                       <td data-label="Name">
                         <a [routerLink]="['/customers', v.id]">{{ v.name }}</a>
+                        @if (v.details_missing) {
+                          <span class="missing" title="Fill the rest from the visiting card"
+                            >· details missing</span
+                          >
+                        }
                       </td>
                       <td data-label="Mobile" class="mono">{{ fmt(v.mobile, v.country_code) }}</td>
                       <td data-label="City / shop">
@@ -264,6 +269,10 @@ import { ExhibitionDialogComponent } from './exhibition-dialog.component';
     </div>
   `,
   styles: `
+    .missing {
+      color: var(--mat-sys-error);
+      font-size: 0.85em;
+    }
     .head h1 {
       margin: 0;
     }

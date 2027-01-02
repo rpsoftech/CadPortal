@@ -21,6 +21,7 @@ const (
 	ModuleOrders      = "orders"      // production orders, their ZIPs and CSV
 	ModuleCosting     = "costing"     // saved costing sheets
 	ModuleExhibitions = "exhibitions" // exhibitions, stall orders, customers, design links, WhatsApp sends
+	ModuleChatbot     = "chatbot"     // the WhatsApp chat bot: its screens, webhooks and timed messages
 )
 
 // Modules lists the modules that can be turned off, with their names on screen.
@@ -28,6 +29,7 @@ var Modules = []ModuleInfo{
 	{Key: ModuleOrders, Label: "Orders"},
 	{Key: ModuleCosting, Label: "Costing sheets"},
 	{Key: ModuleExhibitions, Label: "Exhibitions and customers"},
+	{Key: ModuleChatbot, Label: "WhatsApp chat bot"},
 }
 
 type ModuleInfo struct {

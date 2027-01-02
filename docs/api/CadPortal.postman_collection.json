@@ -5064,7 +5064,7 @@
             "description": "A field left out stays as it is; an empty string clears it (falling back to the environment setting). The token is stored encrypted.\n\nResponses: 200: OK; 400: Invalid input",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {},\n  \"brand_color\": \"#37474f\",\n  \"brand_text_color\": \"#ffffff\",\n  \"order_prefix\": \"ORD-\",\n  \"exhibition_order_prefix\": \"EXO-\"\n}",
+              "raw": "{\n  \"whatsapp_api_url\": \"https://wa.example.com\",\n  \"whatsapp_api_version\": \"v1\",\n  \"whatsapp_api_token\": \"\",\n  \"public_base_url\": \"https://staging.example.com\",\n  \"otp_template\": \"\",\n  \"welcome_template\": \"\",\n  \"contact_name\": \"\",\n  \"contact_numbers\": \"\",\n  \"send_interval_seconds\": 1,\n  \"staff_otp_required\": false,\n  \"firm_name\": \"\",\n  \"firm_short_name\": \"\",\n  \"modules\": {},\n  \"brand_color\": \"#37474f\",\n  \"brand_text_color\": \"#ffffff\",\n  \"order_prefix\": \"ORD-\",\n  \"exhibition_order_prefix\": \"EXO-\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5847,6 +5847,52 @@
           "response": []
         },
         {
+          "name": "The exhibition's WhatsApp chat: its code, the chat QR's first message and its flow",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "chat"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Make the exhibition's chat flow from the standard one, switched off (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exhibitions/{{id}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "exhibitions",
+                "{{id}}",
+                "chat"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
           "name": "A visitor's design link (no login)",
           "request": {
             "method": "GET",
@@ -6012,6 +6058,549 @@
                 }
               }
             }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Chat bot",
+      "item": [
+        {
+          "name": "A message to the stall number (WhatsApp server, no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/whatsapp/incoming",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "whatsapp",
+                "incoming"
+              ],
+              "query": []
+            },
+            "description": "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored, no_number (only a lid, and no number known for it) or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message_id\": \"\",\n  \"from\": \"919876543210\",\n  \"to\": \"\",\n  \"name\": \"\",\n  \"text\": \"\",\n  \"lid\": \"123456789012345@lid\",\n  \"group_id\": \"\",\n  \"from_me\": false,\n  \"timestamp\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A message the stall number sent (WhatsApp server, no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/whatsapp/outgoing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "whatsapp",
+                "outgoing"
+              ],
+              "query": []
+            },
+            "description": "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over, ignored or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message_id\": \"\",\n  \"from\": \"919876543210\",\n  \"to\": \"\",\n  \"name\": \"\",\n  \"text\": \"\",\n  \"lid\": \"123456789012345@lid\",\n  \"group_id\": \"\",\n  \"from_me\": false,\n  \"timestamp\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The status of a message the bot sent (WhatsApp server, no login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/whatsapp/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "whatsapp",
+                "status"
+              ],
+              "query": []
+            },
+            "description": "message_id is the id the send answer gave. A status never goes back. A question read (or delivered, as its follow-up says) waits for its follow-up. handled: updated, follow_up or unknown.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message_id\": \"\",\n  \"status\": \"sent\",\n  \"timestamp\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "What the portal offers flows: fields, checks and actions (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "catalog"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "The bot's settings: webhook secret set (never shown), auto-reply, allowed API hosts, secret names, hand-off staff numbers (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "settings"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Change the bot's settings; a field left out stays (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "settings"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"secret\": \"\",\n  \"auto_reply_on\": false,\n  \"auto_reply_wait_seconds\": 1,\n  \"auto_reply_text\": \"\",\n  \"api_hosts\": [\n    \"\"\n  ],\n  \"handoff_numbers\": [\n    \"\"\n  ],\n  \"handoff_alert\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Save a secret an API step sends; an empty value removes it. Never shown again (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/secrets/{{name}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "secrets",
+                "{{name}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Every flow (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/flows",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "flows"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Make a flow; its steps are checked (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/flows",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "flows"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One flow (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/flows/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "flows",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Replace a flow (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/flows/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "flows",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a flow and its conversations (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/flows/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "flows",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 204: Removed; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "A flow's latest 100 conversations; ?status=paused for those waiting for a person (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/flows/{{id}}/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "flows",
+                "{{id}}",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "How many conversations reached each step and which way they went (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/flows/{{id}}/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "flows",
+                "{{id}}",
+                "stats"
+              ],
+              "query": [
+                {
+                  "key": "test",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Count the test numbers' conversations instead"
+                }
+              ]
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "The latest 100 conversations of every flow; ?status=paused for those waiting for a person (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
+          },
+          "response": []
+        },
+        {
+          "name": "Who wrote in the last 7 days while WhatsApp hides their phone number, so the bot cannot answer; gone once answered from the stall phone (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/hidden-senders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "hidden-senders"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK"
+          },
+          "response": []
+        },
+        {
+          "name": "One chat with its messages, oldest first: from visitor, bot or staff (typed on the stall phone); a bot message's delivery is empty while it waits, then failed, sent, delivered or read (admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/conversations/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "conversations",
+                "{{id}}"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input; 404: Not found"
+          },
+          "response": []
+        },
+        {
+          "name": "Give a chat with staff back to the bot (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/chatbot/conversations/{{id}}/hand-back",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chatbot",
+                "conversations",
+                "{{id}}",
+                "hand-back"
+              ],
+              "query": []
+            },
+            "description": "Responses: 200: OK; 400: Invalid input"
           },
           "response": []
         }

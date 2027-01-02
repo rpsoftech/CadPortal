@@ -14,6 +14,7 @@ const stallRoles = roleGuard('admin', 'designer', 'reception');
 const ordersOn = moduleGuard('orders');
 const costingOn = moduleGuard('costing');
 const exhibitionsOn = moduleGuard('exhibitions');
+const chatbotOn = moduleGuard('chatbot');
 
 export const routes: Routes = [
   {
@@ -222,6 +223,20 @@ export const routes: Routes = [
         canActivate: [roleGuard('admin'), exhibitionsOn],
         loadComponent: () =>
           import('./features/whatsapp/bulk-message.component').then((m) => m.BulkMessageComponent),
+      },
+      {
+        path: 'chatbot',
+        title: 'Chat bot',
+        canActivate: [roleGuard('admin'), chatbotOn],
+        loadComponent: () =>
+          import('./chatbot/chatbot-page.component').then((m) => m.ChatbotPageComponent),
+      },
+      {
+        path: 'chatbot/flows/:id',
+        title: 'Chat flow',
+        canActivate: [roleGuard('admin'), chatbotOn],
+        loadComponent: () =>
+          import('./chatbot/flow-editor.component').then((m) => m.FlowEditorComponent),
       },
       {
         path: 'settings',

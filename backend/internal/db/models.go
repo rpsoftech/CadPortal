@@ -562,6 +562,8 @@ type WhatsappMessage struct {
 	Error             string             `json:"error"`
 	SentBy            pgtype.Int8        `json:"sent_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	WaMessageID       string             `json:"wa_message_id"`
+	ExhibitionID      pgtype.Int8        `json:"exhibition_id"`
 }
 
 type WhatsappOutbox struct {
@@ -580,4 +582,6 @@ type WhatsappOutbox struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	SentAt       pgtype.Timestamptz `json:"sent_at"`
 	Batch        string             `json:"batch"`
+	BotRef       string             `json:"bot_ref"`
+	MediaUrls    []string           `json:"media_urls"`
 }

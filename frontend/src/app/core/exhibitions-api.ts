@@ -83,7 +83,7 @@ export interface Customer {
   customer_type: CustomerType;
   gst_number: string;
   whatsapp_consent: boolean;
-  source: 'staff' | 'visitor_form' | 'import';
+  source: 'staff' | 'visitor_form' | 'import' | 'whatsapp';
   /** When the number was last proven with a WhatsApp code; null when never. */
   whatsapp_verified_at: string | null;
   whatsapp_opt_out: boolean;
@@ -174,7 +174,7 @@ export interface CustomerInput {
 export interface Visitor {
   visit_id: number;
   interest: '' | 'interested' | 'not_interested';
-  visit_source: 'staff' | 'visitor_form';
+  visit_source: 'staff' | 'visitor_form' | 'whatsapp';
   first_seen_at: string;
   last_seen_at: string;
   id: number;
@@ -187,6 +187,8 @@ export interface Visitor {
   whatsapp_consent: boolean;
   /** A visiting card photo is saved. */
   has_card_photo: boolean;
+  /** Name, shop or city is still empty (a WhatsApp chat stopped halfway): staff fill it from the card. */
+  details_missing: boolean;
   orders: number;
 }
 
@@ -400,6 +402,15 @@ export interface ExhibitionMessages {
   preview_otp: string;
   preview_welcome: string;
   placeholders: Placeholder[];
+}
+
+/** An exhibition's WhatsApp chat: the code its chat QR carries, the message it pre-types, its bot flow. */
+export interface ExhibitionChat {
+  code: string;
+  hello: string;
+  flow_id: number;
+  on: boolean;
+  bot_on: boolean;
 }
 
 export interface TopDesign {
@@ -754,6 +765,14 @@ export class ExhibitionsApi {
   exhibitionMessages(id: number): Observable<ExhibitionMessages> {
     return this.http.get<ExhibitionMessages>(`${BASE}/exhibitions/${id}/messages`);
   }
+  exhibitionChat(id: number): Observable<ExhibitionChat> {
+    return this.http.get<ExhibitionChat>(`/api/v1/exhibitions/${id}/chat`);
+  }
+
+  makeExhibitionChat(id: number): Observable<ExhibitionChat> {
+    return this.http.post<ExhibitionChat>(`/api/v1/exhibitions/${id}/chat`, {});
+  }
+
   updateExhibitionMessages(
     id: number,
     body: Pick<

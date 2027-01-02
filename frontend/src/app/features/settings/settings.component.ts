@@ -8,6 +8,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { toApiError } from '../../core/errors';
@@ -35,6 +36,8 @@ export interface PortalSettings {
   built_in: { otp_template: string; welcome_template: string };
   placeholders: { tag: string; meaning: string; example: string }[];
   whatsapp_api_url: string;
+  /** v1 answers true or false per number; v2 answers the message id, which read follow-ups need. */
+  whatsapp_api_version: 'v1' | 'v2';
   whatsapp_token_set: boolean;
   whatsapp_token_last4: string;
   public_base_url: string;
@@ -66,6 +69,7 @@ export interface PortalSettings {
     MatFormFieldModule,
     MatInputModule,
     MatProgressBarModule,
+    MatSelectModule,
   ],
   template: `
     <div class="page narrow">
@@ -132,7 +136,7 @@ export interface PortalSettings {
           }
 
           <h2>WhatsApp</h2>
-          <p class="muted">Order slips go through your WhatsApp HTTP API 2 server.</p>
+          <p class="muted">Order slips and chat bot messages go through your WhatsApp server.</p>
           <mat-form-field appearance="outline">
             <mat-label>WhatsApp server address</mat-label>
             <input
@@ -142,6 +146,17 @@ export interface PortalSettings {
               autocomplete="off"
             />
             <mat-hint>The server's address; with or without /v1 at the end</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>WhatsApp server API version</mat-label>
+            <mat-select [formControl]="waVersion">
+              <mat-option value="v1">v1: answers sent or not sent</mat-option>
+              <mat-option value="v2">v2: answers the message id</mat-option>
+            </mat-select>
+            <mat-hint>
+              v2 needs the newer WhatsApp server. The chat bot's follow-up when a question is read
+              but not answered works only with v2.
+            </mat-hint>
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>WhatsApp token</mat-label>
@@ -385,6 +400,7 @@ export class SettingsComponent {
   protected readonly pictures = signal<Brand | null>(null);
   protected readonly error = signal('');
   protected readonly waUrl = new FormControl('', { nonNullable: true });
+  protected readonly waVersion = new FormControl<'v1' | 'v2'>('v1', { nonNullable: true });
   protected readonly waToken = new FormControl('', { nonNullable: true });
   protected readonly baseUrl = new FormControl('', { nonNullable: true });
   protected readonly otp = new FormControl('', { nonNullable: true });
@@ -429,6 +445,7 @@ export class SettingsComponent {
 
   private fill(s: PortalSettings): void {
     this.waUrl.setValue(s.whatsapp_api_url);
+    this.waVersion.setValue(s.whatsapp_api_version || 'v1');
     this.baseUrl.setValue(s.public_base_url);
     this.waToken.setValue('');
     this.otp.setValue(s.otp_template);
@@ -495,6 +512,7 @@ export class SettingsComponent {
       order_prefix: this.orderPrefix.value.trim(),
       exhibition_order_prefix: this.exOrderPrefix.value.trim(),
       whatsapp_api_url: this.waUrl.value.trim(),
+      whatsapp_api_version: this.waVersion.value,
       public_base_url: this.baseUrl.value.trim(),
       otp_template: this.otp.value,
       welcome_template: this.welcome.value,

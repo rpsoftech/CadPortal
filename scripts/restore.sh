@@ -5,8 +5,9 @@
 #   scripts/restore.sh backups/cad_portal-20260101-020000.dump --yes    # no prompt
 #
 # The API is stopped during the restore (so nothing writes while tables are rebuilt) and
-# started again afterwards if it was running. The restore is one transaction: if it fails,
-# the database is left exactly as it was.
+# started again afterwards if it was running. The dump goes into a spare, empty database that takes the
+# place of the old one only once it is complete: if it fails, the database is left exactly as it was. So a
+# dump from before a migration works too. There must be disk space for both for a moment.
 #
 # Environment (all optional): COMPOSE_FILE, DB_NAME, as for backup.sh.
 set -euo pipefail
@@ -43,7 +44,27 @@ if dc ps --status running --services | grep -qx api; then
 fi
 
 status=0
-in_db 'pg_restore --clean --if-exists --no-owner --single-transaction -U "$POSTGRES_USER" -d "$TARGET_DB"' <"$file" || status=$?
+# The spare database: <name>_restore_new, and for a moment the old one as <name>_restore_old.
+drop_spares() { in_db 'dropdb --if-exists --force -U "$POSTGRES_USER" "${TARGET_DB}_restore_'"$1"'" 2>/dev/null' </dev/null; }
+{
+  drop_spares new && drop_spares old &&
+    in_db 'createdb -T template0 -U "$POSTGRES_USER" "${TARGET_DB}_restore_new"' </dev/null &&
+    in_db 'pg_restore --no-owner --single-transaction -U "$POSTGRES_USER" -d "${TARGET_DB}_restore_new"' <"$file" &&
+    in_db 'psql -q -v ON_ERROR_STOP=1 -v db="$TARGET_DB" -U "$POSTGRES_USER" -d template1 -o /dev/null' <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :'db';
+\set new :db _restore_new
+\set old :db _restore_old
+BEGIN;
+ALTER DATABASE :"db" RENAME TO :"old";
+ALTER DATABASE :"new" RENAME TO :"db";
+COMMIT;
+SQL
+} || status=$?
+if [ "$status" -eq 0 ]; then
+  drop_spares old || echo "restored, but could not delete the old copy, ${target}_restore_old" >&2
+else
+  drop_spares new || true
+fi
 
 if [ -n "$api_was_running" ]; then
   dc start api

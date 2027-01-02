@@ -165,6 +165,10 @@ func (s *Service) UpdateExhibition(ctx context.Context, id int64, in ExhibitionI
 	if err != nil {
 		return ExhibitionView{}, mapErr(err)
 	}
+	// The exhibition's WhatsApp chat answers on its dates, so new dates move the chat too.
+	if err := s.syncChatWindow(ctx, e); err != nil {
+		return ExhibitionView{}, err
+	}
 	return s.GetExhibition(ctx, e.ID)
 }
 

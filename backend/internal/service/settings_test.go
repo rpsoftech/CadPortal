@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/rpsoftech/cad-portal/backend/internal/whatsapp"
 )
 
 func strp(s string) *string { return &s }
@@ -74,5 +76,29 @@ func TestStallDesignsShowGrossOnly(t *testing.T) {
 	out, err := s.StallDesigns(ctx, "lr-stall", 5)
 	if err != nil || len(out) != 1 || out[0].Size != "7" || len(out[0].Weights) == 0 || out[0].Weights[0].Metal != "22KY" || out[0].Weights[0].GrossG != "3.550" {
 		t.Fatalf("stall designs = %+v, %v", out, err)
+	}
+}
+
+func TestWhatsAppAPIVersion(t *testing.T) {
+	s := newTestService(t)
+	s.SettingsKey = []byte("test-jwt-secret-0123456789abcdef")
+	ctx := context.Background()
+	v, err := s.GetSettings(ctx)
+	if err != nil || v.WhatsAppVersion != "v1" {
+		t.Fatalf("default = %q, %v", v.WhatsAppVersion, err)
+	}
+	if _, err := s.UpdateSettings(ctx, SettingsInput{WhatsAppVersion: strp("v3")}, 0); !errors.Is(err, ErrInvalid) {
+		t.Errorf("v3: %v", err)
+	}
+	v, err = s.UpdateSettings(ctx, SettingsInput{WhatsAppURL: strp("https://wa.example.com/v2"), WhatsAppToken: strp("tok-1234")}, 0)
+	if err != nil || v.WhatsAppVersion != "v2" || v.WhatsAppURL != "https://wa.example.com" {
+		t.Fatalf("address with /v2 = %+v, %v", v, err)
+	}
+	c, ok := s.whatsApp(ctx).(*whatsapp.Client)
+	if !ok || c.Version != "v2" {
+		t.Fatalf("sender = %#v", s.whatsApp(ctx))
+	}
+	if v, _ := s.UpdateSettings(ctx, SettingsInput{WhatsAppVersion: strp(" V1 ")}, 0); v.WhatsAppVersion != "v1" {
+		t.Errorf("back to v1 = %q", v.WhatsAppVersion)
 	}
 }

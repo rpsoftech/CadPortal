@@ -1,0 +1,505 @@
+<div class="page">
+  <p><a routerLink="/chatbot">← Chat bot</a></p>
+  @if (loaded.isLoading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading the flow" />
+  }
+  @if (loaded.error()) {
+    <p class="error-box" role="alert">
+      The flow could not be loaded.
+      <button matButton type="button" (click)="loaded.reload()">Try again</button>
+    </p>
+  }
+  @if (draft(); as d) {
+    <h1>{{ d.name }}</h1>
+    @if (d.key) {
+      <p class="muted small">Belongs to {{ d.key }}.</p>
+    }
+
+    <h2>When it runs</h2>
+    <div class="grid">
+      <mat-form-field appearance="outline">
+        <mat-label>Name</mat-label>
+        <input matInput [(ngModel)]="d.name" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Code in the first message</mat-label>
+        <input matInput [(ngModel)]="d.trigger_code" placeholder="EXH4" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Or a pattern (regular expression)</mat-label>
+        <input matInput [(ngModel)]="d.trigger_pattern" placeholder="(?i)^photos" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>First day</mat-label>
+        <input matInput type="date" [(ngModel)]="d.starts_on" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Last day</mat-label>
+        <input matInput type="date" [(ngModel)]="d.ends_on" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Extra days after the last</mat-label>
+        <input matInput type="number" min="0" max="30" [(ngModel)]="d.extra_days" />
+      </mat-form-field>
+    </div>
+    <p class="muted small">
+      Whole days in {{ d.tz }}: 00:00 on the first day to 23:59 on the last, plus the extra days. No
+      dates: every day.
+    </p>
+    <mat-checkbox [(ngModel)]="d.on">On (answers everyone)</mat-checkbox>
+    <mat-form-field appearance="outline" class="full">
+      <mat-label>Test numbers (run it while it is off)</mat-label>
+      <input matInput [(ngModel)]="testNumbers" placeholder="919876543210" />
+    </mat-form-field>
+
+    <h2>Whole chat</h2>
+    <div class="grid">
+      <mat-form-field appearance="outline">
+        <mat-label>Hand to a person when they write (pattern)</mat-label>
+        <input
+          matInput
+          [(ngModel)]="d.graph.settings.handoff_pattern"
+          placeholder="(?i)talk to a person"
+        />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Then tell them</mat-label>
+        <input matInput [(ngModel)]="d.graph.settings.handoff_text" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Quiet for (seconds), then nudge once</mat-label>
+        <input matInput type="number" min="0" [(ngModel)]="d.graph.settings.idle_seconds" />
+        <mat-hint>0: off. After the same time again, the chat ends.</mat-hint>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Nudge</mat-label>
+        <input matInput [(ngModel)]="d.graph.settings.idle_nudge" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Last line when it ends (optional)</mat-label>
+        <input matInput [(ngModel)]="d.graph.settings.idle_end_text" />
+      </mat-form-field>
+    </div>
+
+    <h2>Steps</h2>
+    <p class="muted small">
+      Texts can hold {{ '{' }}answer.name{{ '}' }}, {{ '{' }}var.name{{ '}' }},
+      {{ '{' }}contact.city{{ '}' }} and the portal's own tags, such as {{ '{' }}customer_name{{
+        '}'
+      }}
+      and {{ '{' }}exhibition_name{{ '}' }}. Counts show how many chats reached each step and which
+      way they went.
+    </p>
+    <div class="row wrap" role="group" aria-label="How to show the steps">
+      <button
+        [matButton]="view() === 'canvas' ? 'tonal' : 'text'"
+        type="button"
+        [attr.aria-pressed]="view() === 'canvas'"
+        (click)="view.set('canvas')"
+      >
+        Canvas
+      </button>
+      <button
+        [matButton]="view() === 'list' ? 'tonal' : 'text'"
+        type="button"
+        [attr.aria-pressed]="view() === 'list'"
+        (click)="view.set('list')"
+      >
+        List
+      </button>
+    </div>
+    @if (view() === 'canvas' && canvasGraph(); as cg) {
+      <p class="muted small">
+        Drag a step by its heading to move it. Drag from a dot to a step to link that way out. Click
+        a step to edit it below. With the keyboard: Tab to a step, Enter to edit it, arrow keys to
+        move it.
+      </p>
+      <mat-checkbox [checked]="testCounts()" (change)="testCounts.set($event.checked)">
+        Count the test numbers' chats instead
+      </mat-checkbox>
+      <app-flow-canvas
+        [graph]="cg"
+        [catalog]="cat()"
+        [counts]="counts()"
+        [selected]="selected() || cg.start"
+        (moved)="moveNode($event)"
+        (picked)="selected.set($event)"
+        (linked)="link($event)"
+      />
+    }
+    @for (n of shown(d.graph); track n.id) {
+      <div
+        class="step"
+        [class.start]="d.graph.start === n.id"
+        (input)="touch()"
+        (focusout)="touch()"
+      >
+        <div class="step-head">
+          <span class="kind">{{ labels[n.type] }}</span>
+          <mat-form-field appearance="outline">
+            <mat-label>Step id</mat-label>
+            <input matInput [ngModel]="n.id" (change)="rename(n, $any($event.target))" />
+          </mat-form-field>
+          @if (d.graph.start === n.id) {
+            <span class="note">First step</span>
+          } @else {
+            <button matButton type="button" (click)="makeStart(n)">Make it the first step</button>
+          }
+          @if (counts().get(n.id); as c) {
+            <span class="count">
+              reached {{ c.reached }} ·
+              @for (b of c.branches | keyvalue; track b.key) {
+                {{ b.key }} {{ b.value }}{{ $last ? '' : ', ' }}
+              }
+            </span>
+          }
+          <span class="spacer"></span>
+          <button matButton type="button" (click)="remove(n)">Remove</button>
+        </div>
+
+        @switch (n.type) {
+          @case ('message') {
+            <mat-form-field appearance="outline" class="full">
+              <mat-label>Message</mat-label>
+              <textarea matInput rows="2" [(ngModel)]="n.text"></textarea>
+            </mat-form-field>
+          }
+          @case ('question') {
+            <mat-form-field appearance="outline" class="full">
+              <mat-label>Question</mat-label>
+              <textarea matInput rows="2" [(ngModel)]="n.text"></textarea>
+            </mat-form-field>
+            <div class="grid">
+              <mat-form-field appearance="outline">
+                <mat-label>Keep the answer as answer.…</mat-label>
+                <input matInput [(ngModel)]="n.var" [placeholder]="n.id" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Save it into</mat-label>
+                <mat-select [ngModel]="n.save_to" (ngModelChange)="setSaveTo(n, $event)">
+                  <mat-option [value]="undefined">Nowhere</mat-option>
+                  @for (f of cat()?.fields ?? []; track f.key) {
+                    <mat-option [value]="f.key">{{ f.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Time limit (seconds, 0 none)</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="0"
+                  [(ngModel)]="n.timeout_seconds"
+                  (change)="tidy(n)"
+                />
+              </mat-form-field>
+            </div>
+            @if (n.save_to) {
+              <mat-checkbox [(ngModel)]="n.skip_if_known"
+                >Skip when the portal already has it</mat-checkbox
+              >
+            }
+            <div class="sub">
+              <mat-checkbox [ngModel]="!!n.validate" (ngModelChange)="toggleValidate(n, $event)">
+                Check the answer with a pattern
+              </mat-checkbox>
+              @if (n.validate; as v) {
+                <div class="grid">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Pattern (regular expression)</mat-label>
+                    <input matInput [(ngModel)]="v.pattern" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Said on a wrong answer</mat-label>
+                    <input matInput [(ngModel)]="v.error" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Tries before "invalid"</mat-label>
+                    <input matInput type="number" min="1" max="5" [(ngModel)]="v.tries" />
+                  </mat-form-field>
+                </div>
+              }
+            </div>
+            <div class="sub">
+              <div class="row wrap">
+                <span>Choices</span>
+                <button matButton type="button" (click)="addOption(n)">Add a choice</button>
+                @if ((n.options ?? []).length) {
+                  <mat-checkbox [(ngModel)]="n.buttons"
+                    >As buttons where WhatsApp allows</mat-checkbox
+                  >
+                }
+              </div>
+              @for (o of n.options ?? []; track $index; let i = $index) {
+                <div class="row wrap">
+                  <span>{{ i + 1 }}.</span>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Label</mat-label>
+                    <input matInput [(ngModel)]="o.label" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Id</mat-label>
+                    <input
+                      matInput
+                      [ngModel]="o.id"
+                      (change)="renameWay(n, o, $any($event.target))"
+                    />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Also matches (pattern)</mat-label>
+                    <input matInput [(ngModel)]="o.match" />
+                  </mat-form-field>
+                  <button matButton type="button" (click)="removeAt(n, n.options, i)">
+                    Remove
+                  </button>
+                </div>
+              }
+            </div>
+            <div class="sub">
+              <mat-checkbox [ngModel]="!!n.follow_up" (ngModelChange)="toggleFollowUp(n, $event)">
+                Follow up once if they don't answer
+              </mat-checkbox>
+              @if (n.follow_up; as f) {
+                <div class="grid">
+                  <mat-form-field appearance="outline">
+                    <mat-label>After the question is</mat-label>
+                    <mat-select [(ngModel)]="f.after">
+                      <mat-option value="read">read</mat-option>
+                      <mat-option value="delivered">delivered</mat-option>
+                      <mat-option value="sent">sent</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Wait (seconds)</mat-label>
+                    <input matInput type="number" min="60" [(ngModel)]="f.wait_seconds" />
+                    <mat-hint>1200 is 20 minutes, 3600 an hour, 86400 a day</mat-hint>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Follow-up</mat-label>
+                    <input matInput [(ngModel)]="f.text" />
+                  </mat-form-field>
+                </div>
+              }
+            </div>
+          }
+          @case ('condition') {
+            @for (r of n.rules ?? []; track $index; let i = $index) {
+              <div class="row wrap">
+                <mat-form-field appearance="outline">
+                  <mat-label>Rule id</mat-label>
+                  <input
+                    matInput
+                    [ngModel]="r.id"
+                    (change)="renameWay(n, r, $any($event.target))"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Value</mat-label>
+                  <input
+                    matInput
+                    [(ngModel)]="r.var"
+                    placeholder="text, answer.x, var.x, contact.city"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Test</mat-label>
+                  <mat-select [(ngModel)]="r.op">
+                    <mat-option value="equals">equals</mat-option>
+                    <mat-option value="not_equals">is not</mat-option>
+                    <mat-option value="contains">contains</mat-option>
+                    <mat-option value="regex">matches pattern</mat-option>
+                    <mat-option value="empty">is empty</mat-option>
+                    <mat-option value="not_empty">is not empty</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                @if (r.op !== 'empty' && r.op !== 'not_empty') {
+                  <mat-form-field appearance="outline">
+                    <mat-label>Against</mat-label>
+                    <input matInput [(ngModel)]="r.value" />
+                  </mat-form-field>
+                }
+                <button matButton type="button" (click)="removeAt(n, n.rules, i)">Remove</button>
+              </div>
+            }
+            <button matButton type="button" (click)="addRule(n)">Add a rule</button>
+            <p class="muted small">The first rule that holds takes its own link; none: "else".</p>
+          }
+          @case ('check') {
+            <mat-form-field appearance="outline">
+              <mat-label>Check</mat-label>
+              <mat-select [(ngModel)]="n.call" (ngModelChange)="tidy(n)">
+                @for (c of cat()?.checks ?? []; track c.key) {
+                  <mat-option [value]="c.key">{{ c.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+          @case ('action') {
+            <mat-form-field appearance="outline" class="full">
+              <mat-label>Action</mat-label>
+              <mat-select [(ngModel)]="n.call" (ngModelChange)="tidy(n)">
+                @for (c of cat()?.actions ?? []; track c.key) {
+                  <mat-option [value]="c.key">{{ c.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+          @case ('api') {
+            @if (n.api; as a) {
+              <div class="grid">
+                <mat-form-field appearance="outline">
+                  <mat-label>Method</mat-label>
+                  <mat-select [ngModel]="a.method" (ngModelChange)="setMethod(a, $event)">
+                    <mat-option value="GET">GET</mat-option>
+                    <mat-option value="POST">POST</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Header for the secret</mat-label>
+                  <input matInput [(ngModel)]="a.header" placeholder="X-Api-Key" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Secret's name</mat-label>
+                  <input matInput [(ngModel)]="a.secret" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Time limit (seconds, 1 to 10)</mat-label>
+                  <input matInput type="number" min="1" max="10" [(ngModel)]="a.timeout_seconds" />
+                </mat-form-field>
+              </div>
+              <mat-form-field appearance="outline" class="full">
+                <mat-label>Address</mat-label>
+                <input
+                  matInput
+                  [(ngModel)]="a.url"
+                  placeholder="https://api.example.com/photos?cat={answer.category}&page={var.page}"
+                />
+                <mat-hint
+                  >Only hosts on the bot's allowed list. Tags are filled in, escaped.</mat-hint
+                >
+              </mat-form-field>
+              @if (a.method === 'POST') {
+                <mat-form-field appearance="outline" class="full">
+                  <mat-label>Body (JSON)</mat-label>
+                  <textarea matInput rows="3" [(ngModel)]="a.body"></textarea>
+                </mat-form-field>
+              }
+              <div class="sub">
+                <span>Keep from the answer</span>
+                @for (m of a.map ?? []; track $index; let i = $index) {
+                  <div class="row wrap">
+                    <mat-form-field appearance="outline">
+                      <mat-label>As var.…</mat-label>
+                      <input matInput [(ngModel)]="m.var" />
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Path</mat-label>
+                      <input matInput [(ngModel)]="m.path" placeholder="data.items[*].url" />
+                      <mat-hint>Empty keeps the whole answer</mat-hint>
+                    </mat-form-field>
+                    <button matButton type="button" (click)="removeAt(n, a.map, i)">Remove</button>
+                  </div>
+                }
+                <button matButton type="button" (click)="addMap(n)">Keep another value</button>
+              </div>
+            }
+          }
+          @case ('media') {
+            @if (n.media; as m) {
+              <div class="grid">
+                <mat-form-field appearance="outline">
+                  <mat-label>Pictures in</mat-label>
+                  <input matInput [(ngModel)]="m.list" placeholder="var.photos" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Caption with the first</mat-label>
+                  <input matInput [(ngModel)]="m.caption" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Send at most (0: all, up to 30)</mat-label>
+                  <input matInput type="number" min="0" max="30" [(ngModel)]="m.max" />
+                </mat-form-field>
+              </div>
+            }
+          }
+          @case ('set') {
+            <div class="grid">
+              <mat-form-field appearance="outline">
+                <mat-label>Variable var.…</mat-label>
+                <input matInput [(ngModel)]="n.set_var" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>{{ n.add ? 'Add' : 'Value' }}</mat-label>
+                <input matInput [(ngModel)]="n.value" />
+              </mat-form-field>
+              <mat-checkbox [(ngModel)]="n.add">Add the number (a page counter)</mat-checkbox>
+            </div>
+          }
+          @case ('handoff') {
+            <mat-form-field appearance="outline" class="full">
+              <mat-label>Tell them (optional)</mat-label>
+              <input matInput [(ngModel)]="n.text" />
+            </mat-form-field>
+            <p class="muted small">The bot stays quiet in this chat until staff hand it back.</p>
+          }
+        }
+
+        @if (exitsOf(n).length) {
+          <div class="exits">
+            @for (w of exitsOf(n); track w) {
+              <mat-form-field appearance="outline">
+                <mat-label>{{ exitLabel(n, w) }} →</mat-label>
+                <mat-select [ngModel]="targetOf(n, w)" (ngModelChange)="point(n, w, $event)">
+                  <mat-option value="">Nowhere (the chat ends)</mat-option>
+                  @for (t of d.graph.nodes; track t.id) {
+                    @if (t.id !== n.id || n.type === 'set' || n.type === 'api') {
+                      <mat-option [value]="t.id">{{ t.id }} · {{ labels[t.type] }}</mat-option>
+                    }
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    <div class="row wrap">
+      <mat-form-field appearance="outline">
+        <mat-label>New step</mat-label>
+        <mat-select [(ngModel)]="addType">
+          @for (t of types; track t) {
+            <mat-option [value]="t">{{ labels[t] }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <button matButton type="button" (click)="add()">Add the step</button>
+      <span class="spacer"></span>
+      <button matButton type="button" (click)="openJson()">Edit as JSON</button>
+    </div>
+    @if (showJson()) {
+      <textarea class="json" [(ngModel)]="jsonText" aria-label="Flow as JSON"></textarea>
+      <div class="row">
+        <button matButton type="button" (click)="applyJson()">Use this JSON</button>
+        <button matButton type="button" (click)="showJson.set(false)">Close</button>
+      </div>
+    }
+
+    @if (busy()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Saving" />
+    }
+    @if (error()) {
+      <div class="error-box" role="alert">{{ error() }}</div>
+    }
+    <div class="row">
+      <button matButton="filled" type="button" (click)="save()" [disabled]="busy()">
+        Save the flow
+      </button>
+      <span class="spacer"></span>
+      <button matButton type="button" (click)="deleteFlow()">Remove the flow</button>
+    </div>
+
+    <h2>Chats</h2>
+    <app-bot-chats [flowId]="+id()" />
+  }
+</div>

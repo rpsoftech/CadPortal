@@ -1,9 +1,11 @@
-// Package whatsapp sends messages through the owner's WhatsApp HTTP API 2 server
-// (github.com/rpsoftech/whatsapp-http-api-2): POST <base>/v1/send_message and /v1/send_media_64,
-// authorised by the X-Api-Token header, with numbers as digits including the country code.
+// Package whatsapp sends messages through the owner's WhatsApp server: POST <base>/<version>/send_message,
+// /send_media_64 and /send_media_url, authorised by the X-Api-Token header, with numbers as digits
+// including the country code.
 //
-// That server drives a WhatsApp Web session (whatsmeow). It answers 200 with a map from number to
-// a result; a number that is not on WhatsApp, or a send that failed, maps to false.
+// That server drives a WhatsApp Web session (whatsmeow). It answers 200 with a map from number to a
+// result. Version v1 answers true or false; v2 (the newer server, rpsoftech/GolangServers) answers the
+// WhatsApp message id, or false when nothing was sent. The chat bot needs v2: a message status (sent,
+// delivered, read) names the message by its id.
 package whatsapp
 
 import (
@@ -21,17 +23,55 @@ import (
 
 // Client talks to one WhatsApp HTTP API 2 server with one token (one connected number).
 type Client struct {
-	BaseURL string // https://wa.example.com (without /v1)
+	BaseURL string // https://wa.example.com (without /v1 or /v2)
 	Token   string
+	Version string // v1 or v2; empty is v1
 	HTTP    *http.Client
 }
 
-// BaseURL cleans a server address: spaces, trailing slashes and a trailing /v1 go, because the
-// server's own Postman collection writes its address as http://host:port/v1 and the client adds
-// /v1 itself.
+// Versions are the server API versions the portal can call.
+var Versions = []string{"v1", "v2"}
+
+// CheckVersion cleans a version as typed ("V2", " v2 ") and reports whether the portal knows it.
+func CheckVersion(v string) (string, bool) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return "v1", true
+	}
+	for _, known := range Versions {
+		if v == known {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// WithVersion is a copy of the client that calls the given API version (v1 when it is not known).
+func (c *Client) WithVersion(v string) *Client {
+	out := *c
+	if v, ok := CheckVersion(v); ok {
+		out.Version = v
+	} else {
+		out.Version = "v1"
+	}
+	return &out
+}
+
+// path is the address of a send call for the client's API version.
+func (c *Client) path(call string) string {
+	v, ok := CheckVersion(c.Version)
+	if !ok {
+		v = "v1"
+	}
+	return "/" + v + "/" + call
+}
+
+// BaseURL cleans a server address: spaces, trailing slashes and a trailing /v1 or /v2 go, because the
+// server's own Postman collection writes its address as http://host:port/v1 and the client adds the
+// version itself.
 func BaseURL(raw string) string {
 	u := strings.TrimRight(strings.TrimSpace(raw), "/")
-	for strings.HasSuffix(strings.ToLower(u), "/v1") {
+	for strings.HasSuffix(strings.ToLower(u), "/v1") || strings.HasSuffix(strings.ToLower(u), "/v2") {
 		u = strings.TrimRight(u[:len(u)-3], "/")
 	}
 	return u
@@ -64,6 +104,10 @@ type mediaBody struct {
 
 // Results says, for each number a message went to, whether it was sent: nil means sent.
 type Results map[string]error
+
+// IDs holds, for each number a message was sent to, WhatsApp's id of that message, where the server's
+// answer gives one. The id lets a later status (delivered, read) be matched to the message.
+type IDs map[string]string
 
 // Digits makes one recipient the way the server wants it: the country code and number as digits
 // only, with no +, spaces, dashes or leading zeros ("+91 98765-43210" becomes "919876543210").
@@ -99,40 +143,111 @@ func recipients(to []string) ([]string, error) {
 
 // SendText sends one text message to every number in to, in one call to the server.
 func (c *Client) SendText(ctx context.Context, to []string, msg string) (Results, error) {
+	res, _, err := c.SendTextIDs(ctx, to, msg)
+	return res, err
+}
+
+// SendTextIDs is SendText that also gives each sent message's id.
+func (c *Client) SendTextIDs(ctx context.Context, to []string, msg string) (Results, IDs, error) {
 	nums, err := recipients(to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return c.post(ctx, "/v1/send_message", nums, textBody{To: nums, Msg: msg})
+	return c.post(ctx, c.path("send_message"), nums, textBody{To: nums, Msg: msg})
 }
 
 // SendDocument sends a file (the order slip PDF) with a caption to every number in to, in one call.
 func (c *Client) SendDocument(ctx context.Context, to []string, fileName string, data []byte, caption string) (Results, error) {
+	res, _, err := c.SendDocumentIDs(ctx, to, fileName, data, caption)
+	return res, err
+}
+
+// SendDocumentIDs is SendDocument that also gives each sent message's id.
+func (c *Client) SendDocumentIDs(ctx context.Context, to []string, fileName string, data []byte, caption string) (Results, IDs, error) {
 	nums, err := recipients(to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return c.post(ctx, "/v1/send_media_64", nums, mediaBody{
+	return c.post(ctx, c.path("send_media_64"), nums, mediaBody{
 		To: nums, Msg: caption, FileName: fileName, Base64: base64.StdEncoding.EncodeToString(data),
 	})
 }
 
+// SendMediaURLIDs sends one picture (or file) by its web address, with a caption, through the server's
+// send_media_url, and gives the sent message's id.
+func (c *Client) SendMediaURLIDs(ctx context.Context, to []string, fileURL, caption string) (Results, IDs, error) {
+	nums, err := recipients(to)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !strings.HasPrefix(fileURL, "https://") && !strings.HasPrefix(fileURL, "http://") {
+		return nil, nil, fmt.Errorf("%q is not a web address", fileURL)
+	}
+	return c.post(ctx, c.path("send_media_url"), nums, urlBody{To: nums, URL: fileURL, Msg: caption})
+}
+
+type urlBody struct {
+	To  []string `json:"to"`
+	URL string   `json:"url"`
+	Msg string   `json:"msg,omitempty"`
+}
+
+// receiptID finds a message id in one number's send receipt: a plain string, or an object with
+// message_id, messageId or id, or a key object holding id (as WhatsApp Web libraries answer).
+func receiptID(v any) string {
+	switch r := v.(type) {
+	case string:
+		return strings.TrimSpace(r)
+	case map[string]any:
+		for _, k := range []string{"message_id", "messageId", "id"} {
+			if id, ok := r[k].(string); ok && strings.TrimSpace(id) != "" {
+				return strings.TrimSpace(id)
+			}
+		}
+		if key, ok := r["key"].(map[string]any); ok {
+			if id, ok := key["id"].(string); ok {
+				return strings.TrimSpace(id)
+			}
+		}
+	}
+	return ""
+}
+
+// receiptError is the failure a send receipt names, or nil when it names none.
+func receiptError(v any) error {
+	r, ok := v.(map[string]any)
+	if !ok || len(r) == 0 {
+		return errors.New("the WhatsApp server's answer is not a send receipt")
+	}
+	why, _ := r["error"].(string)
+	if why = strings.TrimSpace(why); why == "" && r["error"] != nil && r["error"] != false && r["error"] != "" {
+		why = "the WhatsApp server could not send it"
+	}
+	if st, _ := r["status"].(string); why == "" && (strings.EqualFold(st, "failed") || strings.EqualFold(st, "error")) {
+		why = "the WhatsApp server could not send it"
+	}
+	if why == "" {
+		return nil
+	}
+	return errors.New(why)
+}
+
 // post sends the body and reads the server's answer: a map from number to false (not sent) or a
 // receipt. An error return means nothing is known to have been sent.
-func (c *Client) post(ctx context.Context, path string, nums []string, body any) (Results, error) {
+func (c *Client) post(ctx context.Context, path string, nums []string, body any) (Results, IDs, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Token", c.Token)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("WhatsApp server at %s unreachable: %w", c.BaseURL+path, scrub(err, c.Token))
+		return nil, nil, fmt.Errorf("WhatsApp server at %s unreachable: %w", c.BaseURL+path, scrub(err, c.Token))
 	}
 	defer resp.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
@@ -141,13 +256,14 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 		if resp.StatusCode == http.StatusNotFound && strings.Contains(string(payload), "can't find") {
 			hint = " (check the server address on the Settings screen)"
 		}
-		return nil, fmt.Errorf("WhatsApp server at %s answered %d: %s%s", c.BaseURL+path, resp.StatusCode, serverMessage(payload), hint)
+		return nil, nil, fmt.Errorf("WhatsApp server at %s answered %d: %s%s", c.BaseURL+path, resp.StatusCode, serverMessage(payload), hint)
 	}
 	var results map[string]any
 	if err := json.Unmarshal(payload, &results); err != nil {
-		return nil, fmt.Errorf("WhatsApp server at %s answered something unreadable: %s", c.BaseURL+path, serverMessage(payload))
+		return nil, nil, fmt.Errorf("WhatsApp server at %s answered something unreadable: %s", c.BaseURL+path, serverMessage(payload))
 	}
 	out := make(Results, len(nums))
+	ids := IDs{}
 	if ok, found := results["success"].(bool); found && len(results) == 1 { // a headless (fire and forget) answer
 		for _, n := range nums {
 			if !ok {
@@ -156,7 +272,7 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 				out[n] = nil
 			}
 		}
-		return out, nil
+		return out, ids, nil
 	}
 	for _, n := range nums {
 		switch v := results[n].(type) {
@@ -168,11 +284,25 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 			} else {
 				out[n] = ErrNotOnWhatsApp
 			}
+		case string:
+			if id := receiptID(v); id != "" {
+				out[n], ids[n] = nil, id
+			} else {
+				out[n] = fmt.Errorf("WhatsApp server gave an empty answer for %s", n)
+			}
 		default:
-			out[n] = nil // a send receipt object
+			// A send receipt object. {"id": "...", "status": "unconfirmed"} (version 2, WhatsApp did not answer
+			// in time) counts as sent: it may have gone out, and sending again could say it twice. So does a
+			// receipt whose id is not in a known place, as version 1 may give; one that names a failure does not.
+			if out[n] = receiptError(v); out[n] != nil {
+				continue
+			}
+			if id := receiptID(v); id != "" {
+				ids[n] = id
+			}
 		}
 	}
-	return out, nil
+	return out, ids, nil
 }
 
 // serverMessage picks the server's own error message out of its JSON, or a short piece of the body.

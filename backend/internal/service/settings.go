@@ -26,6 +26,7 @@ import (
 const (
 	settingWhatsAppURL   = "whatsapp_api_url"
 	settingWhatsAppToken = "whatsapp_api_token"
+	settingWhatsAppVer   = "whatsapp_api_version"
 	settingPublicBaseURL = "public_base_url"
 	settingOTPTemplate   = "otp_template"
 	settingWelcome       = "welcome_template"
@@ -40,7 +41,10 @@ type SettingsView struct {
 	WhatsAppURL       string `json:"whatsapp_api_url"`
 	WhatsAppTokenSet  bool   `json:"whatsapp_token_set"`
 	WhatsAppTokenLast string `json:"whatsapp_token_last4"`
-	PublicBaseURL     string `json:"public_base_url"`
+	// WhatsAppVersion is the server API version sends use: v1 (true or false per number) or v2 (the
+	// message id per number, which the chat bot's read follow-ups need).
+	WhatsAppVersion string `json:"whatsapp_api_version"`
+	PublicBaseURL   string `json:"public_base_url"`
 	// From the environment, shown so the admin knows what applies when a field is empty.
 	EnvWhatsApp      bool   `json:"env_whatsapp"`
 	EnvPublicBaseURL string `json:"env_public_base_url"`
@@ -73,9 +77,10 @@ type SettingsView struct {
 
 // SettingsInput changes settings. A nil field is left as it is; an empty string clears it.
 type SettingsInput struct {
-	WhatsAppURL   *string `json:"whatsapp_api_url"`
-	WhatsAppToken *string `json:"whatsapp_api_token"`
-	PublicBaseURL *string `json:"public_base_url"`
+	WhatsAppURL     *string `json:"whatsapp_api_url"`
+	WhatsAppToken   *string `json:"whatsapp_api_token"`
+	WhatsAppVersion *string `json:"whatsapp_api_version"`
+	PublicBaseURL   *string `json:"public_base_url"`
 
 	OTPTemplate         *string `json:"otp_template"`
 	WelcomeTemplate     *string `json:"welcome_template"`
@@ -98,7 +103,7 @@ type SettingsInput struct {
 }
 
 type settings struct {
-	waURL, waToken, baseURL                       string
+	waURL, waToken, waVersion, baseURL            string
 	otpTemplate, welcome, contactName, contactNum string
 	sendInterval                                  int // seconds; 0 means the default
 	staffOTP                                      bool
@@ -106,6 +111,14 @@ type settings struct {
 	modulesOff                                    []string
 	brandColor, brandText                         string
 	orderPrefix, exOrderPrefix                    string
+}
+
+// version is the WhatsApp server API version sends use; v1 until an admin picks v2.
+func (st settings) version() string {
+	if v, ok := whatsapp.CheckVersion(st.waVersion); ok {
+		return v
+	}
+	return "v1"
 }
 
 func (s *Service) loadSettings(ctx context.Context) (settings, error) {
@@ -133,6 +146,8 @@ func readSettings(ctx context.Context, q *db.Queries) (settings, error) {
 			st.waURL = r.Value
 		case settingWhatsAppToken:
 			st.waToken = r.Value
+		case settingWhatsAppVer:
+			st.waVersion = r.Value
 		case settingPublicBaseURL:
 			st.baseURL = r.Value
 		case settingOTPTemplate:
@@ -176,7 +191,7 @@ func (s *Service) GetSettings(ctx context.Context) (SettingsView, error) {
 		return SettingsView{}, mapErr(err)
 	}
 	v := SettingsView{
-		WhatsAppURL: st.waURL, WhatsAppTokenSet: st.waToken != "", PublicBaseURL: st.baseURL,
+		WhatsAppURL: st.waURL, WhatsAppTokenSet: st.waToken != "", WhatsAppVersion: st.version(), PublicBaseURL: st.baseURL,
 		EnvWhatsApp: s.WhatsApp != nil, EnvPublicBaseURL: s.AppBaseURL,
 		OTPTemplate: st.otpTemplate, WelcomeTemplate: st.welcome, ContactName: st.contactName,
 		ContactNumbers: st.contactNum, SendIntervalSeconds: st.interval(), StaffOTPRequired: st.staffOTP,
@@ -214,12 +229,27 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 		return q.UpsertSetting(ctx, db.UpsertSettingParams{Key: key, Value: value, UpdatedBy: by})
 	}
 	err := s.inTx(ctx, func(q *db.Queries) error {
+		if in.WhatsAppVersion != nil {
+			v, ok := whatsapp.CheckVersion(*in.WhatsAppVersion)
+			if !ok {
+				return invalid("the WhatsApp API version is v1 or v2")
+			}
+			if err := set(q, settingWhatsAppVer, v); err != nil {
+				return err
+			}
+		}
 		if in.WhatsAppURL != nil {
 			v, err := checkHTTPSURL("WhatsApp server address", *in.WhatsAppURL)
 			if err != nil {
 				return err
 			}
-			v = whatsapp.BaseURL(v) // the server adds /v1 itself
+			// An address typed with /v2 at its end picks version 2, unless a version is given as well.
+			if in.WhatsAppVersion == nil && strings.HasSuffix(strings.ToLower(v), "/v2") {
+				if err := set(q, settingWhatsAppVer, "v2"); err != nil {
+					return err
+				}
+			}
+			v = whatsapp.BaseURL(v) // the portal adds the version itself
 			if err := set(q, settingWhatsAppURL, v); err != nil {
 				return err
 			}
@@ -325,13 +355,18 @@ func (s *Service) UpdateSettings(ctx context.Context, in SettingsInput, uid int6
 // whatsApp is the sender to use now: the Settings screen's server and token when both are set,
 // otherwise the one from the environment (nil means sending is off).
 func (s *Service) whatsApp(ctx context.Context) WhatsAppSender {
-	if st, err := s.loadSettings(ctx); err == nil && st.waURL != "" && st.waToken != "" {
+	st, err := s.loadSettings(ctx)
+	if err == nil && st.waURL != "" && st.waToken != "" {
 		if c := whatsapp.New(st.waURL, st.waToken); c != nil {
-			return c
+			return c.WithVersion(st.version())
 		}
 	}
 	if s.WhatsApp == nil {
 		return nil
+	}
+	// The address and token from the environment take the version set on the Settings screen too.
+	if c, ok := s.WhatsApp.(*whatsapp.Client); ok && err == nil {
+		return c.WithVersion(st.version())
 	}
 	return s.WhatsApp
 }

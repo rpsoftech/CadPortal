@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/rpsoftech/cad-portal/backend/chatbot"
 	"github.com/rpsoftech/cad-portal/backend/internal/alert"
 	"github.com/rpsoftech/cad-portal/backend/internal/backup"
 	"github.com/rpsoftech/cad-portal/backend/internal/db"
@@ -164,6 +165,21 @@ func run() error {
 		log.Printf("password reset by email is on (SMTP host %s)", os.Getenv("SMTP_HOST"))
 	}
 	svc.SettingsKey = []byte(jwtSecret) // encrypts secrets kept on the Settings screen
+	// The WhatsApp chat bot module, with the portal as its host. Its secrets are kept with a key made from
+	// the same secret, and it does nothing until a webhook secret is set on its screen.
+	// It has a few database connections of its own, so a busy chat bot cannot take those of the rest of
+	// the portal. None is held while a flow waits on an outside API.
+	botCfg, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		return err
+	}
+	botCfg.MaxConns = 10
+	botPool, err := pgxpool.NewWithConfig(ctx, botCfg)
+	if err != nil {
+		return err
+	}
+	defer botPool.Close()
+	svc.Bot = &chatbot.Engine{Pool: botPool, Host: service.BotHost{S: svc}, Key: []byte(jwtSecret)}
 	// Exhibition order messages go through the owner's WhatsApp HTTP API 2 server; unset means off
 	// unless an admin sets it on the Settings screen.
 	if wa := whatsapp.New(os.Getenv("WHATSAPP_API_URL"), os.Getenv("WHATSAPP_API_TOKEN")); wa != nil {

@@ -45,6 +45,8 @@ tags:
   - name: Audit
   - name: Exhibitions
     description: Exhibitions, the customer list, the visitor form and exhibition orders (GGJS and later). Admin, designer and reception; production has no access. No prices anywhere.
+  - name: Chat bot
+    description: "The WhatsApp chat bot module (backend/chatbot): its own tables, flows built from steps, and the WhatsApp server's three webhooks. Its screens are admin only. Flow format: docs/whatsapp-webhook.md and backend/chatbot/flow.go."
 
 security:
   - bearerAuth: []
@@ -2779,6 +2781,7 @@ paths:
               type: object
               properties:
                 whatsapp_api_url: {type: string, example: "https://wa.example.com"}
+                whatsapp_api_version: {type: string, enum: [v1, v2], description: "v1 answers true or false per number; v2 answers the message id, which the chat bot's read follow-ups need"}
                 whatsapp_api_token: {type: string, writeOnly: true}
                 public_base_url: {type: string, example: "https://staging.example.com"}
                 otp_template: {type: string}
@@ -3161,6 +3164,281 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {otp_proof: {type: string, description: "Send with the form or the new customer; works once, for 30 minutes"}, known: {type: object, nullable: true, description: "Visitor form only: the details saved for this number", properties: {name: {type: string}, city: {type: string}, shop_name: {type: string}, customer_type: {type: string}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/public/whatsapp/incoming:
+    post:
+      tags: [Chat bot]
+      summary: "A message to the stall number (WhatsApp server, no login)"
+      description: "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored, no_number (only a lid, and no number known for it) or duplicate."
+      security: []
+      parameters: [{name: X-Webhook-Secret, in: header, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [message_id], properties: {message_id: {type: string, maxLength: 200}, from: {type: string, example: "919876543210"}, to: {type: string}, name: {type: string}, text: {type: string}, lid: {type: string, example: "123456789012345@lid", description: "WhatsApp's hidden id of the sender; enough by itself when the phone number is not known"}, group_id: {type: string, description: "The group it was written in; such a message is ignored"}, from_me: {type: boolean, description: "Sent by hand from the stall number; ignored here"}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, handled: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {description: "Missing or wrong secret"}
+        "429": {description: "Too many wrong secrets from this address"}
+        "503": {description: "No secret saved: the webhooks are off"}
+  /api/v1/public/whatsapp/outgoing:
+    post:
+      tags: [Chat bot]
+      summary: "A message the stall number sent (WhatsApp server, no login)"
+      description: "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over, ignored or duplicate."
+      security: []
+      parameters: [{name: X-Webhook-Secret, in: header, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [message_id], properties: {message_id: {type: string, maxLength: 200}, from: {type: string, example: "919876543210"}, to: {type: string}, name: {type: string}, text: {type: string}, lid: {type: string, example: "123456789012345@lid", description: "WhatsApp's hidden id of the receiver; enough by itself when the phone number is not known"}, group_id: {type: string, description: "The group it was written in; such a message is ignored"}, from_me: {type: boolean, description: "Sent by hand from the stall number"}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, handled: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {description: "Missing or wrong secret"}
+        "429": {description: "Too many wrong secrets from this address"}
+        "503": {description: "No secret saved: the webhooks are off"}
+  /api/v1/public/whatsapp/status:
+    post:
+      tags: [Chat bot]
+      summary: "The status of a message the bot sent (WhatsApp server, no login)"
+      description: "message_id is the id the send answer gave. A status never goes back. A question read (or delivered, as its follow-up says) waits for its follow-up. handled: updated, follow_up or unknown."
+      security: []
+      parameters: [{name: X-Webhook-Secret, in: header, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [message_id, status], properties: {message_id: {type: string}, status: {type: string, enum: [sent, delivered, read]}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, handled: {type: string}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {description: "Missing or wrong secret"}
+        "429": {description: "Too many wrong secrets from this address"}
+        "503": {description: "No secret saved: the webhooks are off"}
+  /api/v1/chatbot/catalog:
+    get:
+      tags: [Chat bot]
+      summary: "What the portal offers flows: fields, checks and actions (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/settings:
+    get:
+      tags: [Chat bot]
+      summary: "The bot's settings: webhook secret set (never shown), auto-reply, allowed API hosts, secret names, hand-off staff numbers (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    put:
+      tags: [Chat bot]
+      summary: "Change the bot's settings; a field left out stays (admin)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {secret: {type: string, writeOnly: true, description: "16 to 200 characters; empty turns the webhooks off. Only its hash is kept."}, auto_reply_on: {type: boolean}, auto_reply_wait_seconds: {type: integer, description: "10 to 86400; 0 resets to 300"}, auto_reply_text: {type: string}, api_hosts: {type: array, items: {type: string}}, handoff_numbers: {type: array, items: {type: string}}, handoff_alert: {type: string}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/secrets/{name}:
+    put:
+      tags: [Chat bot]
+      summary: "Save a secret an API step sends; an empty value removes it. Never shown again (admin)"
+      parameters: [{name: name, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {value: {type: string, writeOnly: true}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/flows:
+    get:
+      tags: [Chat bot]
+      summary: "Every flow (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    post:
+      tags: [Chat bot]
+      summary: "Make a flow; its steps are checked (admin)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, description: "key, name, on, trigger_code, trigger_pattern, starts_on, ends_on, extra_days, tz and graph (start, entries, nodes, edges, settings)"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/flows/{id}:
+    get:
+      tags: [Chat bot]
+      summary: "One flow (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    put:
+      tags: [Chat bot]
+      summary: "Replace a flow (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, description: "key, name, on, trigger_code, trigger_pattern, starts_on, ends_on, extra_days, tz and graph (start, entries, nodes, edges, settings)"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    delete:
+      tags: [Chat bot]
+      summary: "Remove a flow and its conversations (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "204": {description: Removed}
+        "404": {description: Not found}
+  /api/v1/chatbot/flows/{id}/conversations:
+    get:
+      tags: [Chat bot]
+      summary: "A flow's latest 100 conversations; ?status=paused for those waiting for a person (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: status, in: query, schema: {type: string, enum: [active, paused, done, stopped]}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/flows/{id}/stats:
+    get:
+      tags: [Chat bot]
+      summary: "How many conversations reached each step and which way they went (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: test, in: query, schema: {type: boolean}, description: "Count the test numbers' conversations instead"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {node_id: {type: string}, reached: {type: integer}, branches: {type: object, additionalProperties: {type: integer}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/conversations:
+    get:
+      tags: [Chat bot]
+      summary: "The latest 100 conversations of every flow; ?status=paused for those waiting for a person (admin)"
+      parameters: [{name: status, in: query, schema: {type: string}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/chatbot/hidden-senders:
+    get:
+      tags: [Chat bot]
+      summary: "Who wrote in the last 7 days while WhatsApp hides their phone number, so the bot cannot answer; gone once answered from the stall phone (admin)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, properties: {lid: {type: string, example: "123456789012345@lid"}, name: {type: string}, text: {type: string}, at: {type: string, format: date-time}}}}
+  /api/v1/chatbot/conversations/{id}:
+    get:
+      tags: [Chat bot]
+      summary: "One chat with its messages, oldest first: from visitor, bot or staff (typed on the stall phone); a bot message's delivery is empty while it waits, then failed, sent, delivered or read (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer}, flow_id: {type: integer}, flow_name: {type: string}, number: {type: string}, name: {type: string}, status: {type: string, enum: [active, paused, done, stopped]}, node_id: {type: string}, lines: {type: array, items: {type: object, properties: {from: {type: string, enum: [visitor, bot, staff]}, kind: {type: string}, text: {type: string}, at: {type: string, format: date-time}, delivery: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/chatbot/conversations/{id}/hand-back:
+    post:
+      tags: [Chat bot]
+      summary: "Give a chat with staff back to the bot (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/exhibitions/{id}/chat:
+    get:
+      tags: [Exhibitions]
+      summary: "The exhibition's WhatsApp chat: its code, the chat QR's first message and its flow"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {code: {type: string, example: "EXH4"}, hello: {type: string}, flow_id: {type: integer}, on: {type: boolean}, bot_on: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    post:
+      tags: [Exhibitions]
+      summary: "Make the exhibition's chat flow from the standard one, switched off (admin)"
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
         "400": {$ref: "#/components/responses/BadRequest"}
   /api/v1/public/pick/{token}:
     get:
@@ -4406,6 +4684,7 @@ components:
       type: object
       properties:
         whatsapp_api_url: {type: string}
+        whatsapp_api_version: {type: string, enum: [v1, v2]}
         whatsapp_token_set: {type: boolean}
         whatsapp_token_last4: {type: string}
         public_base_url: {type: string}

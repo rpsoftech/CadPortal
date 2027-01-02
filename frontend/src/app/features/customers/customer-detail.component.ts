@@ -81,6 +81,7 @@ import {
           {{ c.created_at | date: 'd MMM y' }}
           {{ c.source === 'visitor_form' ? 'from the visitor form' : '' }}
           {{ c.source === 'import' ? 'from the sheet import' : '' }}
+          {{ c.source === 'whatsapp' ? 'from the WhatsApp chat' : '' }}
         </p>
         <p>
           {{

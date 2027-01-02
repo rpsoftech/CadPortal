@@ -1,0 +1,10 @@
+DROP TABLE chatbot_secrets;
+DROP TABLE chatbot_settings;
+DROP TABLE chatbot_optouts;
+DROP TABLE chatbot_autoreply;
+DROP TABLE chatbot_timers;
+DROP TABLE chatbot_steps;
+DROP TABLE chatbot_inbound;
+DROP TABLE chatbot_messages;
+DROP TABLE chatbot_conversations;
+DROP TABLE chatbot_flows;

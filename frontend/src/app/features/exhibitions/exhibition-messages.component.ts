@@ -10,6 +10,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { toApiError } from '../../core/errors';
 import { ExhibitionMessages, ExhibitionsApi } from '../../core/exhibitions-api';
 import { Observable } from 'rxjs';
+import { ExhibitionChatComponent } from './exhibition-chat.component';
 
 /**
  * An exhibition's WhatsApp wording: the OTP message, the welcome after a visit and the contact card.
@@ -18,6 +19,7 @@ import { Observable } from 'rxjs';
 @Component({
   selector: 'app-exhibition-messages',
   imports: [
+    ExhibitionChatComponent,
     MatProgressBarModule,
     ReactiveFormsModule,
     MatButtonModule,
@@ -122,6 +124,11 @@ import { Observable } from 'rxjs';
               </li>
             }
           </ul>
+          <app-exhibition-chat
+            [exhibitionId]="exhibitionId()"
+            [numbers]="v.effective_contact_numbers"
+            [canEdit]="canEdit()"
+          />
         </div>
       </div>
     }
