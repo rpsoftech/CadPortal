@@ -256,11 +256,11 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 		if resp.StatusCode == http.StatusNotFound && strings.Contains(string(payload), "can't find") {
 			hint = " (check the server address on the Settings screen)"
 		}
-		return nil, nil, fmt.Errorf("WhatsApp server at %s answered %d: %s%s", c.BaseURL+path, resp.StatusCode, serverMessage(payload), hint)
+		return nil, nil, fmt.Errorf("WhatsApp server at %s answered %d: %s%s", c.BaseURL+path, resp.StatusCode, c.serverMessage(payload), hint)
 	}
 	var results map[string]any
 	if err := json.Unmarshal(payload, &results); err != nil {
-		return nil, nil, fmt.Errorf("WhatsApp server at %s answered something unreadable: %s", c.BaseURL+path, serverMessage(payload))
+		return nil, nil, fmt.Errorf("WhatsApp server at %s answered something unreadable: %s", c.BaseURL+path, c.serverMessage(payload))
 	}
 	out := make(Results, len(nums))
 	ids := IDs{}
@@ -294,9 +294,11 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 			// A send receipt object. {"id": "...", "status": "unconfirmed"} (version 2, WhatsApp did not answer
 			// in time) counts as sent: it may have gone out, and sending again could say it twice. So does a
 			// receipt whose id is not in a known place, as version 1 may give; one that names a failure does not.
-			if out[n] = receiptError(v); out[n] != nil {
+			if err := receiptError(v); err != nil {
+				out[n] = scrub(err, c.Token)
 				continue
 			}
+			out[n] = nil
 			if id := receiptID(v); id != "" {
 				ids[n] = id
 			}
@@ -305,8 +307,12 @@ func (c *Client) post(ctx context.Context, path string, nums []string, body any)
 	return out, ids, nil
 }
 
-// serverMessage picks the server's own error message out of its JSON, or a short piece of the body.
-func serverMessage(b []byte) string {
+// serverMessage picks the server's own error message out of its JSON, or a short piece of the body,
+// without the token should the server repeat it.
+func (c *Client) serverMessage(b []byte) string {
+	if c.Token != "" {
+		b = bytes.ReplaceAll(b, []byte(c.Token), []byte("***"))
+	}
 	var e struct {
 		Message string `json:"message"`
 	}

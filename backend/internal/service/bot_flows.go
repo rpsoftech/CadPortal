@@ -46,6 +46,9 @@ func (s *Service) MakeExhibitionFlow(ctx context.Context, id int64) (ExhibitionC
 	if s.Bot == nil {
 		return ExhibitionChat{}, invalid("the chat bot is not set up on this server")
 	}
+	if !s.ModuleOn(ctx, ModuleChatbot) { // this call is under /exhibitions, which the module's switch does not close
+		return ExhibitionChat{}, invalid("the chat bot is switched off in Settings")
+	}
 	e, err := s.Q.GetExhibition(ctx, id)
 	if err != nil {
 		return ExhibitionChat{}, mapErr(err)

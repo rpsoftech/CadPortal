@@ -458,7 +458,7 @@ func TestAPIAndPictures(t *testing.T) {
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"category": r.URL.Query().Get("cat"), "items": []any{
-			map[string]any{"url": "https://img/" + page + "a.jpg"}, map[string]any{"url": "https://img/" + page + "b.jpg"}}})
+			map[string]any{"url": "https://img.example.com/" + page + "a.jpg"}, map[string]any{"url": "http://169.254.169.254/x.jpg"}, map[string]any{"url": "https://img.example.com/" + page + "b.jpg"}}})
 	}))
 	defer srv.Close()
 	api := apiAt(e, srv)
@@ -497,7 +497,7 @@ func TestAPIAndPictures(t *testing.T) {
 	now := time.Now()
 	in(t, e, "p1", "919800000040", "photos please", now)
 	in(t, e, "p2", "919800000040", "Ganesh & Laxmi", now)
-	if len(h.media) != 1 || h.media[0] != "https://img/1a.jpg,https://img/1b.jpg" {
+	if len(h.media) != 1 || h.media[0] != "https://img.example.com/1a.jpg,https://img.example.com/1b.jpg" {
 		t.Fatalf("page 1: %v", h.media)
 	}
 	if !strings.Contains(h.lastText("919800000040"), "1. More images\n2. Ready stock\n3. Stop") {

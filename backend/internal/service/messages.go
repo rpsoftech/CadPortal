@@ -429,7 +429,7 @@ func (s *Service) SendNextQueued(ctx context.Context) (bool, error) {
 		           SELECT 1 FROM customer_contacts k WHERE k.customer_id = c.id AND k.country_code || k.mobile = ANY (o.to_numbers)))
 		FROM whatsapp_outbox o LEFT JOIN customers c ON c.id = o.customer_id
 		WHERE o.status = 'queued' AND NOT EXISTS (SELECT 1 FROM whatsapp_outbox p
-			WHERE p.status = 'queued' AND p.kind <> 'bulk' AND p.to_numbers = o.to_numbers AND p.id < o.id)
+			WHERE p.status = 'queued' AND p.kind <> 'bulk' AND p.to_numbers && o.to_numbers AND p.id < o.id)
 		ORDER BY (o.kind = 'bulk'), (cardinality(o.media_urls) > 0), o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).
 		Scan(&id, &customerID, &exhibitionID, &kind, &to, &body, &fileName, &fileData, &botRef, &mediaURLs, &optedOut)
 	if err == pgx.ErrNoRows {
