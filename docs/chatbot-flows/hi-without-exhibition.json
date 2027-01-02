@@ -1,0 +1,32 @@
+{
+  "start": "in_list",
+  "nodes": [
+    { "id": "in_list", "type": "check", "name": "Already in our customer list?", "call": "known_customer", "x": 40, "y": 40 },
+    { "id": "save_known", "type": "action", "name": "Mark the number as on WhatsApp", "call": "save_customer", "x": 40, "y": 180 },
+    { "id": "missing", "type": "check", "name": "Any detail missing?", "call": "missing_details", "x": 40, "y": 320 },
+    { "id": "welcome_back", "type": "message", "text": "Hello {contact.name}, we already have your details. Thank you for writing to us! Our team is happy to help you.", "x": 40, "y": 460 },
+    { "id": "save_new", "type": "action", "name": "Save the new customer", "call": "save_customer", "x": 340, "y": 180 },
+    { "id": "name", "type": "question", "text": "May we have your name, please?", "save_to": "name", "x": 340, "y": 320 },
+    { "id": "shop", "type": "question", "text": "What is the name of your shop or firm?", "save_to": "shop", "skip_if_known": true, "x": 340, "y": 460 },
+    { "id": "city", "type": "question", "text": "Which city are you from?", "save_to": "city", "skip_if_known": true, "x": 340, "y": 600 },
+    { "id": "thanks", "type": "message", "text": "Thank you, we have noted your details. Reply STOP at any time to stop our messages.", "x": 340, "y": 740 },
+    { "id": "end", "type": "end", "x": 40, "y": 740 }
+  ],
+  "edges": [
+    { "from": "in_list", "to": "save_known", "when": "yes" },
+    { "from": "in_list", "to": "save_new", "when": "no" },
+    { "from": "save_known", "to": "missing" },
+    { "from": "missing", "to": "shop", "when": "yes" },
+    { "from": "missing", "to": "welcome_back", "when": "no" },
+    { "from": "welcome_back", "to": "end" },
+    { "from": "save_new", "to": "name" },
+    { "from": "name", "to": "shop" },
+    { "from": "shop", "to": "city" },
+    { "from": "city", "to": "thanks" },
+    { "from": "thanks", "to": "end" }
+  ],
+  "settings": {
+    "handoff_pattern": "(?i)\\b(talk to (a )?(person|human)|call me)\\b",
+    "handoff_text": "Thank you, someone from our team will reply to you here."
+  }
+}

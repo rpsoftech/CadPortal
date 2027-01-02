@@ -151,7 +151,8 @@ A flow is a set of steps and the links between them, edited on the Chat bot scre
 - **If / else** on the message, an answer, a variable or a portal detail (equals, contains, pattern,
   empty).
 - **Check in the portal** (known customer, missing details, visited before) and **Do in the portal**
-  (count the visit, send the welcome and contact card).
+  (**save the customer**, in any flow; or, in an exhibition's flow, save the customer, count the visit and send the
+  welcome and contact card).
 - **Fetch from a web API**: GET or POST to an allowed host only, with a sealed secret in a header, at most
   10 seconds. The host must be on the public internet: an address on this server or its private
   network is refused, also when a public name points at it. At most 4 such calls
@@ -172,6 +173,26 @@ sent and how far it got, and what staff typed on the phone. They refresh every 5
 Each step a chat takes is logged, so the screen shows how many reached each step and which way they went.
 Buttons are not sent yet: the WhatsApp server has no send-with-buttons call, so choices go as numbered
 lines.
+
+### A flow for days without an exhibition
+
+Answers are saved on a customer only once the number is one. The step that counts a visit saves a new number only in
+an exhibition's flow. In any other flow, put "Save the customer" before the questions; without it the answers
+stay in the Chats tab.
+
+[hi-without-exhibition.json](chatbot-flows/hi-without-exhibition.json) is a ready flow for a greeting. A new number is
+saved and asked for its name, shop and city, a saved customer is thanked, and one with the shop or city missing is
+asked only for that. To set it up:
+
+1. **Chat bot, Flows:** "New flow". Give it a name, and leave its code and both dates empty: it then runs every day.
+2. **Pattern:** `(?i)^\s*(hi+|hello+|hey+|namaste)[\s!.,]*$`. It takes only a plain greeting, not "hi, what is the price?".
+3. Press "Edit as JSON", replace all of it with the file's text and press "Use this JSON".
+4. Add your own phone under the test numbers (after the JSON, which clears them), save, and send `hi` from it.
+5. Switch the flow on and save.
+
+A flow's code is looked for first, in all flows, so an exhibition's QR still starts the exhibition's chat. When a
+greeting matches the pattern of two running flows, **the flow made first answers**. So while an exhibition's flow
+has this pattern too, switch this one off, or leave the pattern out of the exhibition's flow.
 
 ## Testing with the real WhatsApp server
 
