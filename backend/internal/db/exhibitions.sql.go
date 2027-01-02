@@ -2743,7 +2743,8 @@ SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = $1::text A
                          ELSE status = 'queued' AND (file_name <> '' OR cardinality(media_urls) > 0) END)
      OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = $2::text AND created_at > now() - interval '15 minutes'
                 AND btrim(body) <> '' AND (btrim(body) = btrim($3::text)
-                     OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim($3::text), '[0-9]{6}', '••••••')))))::boolean
+                     OR (kind = 'otp' AND btrim($3::text) LIKE
+                         replace(replace(replace(replace(btrim(body), '\', '\\'), '%', '\%'), '_', '\_'), '••••••', '______')))))::boolean
 `
 
 type PortalOwnMessageParams struct {
@@ -2763,8 +2764,10 @@ func (q *Queries) PortalOwnMessage(ctx context.Context, arg PortalOwnMessagePara
 }
 
 const portalSentTo = `-- name: PortalSentTo :one
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind <> 'chat' AND $1::text = ANY (to_numbers)
-               AND created_at > $2 AND status IN ('queued', 'sent'))::boolean
+SELECT (EXISTS (SELECT 1 FROM whatsapp_outbox o WHERE o.kind <> 'chat' AND $1::text = ANY (o.to_numbers)
+                AND o.created_at > $2 AND o.status IN ('queued', 'sent'))
+     OR EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.kind NOT IN ('chat', 'otp') AND m.to_number = $1::text
+                AND m.created_at > $2 AND m.status = 'sent'))::boolean
 `
 
 type PortalSentToParams struct {
@@ -2772,7 +2775,8 @@ type PortalSentToParams struct {
 	Since  pgtype.Timestamptz `json:"since"`
 }
 
-// The portal (not the bot) queued or sent a message to this number since the given time.
+// The portal (not the bot) queued or sent a message to this number since the given time. An order slip
+// goes at once, so it is only in the log; a code is no answer to what the person wrote.
 func (q *Queries) PortalSentTo(ctx context.Context, arg PortalSentToParams) (bool, error) {
 	row := q.db.QueryRow(ctx, portalSentTo, arg.Number, arg.Since)
 	var column_1 bool

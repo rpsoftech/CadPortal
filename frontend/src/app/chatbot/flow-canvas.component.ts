@@ -39,6 +39,7 @@ interface Box {
         (pointermove)="move($event)"
         (pointerup)="drop($event)"
         (pointerleave)="cancel()"
+        (pointercancel)="cancel()"
         role="group"
         aria-label="Flow canvas"
       >
@@ -54,6 +55,10 @@ interface Box {
           >
             <path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead" />
           </marker>
+          <!-- A long id or label ends inside its box. -->
+          <clipPath id="box-text">
+            <rect [attr.width]="nodeW - 14" height="2000" />
+          </clipPath>
         </defs>
         @for (l of links(); track l.key) {
           <path [attr.d]="l.d" class="link" [class.hot]="l.hot" marker-end="url(#arrow)" />
@@ -74,6 +79,7 @@ interface Box {
             tabindex="0"
             role="button"
             [attr.aria-label]="boxLabel(b)"
+            [attr.aria-pressed]="selected() === b.node.id"
             (keydown)="key($event, b)"
           >
             <rect
@@ -92,7 +98,15 @@ interface Box {
               (pointerdown)="grab($event, b)"
               (click)="pick(b.node.id)"
             />
-            <text x="10" y="20" class="title" [attr.data-node]="b.node.id">{{ b.node.id }}</text>
+            <text
+              x="10"
+              y="20"
+              class="title"
+              clip-path="url(#box-text)"
+              [attr.data-node]="b.node.id"
+            >
+              {{ b.node.id }}
+            </text>
             <text x="10" y="40" class="kind" [attr.data-node]="b.node.id">
               {{ labels[b.node.type] }}
             </text>
@@ -104,6 +118,7 @@ interface Box {
                 x="12"
                 [attr.y]="headH + i * portH + 16"
                 class="exit"
+                clip-path="url(#box-text)"
                 [attr.data-node]="b.node.id"
               >
                 {{ e.label }}
@@ -309,6 +324,7 @@ export class FlowCanvasComponent {
   }
 
   protected grab(ev: PointerEvent, b: Box): void {
+    if (ev.button !== 0) return; // the right button's menu would swallow the end of the drag
     const p = this.point(ev);
     (ev.target as Element).setPointerCapture?.(ev.pointerId);
     this.dragging.set({
@@ -324,6 +340,7 @@ export class FlowCanvasComponent {
 
   protected startWire(ev: PointerEvent, b: Box, i: number, when: string): void {
     ev.stopPropagation();
+    if (ev.button !== 0) return;
     this.wireStart = portPoint(b, i);
     this.wire.set({ from: b.node.id, when, d: linkPath(this.wireStart, this.wireStart) });
   }

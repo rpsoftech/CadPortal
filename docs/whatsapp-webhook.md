@@ -69,7 +69,7 @@ A status (status):
 | `from_me` | no | `true` when it was sent by hand from the stall number. |
 | `text` | incoming, outgoing | The message text. Empty for a picture or a voice note. |
 | `name` | no | The sender's WhatsApp profile name. |
-| `status` | status | `sent`, `delivered` or `read` (`server_ack`, `delivery_ack`, `received`, `played` and `seen` also work). A status never moves back. |
+| `status` | status | `sent`, `delivered` or `read` (`server_ack`, `ack`, `delivery_ack`, `received`, `played` and `seen` also work). A status never moves back. |
 | `timestamp` | no | Unix seconds, or a time like `2026-12-27T09:30:00+05:30`. |
 
 WhatsApp sometimes hides a phone number and gives only the `lid`. The bot knows whose it is when an
@@ -155,7 +155,8 @@ A flow is a set of steps and the links between them, edited on the Chat bot scre
 - **Fetch from a web API**: GET or POST to an allowed host only, with a sealed secret in a header, at most
   10 seconds. The host must be on the public internet: an address on this server or its private
   network is refused, also when a public name points at it. At most 4 such calls
-  run at the same time; one that gets no turn in its time takes the `error` way. The database is not held
+  run at the same time; one that gets no turn in its time takes the `error` way, and so does the 11th call for
+  one message. A secret goes only to an `https://` address. The database is not held
   meanwhile: the person's next message waits, and staff can take the chat over. Values from the JSON answer are kept by path, such as `data.items[*].url`; an empty path
   keeps the whole answer (a plain list of picture addresses).
 - **Send pictures** from a kept list, at most 30 at a time, each a message of its own in the send queue, with the pause

@@ -12,6 +12,7 @@ import { Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { BotSettings, ChatbotApi } from './chatbot-api';
 import { BotChatsComponent } from './chats.component';
+import { phoneNumbers } from './phone-numbers';
 
 function message(e: unknown): string {
   if (e instanceof HttpErrorResponse) return e.error?.error ?? e.message;
@@ -42,7 +43,9 @@ function message(e: unknown): string {
         <mat-tab label="Flows">
           <div class="tab">
             <div class="row">
-              <button matButton="filled" type="button" (click)="newFlow()">New flow</button>
+              <button matButton="filled" type="button" (click)="newFlow()" [disabled]="busy()">
+                New flow
+              </button>
             </div>
             @if (flows.isLoading()) {
               <mat-progress-bar mode="indeterminate" aria-label="Loading flows" />
@@ -233,6 +236,7 @@ function message(e: unknown): string {
                     matButton
                     type="button"
                     [attr.aria-label]="'Remove ' + name"
+                    [disabled]="busy()"
                     (click)="removeApiSecret(name)"
                   >
                     Remove
@@ -260,7 +264,9 @@ function message(e: unknown): string {
                     autocomplete="new-password"
                   />
                 </mat-form-field>
-                <button matButton type="button" (click)="saveApiSecret()">Save the secret</button>
+                <button matButton type="button" (click)="saveApiSecret()" [disabled]="busy()">
+                  Save the secret
+                </button>
               </div>
             </form>
           }
@@ -336,6 +342,7 @@ export class ChatbotPageComponent {
   }
 
   protected save(): void {
+    if (this.busy()) return;
     this.busy.set(true);
     this.error.set('');
     this.api
@@ -344,7 +351,7 @@ export class ChatbotPageComponent {
         auto_reply_on: this.autoOn,
         auto_reply_wait_seconds: Number(this.autoWait) || 0,
         auto_reply_text: this.autoText,
-        handoff_numbers: this.list(this.staffNumbers),
+        handoff_numbers: phoneNumbers(this.staffNumbers),
         handoff_alert: this.alert,
         api_hosts: this.list(this.hosts),
       })
@@ -354,10 +361,7 @@ export class ChatbotPageComponent {
           this.busy.set(false);
           this.snack.open('Settings saved', 'OK', { duration: 3000 });
         },
-        error: (e) => {
-          this.error.set(message(e));
-          this.busy.set(false);
-        },
+        error: (e) => this.failed(e),
       });
   }
 
@@ -371,35 +375,47 @@ export class ChatbotPageComponent {
   }
 
   protected removeApiSecret(name: string): void {
-    if (!confirm(`Remove the secret ${name}? Steps that use it will fail.`)) return;
+    if (this.busy() || !confirm(`Remove the secret ${name}? Steps that use it will fail.`)) return;
     this.error.set('');
+    this.busy.set(true);
     // An empty value takes the secret away.
     this.api.saveSecret(name, '').subscribe({
       next: (s) => {
         this.st.set(s);
+        this.busy.set(false);
         this.snack.open('Secret removed', 'OK', { duration: 3000 });
       },
-      error: (e) => this.error.set(message(e)),
+      error: (e) => this.failed(e),
     });
   }
 
+  private failed(e: unknown): void {
+    this.error.set(message(e));
+    this.busy.set(false);
+  }
+
   protected saveApiSecret(): void {
+    if (this.busy()) return;
     this.error.set('');
     if (!this.secretName.trim() || !this.secretValue.trim()) {
       this.error.set('Type the name and the value of the secret.');
       return;
     }
+    this.busy.set(true);
     this.api.saveSecret(this.secretName.trim(), this.secretValue).subscribe({
       next: (s) => {
         this.st.set(s);
         this.secretName = this.secretValue = '';
+        this.busy.set(false);
         this.snack.open('Secret saved', 'OK', { duration: 3000 });
       },
-      error: (e) => this.error.set(message(e)),
+      error: (e) => this.failed(e),
     });
   }
 
   protected newFlow(): void {
+    if (this.busy()) return;
+    this.busy.set(true);
     this.api
       .createFlow({
         key: '',
@@ -422,8 +438,14 @@ export class ChatbotPageComponent {
         },
       })
       .subscribe({
-        next: (f) => this.router.navigate(['/chatbot/flows', f.id]),
-        error: (e) => this.snack.open(message(e), 'OK', { duration: 5000 }),
+        next: (f) => {
+          this.busy.set(false);
+          this.router.navigate(['/chatbot/flows', f.id]);
+        },
+        error: (e) => {
+          this.busy.set(false);
+          this.snack.open(message(e), 'OK', { duration: 5000 });
+        },
       });
   }
 }

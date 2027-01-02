@@ -209,9 +209,13 @@ func newEngine(t *testing.T) (*Engine, *fakeHost) {
 // call this machine.
 func apiAt(e *Engine, srv *httptest.Server) string {
 	e.HTTP = &http.Client{CheckRedirect: noRedirect, Transport: &http.Transport{
+		TLSClientConfig: srv.Client().Transport.(*http.Transport).TLSClientConfig,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
 		}}}
+	if srv.TLS != nil {
+		return "https://api.example.com"
+	}
 	return "http://api.example.com"
 }
 
@@ -447,7 +451,7 @@ func TestFollowUpIdleAndAutoReply(t *testing.T) {
 func TestAPIAndPictures(t *testing.T) {
 	e, h := newEngine(t)
 	ctx := context.Background()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Key") != "s3cret" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

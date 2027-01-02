@@ -363,6 +363,9 @@ func (g Graph) Check(cat Catalog, checkText func(string) error) error {
 		}
 		if n.Type == NodeQuestion {
 			v := n.varName()
+			if !idRE.MatchString(v) { // no tag or rule could read it
+				return invalidf("%s: the answer's name is 1 to 40 letters, digits, - or _", where)
+			}
 			if vars[v] {
 				return invalidf("%s: two questions keep their answer as %q", where, v)
 			}
@@ -630,6 +633,16 @@ func (a *API) check(checkText func(string) error) error {
 	if len(a.URL) > 1000 || !strings.HasPrefix(a.URL, "https://") && !strings.HasPrefix(a.URL, "http://") {
 		return errors.New("the API address starts with https:// (or http://) and is at most 1000 characters")
 	}
+	_, host, _ := strings.Cut(a.URL, "://")
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	if strings.Contains(host, "{") {
+		return errors.New("the API address's host is fixed: tags go after it")
+	}
+	if a.Secret != "" && !strings.HasPrefix(a.URL, "https://") {
+		return errors.New("a secret goes only to an https:// address")
+	}
 	if len(a.Body) > 4000 {
 		return errors.New("the API body is at most 4000 characters")
 	}
@@ -644,6 +657,10 @@ func (a *API) check(checkText func(string) error) error {
 	}
 	if a.Header != "" && !headerRE.MatchString(a.Header) {
 		return errors.New("the header name is letters, digits and -")
+	}
+	switch strings.ToLower(a.Header) {
+	case "host", "content-length", "content-type", "transfer-encoding", "connection":
+		return fmt.Errorf("a secret cannot go in the %s header", a.Header)
 	}
 	if len(a.Map) > 20 {
 		return errors.New("an API step keeps at most 20 values")

@@ -6090,7 +6090,7 @@
               ],
               "query": []
             },
-            "description": "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored, no_number (only a lid, and no number known for it) or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "description": "from is the sender. A message holding a flow's code (or matching its pattern) while the flow runs starts it; a message in an open chat answers its question; STOP opts the number out; anything else may get the auto-reply. handled: started, answer, asked, done, retry, handoff, paused, opted_out, auto_reply, ignored, no_number (only a lid, and no number known for it) or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 404: The chat bot is turned off in Settings; 503: No secret saved: the webhooks are off",
             "auth": {
               "type": "noauth"
             },
@@ -6130,7 +6130,7 @@
               ],
               "query": []
             },
-            "description": "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over, ignored or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "description": "to is the receiver. A person at the stall typing cancels a waiting auto-reply and takes an open chat over from the bot; a copy of the bot's or the portal's own message changes nothing. handled: outgoing, own, taken_over, ignored or duplicate.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 404: The chat bot is turned off in Settings; 503: No secret saved: the webhooks are off",
             "auth": {
               "type": "noauth"
             },
@@ -6170,7 +6170,7 @@
               ],
               "query": []
             },
-            "description": "message_id is the id the send answer gave. A status never goes back. A question read (or delivered, as its follow-up says) waits for its follow-up. handled: updated, follow_up or unknown.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 503: No secret saved: the webhooks are off",
+            "description": "message_id is the id the send answer gave. A status never goes back. A question read (or delivered, as its follow-up says) waits for its follow-up. handled: updated, follow_up or unknown.\n\nResponses: 200: OK; 400: Invalid input; 401: Missing or wrong secret; 429: Too many wrong secrets from this address; 404: The chat bot is turned off in Settings; 503: No secret saved: the webhooks are off",
             "auth": {
               "type": "noauth"
             },

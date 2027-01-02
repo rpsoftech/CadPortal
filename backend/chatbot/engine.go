@@ -98,7 +98,7 @@ var stopRE = regexp.MustCompile(`(?i)^\s*(stop|unsubscribe)[.!\s]*$`)
 
 // number takes "919876543210", "+91 98765 43210" or "919876543210@s.whatsapp.net".
 func number(raw string) (string, error) {
-	raw, _, _ = strings.Cut(strings.TrimSpace(raw), "@")
+	raw, _, _ = strings.Cut(deviceRE.ReplaceAllString(strings.TrimSpace(raw), "@"), "@")
 	var b strings.Builder
 	for _, r := range raw {
 		if r >= '0' && r <= '9' {
@@ -112,13 +112,16 @@ func number(raw string) (string, error) {
 	return d, nil
 }
 
+// deviceRE is the device of a WhatsApp address (919876543210:12@s.whatsapp.net), no part of the number.
+var deviceRE = regexp.MustCompile(`:[0-9]+@`)
+
 var lidRE = regexp.MustCompile(`^[0-9]{1,30}@lid$`)
 
 // other finds who a message is with: their number, or only their LID when no number is known. A LID is
 // digits too, so it is never read as a number: that could be a stranger's.
 func other(ctx context.Context, tx querier, addr, rawLID string) (num, lid string, err error) {
-	addr = strings.TrimSpace(addr)
-	lid = strings.ToLower(strings.TrimSpace(rawLID))
+	addr = deviceRE.ReplaceAllString(strings.TrimSpace(addr), "@")
+	lid = deviceRE.ReplaceAllString(strings.ToLower(strings.TrimSpace(rawLID)), "@")
 	if a := strings.ToLower(addr); strings.HasSuffix(a, "@lid") {
 		addr, lid = "", a
 	}
@@ -350,7 +353,9 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 	// An API step is asked outside the transaction, so the number's lock is not held all the way: this
 	// turn keeps the next message, and the timers, of the same person waiting until this one is done.
 	who, lid, err := other(ctx, e.pool(), in.From, in.LID)
-	if err != nil && !errors.Is(err, ErrInvalid) {
+	if errors.Is(err, ErrInvalid) {
+		return Result{}, invalidf("from: the sender's number with its country code, like 919876543210, or a lid")
+	} else if err != nil {
 		return Result{}, err
 	}
 	if who == "" {
@@ -363,9 +368,7 @@ func (e *Engine) Incoming(ctx context.Context, in Message, now time.Time) (Resul
 	defer done()
 	err = e.txAPI(ctx, func(tx pgx.Tx, calls *apiCalls) error {
 		num, lid, err := other(ctx, tx, in.From, in.LID)
-		if errors.Is(err, ErrInvalid) {
-			return invalidf("from: the sender's number with its country code, like 919876543210, or a lid")
-		} else if err != nil {
+		if err != nil {
 			return err
 		}
 		if err := lockNumber(ctx, tx, num, lid); err != nil {
@@ -626,8 +629,9 @@ func (r *run) ordinary() (string, error) {
 	if !st.autoOn || r.optOut {
 		return "ignored", nil
 	}
-	_, err = r.tx.Exec(r.ctx, `INSERT INTO chatbot_autoreply (number, since, due_at) VALUES ($1, $2, $3) ON CONFLICT (number) DO NOTHING`,
-		r.number, r.now, r.now.Add(time.Duration(st.wait())*time.Second))
+	// since is the database's time, as the messages it is compared with are stamped.
+	_, err = r.tx.Exec(r.ctx, `INSERT INTO chatbot_autoreply (number, since, due_at) VALUES ($1, now(), $2) ON CONFLICT (number) DO NOTHING`,
+		r.number, r.now.Add(time.Duration(st.wait())*time.Second))
 	return "auto_reply", err
 }
 
@@ -1322,8 +1326,9 @@ func (e *Engine) RunDue(ctx context.Context, now time.Time) (int, error) {
 		free()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("chat %d, %s: %w", t.conv, t.kind, err))
-			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_timers SET due_at = $4 WHERE conversation_id = $1 AND kind = $2 AND node_id = $3`,
-				t.conv, t.kind, t.node, now.Add(retryDue)); err != nil {
+			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_timers SET due_at = $4 WHERE conversation_id = $1 AND kind = $2 AND node_id = $3
+				AND due_at <= $5`, // not one a message has started anew since
+				t.conv, t.kind, t.node, now.Add(retryDue), now); err != nil {
 				errs = append(errs, err)
 			}
 			continue
@@ -1422,7 +1427,7 @@ func (e *Engine) dueAutoReplies(ctx context.Context, now time.Time) (int, error)
 		free()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("auto-reply: %w", err))
-			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_autoreply SET due_at = $2 WHERE number = $1`, num, now.Add(retryDue)); err != nil {
+			if _, err := e.pool().Exec(ctx, `UPDATE chatbot_autoreply SET due_at = $2 WHERE number = $1 AND due_at <= $3`, num, now.Add(retryDue), now); err != nil {
 				errs = append(errs, err)
 			}
 			continue

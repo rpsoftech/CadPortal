@@ -304,3 +304,40 @@ func TestQueueKeepsOrderAcrossSharedNumbers(t *testing.T) {
 		t.Error("the later text went before the picture")
 	}
 }
+
+// An order slip goes at once and is only in the log: it counts as an answer to the person, a code does not.
+// A code's own copy is known by its masked text, whatever other digits stand before it.
+func TestPortalMessagesKnownFromTheLog(t *testing.T) {
+	s, _, _ := botService(t)
+	ctx := context.Background()
+	const num = "919876500040"
+	since := time.Now().Add(-time.Minute)
+	log := func(kind, body string) {
+		t.Helper()
+		if _, err := s.Pool.Exec(ctx, `INSERT INTO whatsapp_messages (kind, to_number, body, status) VALUES ($1, $2, $3, 'sent')`, kind, num, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, want bool, ask func(pgx.Tx) (bool, error)) {
+		t.Helper()
+		if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+			got, err := ask(tx)
+			if got != want {
+				t.Errorf("%s: %v", what, got)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answered := func(tx pgx.Tx) (bool, error) { return BotHost{S: s}.AnsweredSince(ctx, tx, num, since) }
+	own := func(text string) func(pgx.Tx) (bool, error) {
+		return func(tx pgx.Tx) (bool, error) { return BotHost{S: s}.IsOwnMessage(ctx, tx, num, "x", text) }
+	}
+	log("otp", "100% sure? Call 9876543210. Code: ••••••")
+	check("a code as an answer", false, answered)
+	check("the code's copy", true, own("100% sure? Call 9876543210. Code: 123456"))
+	check("another text", false, own("100 is sure? Call 9876543210. Code: 123456"))
+	log("order", "Your order")
+	check("an order slip as an answer", true, answered)
+}

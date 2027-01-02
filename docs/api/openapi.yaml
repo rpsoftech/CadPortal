@@ -3186,6 +3186,7 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {description: "Missing or wrong secret"}
         "429": {description: "Too many wrong secrets from this address"}
+        "404": {description: "The chat bot is turned off in Settings"}
         "503": {description: "No secret saved: the webhooks are off"}
   /api/v1/public/whatsapp/outgoing:
     post:
@@ -3208,6 +3209,7 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {description: "Missing or wrong secret"}
         "429": {description: "Too many wrong secrets from this address"}
+        "404": {description: "The chat bot is turned off in Settings"}
         "503": {description: "No secret saved: the webhooks are off"}
   /api/v1/public/whatsapp/status:
     post:
@@ -3220,7 +3222,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [message_id, status], properties: {message_id: {type: string}, status: {type: string, enum: [sent, delivered, read]}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
+            schema: {type: object, required: [message_id, status], properties: {message_id: {type: string}, status: {type: string, enum: [sent, server_ack, ack, delivered, delivery_ack, received, read, played, seen], description: "server_ack and ack count as sent; delivery_ack and received as delivered; played and seen as read"}, timestamp: {description: "Unix seconds or an RFC 3339 time", oneOf: [{type: integer}, {type: string}]}}}
       responses:
         "200":
           description: OK
@@ -3230,6 +3232,7 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {description: "Missing or wrong secret"}
         "429": {description: "Too many wrong secrets from this address"}
+        "404": {description: "The chat bot is turned off in Settings"}
         "503": {description: "No secret saved: the webhooks are off"}
   /api/v1/chatbot/catalog:
     get:
@@ -3374,7 +3377,7 @@ paths:
     get:
       tags: [Chat bot]
       summary: "The latest 100 conversations of every flow; ?status=paused for those waiting for a person (admin)"
-      parameters: [{name: status, in: query, schema: {type: string}}]
+      parameters: [{name: status, in: query, schema: {type: string, enum: [active, paused, done, stopped]}}]
       responses:
         "200":
           description: OK
@@ -3402,7 +3405,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {type: object, properties: {id: {type: integer}, flow_id: {type: integer}, flow_name: {type: string}, number: {type: string}, name: {type: string}, status: {type: string, enum: [active, paused, done, stopped]}, node_id: {type: string}, lines: {type: array, items: {type: object, properties: {from: {type: string, enum: [visitor, bot, staff]}, kind: {type: string}, text: {type: string}, at: {type: string, format: date-time}, delivery: {type: string}}}}}}
+              schema: {type: object, properties: {id: {type: integer}, flow_id: {type: integer}, flow_name: {type: string}, number: {type: string}, name: {type: string}, status: {type: string, enum: [active, paused, done, stopped]}, node_id: {type: string}, test: {type: boolean}, last_text: {type: string, description: "The latest message either way"}, started_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}, lines: {type: array, items: {type: object, properties: {from: {type: string, enum: [visitor, bot, staff]}, kind: {type: string}, text: {type: string}, at: {type: string, format: date-time}, delivery: {type: string, enum: ["", failed, sent, delivered, read]}}}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/chatbot/conversations/{id}/hand-back:

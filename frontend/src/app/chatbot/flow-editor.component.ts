@@ -39,7 +39,9 @@ import {
 } from './flow-model';
 import { BotChatsComponent } from './chats.component';
 import { FlowCanvasComponent } from './flow-canvas.component';
+import { nodePos } from './canvas-geometry';
 import { gone, whileInFront } from './live';
+import { phoneNumbers } from './phone-numbers';
 
 function message(e: unknown): string {
   if (e instanceof HttpErrorResponse) return e.error?.error ?? e.message;
@@ -214,11 +216,12 @@ export class FlowEditorComponent {
   protected add(): void {
     const g = this.graph();
     const n = newNode(g, this.addType);
-    const from = g.nodes.find((m) => m.id === this.selected());
-    if (from) {
-      // On the canvas the new step goes to the right of the one being edited.
-      n.x = (from.x ?? 40) + 260;
-      n.y = from.y ?? 40;
+    const i = g.nodes.findIndex((m) => m.id === this.selected());
+    if (i >= 0) {
+      // On the canvas the new step goes to the right of the one being edited, where that one shows.
+      const at = nodePos(g.nodes[i], i);
+      n.x = at.x + 260;
+      n.y = at.y;
     }
     this.setGraph({ ...g, nodes: [...g.nodes, n] });
     this.selected.set(n.id);
@@ -344,10 +347,7 @@ export class FlowEditorComponent {
   protected save(): void {
     const d = this.draft();
     if (!d || this.busy()) return;
-    d.graph.settings.test_numbers = this.testNumbers
-      .split(/[\s,]+/)
-      .map((x) => x.replace(/\D/g, ''))
-      .filter(Boolean);
+    d.graph.settings.test_numbers = phoneNumbers(this.testNumbers);
     this.busy.set(true);
     this.error.set('');
     const id = this.id();

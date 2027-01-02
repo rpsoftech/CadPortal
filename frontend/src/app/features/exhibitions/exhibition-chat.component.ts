@@ -15,7 +15,13 @@ import { ExhibitionsApi } from '../../core/exhibitions-api';
   imports: [MatButtonModule, RouterLink],
   template: `
     <h3>WhatsApp chat</h3>
-    @if (chat.value(); as c) {
+    @if (chat.error()) {
+      <p class="error-box" role="alert">
+        The WhatsApp chat could not be loaded.
+        <button matButton type="button" (click)="chat.reload()">Try again</button>
+      </p>
+    }
+    @if (info(); as c) {
       <p class="muted small">
         A visitor who sends <span class="mono">{{ c.code }}</span> to your number starts this
         exhibition's chat. The link below opens WhatsApp with it typed in.
@@ -82,9 +88,9 @@ export class ExhibitionChatComponent {
     params: () => this.exhibitionId(),
     stream: ({ params }) => this.api.exhibitionChat(params),
   });
-  protected readonly link = computed(() =>
-    chatLink(this.numbers(), this.chat.value()?.hello ?? ''),
-  );
+  /** The chat once loaded; reading a resource that failed throws. */
+  protected readonly info = computed(() => (this.chat.hasValue() ? this.chat.value() : null));
+  protected readonly link = computed(() => chatLink(this.numbers(), this.info()?.hello ?? ''));
 
   protected copy(l: string): void {
     navigator.clipboard.writeText(l).then(

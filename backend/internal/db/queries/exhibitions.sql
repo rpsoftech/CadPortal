@@ -257,9 +257,12 @@ VALUES (@customer_id, @exhibition_id, 'chat', ARRAY[@to_number::text], @body, @b
 RETURNING id;
 
 -- name: PortalSentTo :one
--- The portal (not the bot) queued or sent a message to this number since the given time.
-SELECT EXISTS (SELECT 1 FROM whatsapp_outbox WHERE kind <> 'chat' AND @number::text = ANY (to_numbers)
-               AND created_at > @since AND status IN ('queued', 'sent'))::boolean;
+-- The portal (not the bot) queued or sent a message to this number since the given time. An order slip
+-- goes at once, so it is only in the log; a code is no answer to what the person wrote.
+SELECT (EXISTS (SELECT 1 FROM whatsapp_outbox o WHERE o.kind <> 'chat' AND @number::text = ANY (o.to_numbers)
+                AND o.created_at > @since AND o.status IN ('queued', 'sent'))
+     OR EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.kind NOT IN ('chat', 'otp') AND m.to_number = @number::text
+                AND m.created_at > @since AND m.status = 'sent'))::boolean;
 
 -- name: PortalOwnMessage :one
 -- A message the WhatsApp server reports as sent from the stall number is the portal's own: by its id,
@@ -272,7 +275,8 @@ SELECT (EXISTS (SELECT 1 FROM whatsapp_messages WHERE wa_message_id = @wa_messag
                          ELSE status = 'queued' AND (file_name <> '' OR cardinality(media_urls) > 0) END)
      OR EXISTS (SELECT 1 FROM whatsapp_messages WHERE to_number = @number::text AND created_at > now() - interval '15 minutes'
                 AND btrim(body) <> '' AND (btrim(body) = btrim(@body::text)
-                     OR (kind = 'otp' AND btrim(body) = regexp_replace(btrim(@body::text), '[0-9]{6}', '••••••')))))::boolean;
+                     OR (kind = 'otp' AND btrim(@body::text) LIKE
+                         replace(replace(replace(replace(btrim(body), '\', '\\'), '%', '\%'), '_', '\_'), '••••••', '______')))))::boolean;
 
 -- name: ListCustomerOutbox :many
 SELECT id, kind, to_numbers, body, file_name, status, results, error, created_at, sent_at

@@ -17,9 +17,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const maxAPIBody = 512 << 10 // the most of an API answer read
+const (
+	maxAPIBody  = 512 << 10 // the most of an API answer read
+	maxAPISteps = 10        // API steps one message may ask; a loop past that takes the error way
+)
 
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
@@ -117,14 +121,21 @@ func (*needAPI) Error() string { return "an API step is to be asked" }
 // txAPI runs fn in a transaction that is never open while an outside server is asked: at an API step
 // everything is taken back, the server is asked, and fn runs again from the start with the answer. fn
 // must change nothing outside its transaction. When the chat changed meanwhile, such as staff taking it
-// over, fn sees that, and the answer is left unused.
+// over, fn sees that, and the answer is left unused. When something else saved the same new record at the
+// same moment (staff typing in the visitor who is writing), fn runs once more and finds it.
 func (e *Engine) txAPI(ctx context.Context, fn func(pgx.Tx, *apiCalls) error) error {
 	calls := &apiCalls{}
+	again := true
 	for range 2 * maxSteps {
 		calls.next = 0
 		err := e.tx(ctx, func(tx pgx.Tx) error { return fn(tx, calls) })
 		var ask *needAPI
 		if !errors.As(err, &ask) {
+			var pg *pgconn.PgError
+			if again && errors.As(err, &pg) && pg.Code == "23505" { // unique_violation
+				again = false
+				continue
+			}
 			return err
 		}
 		doc, err := e.askAPI(ctx, ask.req)
@@ -144,7 +155,14 @@ func (r *run) callAPI(a API) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	u, err := allowedURL(fillTagsEscaped(a.URL, r.value, url.QueryEscape), st.hosts)
+	if r.calls.next >= maxAPISteps {
+		return nil, fmt.Errorf("more than %d API steps for one message", maxAPISteps)
+	}
+	addr, err := fillURL(a.URL, r.value)
+	if err != nil {
+		return nil, err
+	}
+	u, err := allowedURL(addr, st.hosts)
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +260,22 @@ func cleanErr(err error) error {
 		return ue.Err
 	}
 	return err
+}
+
+// fillURL puts values into an API step's address: a space in the path is %20, in the query +. A value that
+// would lead the path elsewhere (..) is refused.
+func fillURL(s string, val func(string) string) (string, error) {
+	path, rest := s, ""
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		path, rest = s[:i], s[i:]
+	}
+	path = fillTagsEscaped(path, val, url.PathEscape)
+	for _, part := range strings.Split(path, "/") {
+		if part == "." || part == ".." {
+			return "", errors.New("the address has . or .. as a part of its path")
+		}
+	}
+	return path + fillTagsEscaped(rest, val, url.QueryEscape), nil
 }
 
 func jsonEscape(s string) string {

@@ -154,7 +154,14 @@
             </span>
           }
           <span class="spacer"></span>
-          <button matButton type="button" (click)="remove(n)">Remove</button>
+          <button
+            matButton
+            type="button"
+            [attr.aria-label]="'Remove step ' + n.id"
+            (click)="remove(n)"
+          >
+            Remove
+          </button>
         </div>
 
         @switch (n.type) {
@@ -249,7 +256,12 @@
                     <mat-label>Also matches (pattern)</mat-label>
                     <input matInput [(ngModel)]="o.match" />
                   </mat-form-field>
-                  <button matButton type="button" (click)="removeAt(n, n.options, i)">
+                  <button
+                    matButton
+                    type="button"
+                    [attr.aria-label]="'Remove choice ' + (i + 1)"
+                    (click)="removeAt(n, n.options, i)"
+                  >
                     Remove
                   </button>
                 </div>
@@ -318,7 +330,14 @@
                     <input matInput [(ngModel)]="r.value" />
                   </mat-form-field>
                 }
-                <button matButton type="button" (click)="removeAt(n, n.rules, i)">Remove</button>
+                <button
+                  matButton
+                  type="button"
+                  [attr.aria-label]="'Remove rule ' + (i + 1)"
+                  (click)="removeAt(n, n.rules, i)"
+                >
+                  Remove
+                </button>
               </div>
             }
             <button matButton type="button" (click)="addRule(n)">Add a rule</button>
@@ -397,7 +416,14 @@
                       <input matInput [(ngModel)]="m.path" placeholder="data.items[*].url" />
                       <mat-hint>Empty keeps the whole answer</mat-hint>
                     </mat-form-field>
-                    <button matButton type="button" (click)="removeAt(n, a.map, i)">Remove</button>
+                    <button
+                      matButton
+                      type="button"
+                      [attr.aria-label]="'Remove value ' + (i + 1)"
+                      (click)="removeAt(n, a.map, i)"
+                    >
+                      Remove
+                    </button>
                   </div>
                 }
                 <button matButton type="button" (click)="addMap(n)">Keep another value</button>

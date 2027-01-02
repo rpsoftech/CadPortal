@@ -102,7 +102,7 @@ test('Chat bot: a visitor writes, and the open Chats tab shows it as it happens'
   await expect(page.getByRole('combobox', { name: 'choice: Rings' })).toContainText('person');
   await page
     .locator('.row', { has: id })
-    .getByRole('button', { name: 'Remove', exact: true })
+    .getByRole('button', { name: 'Remove choice 1', exact: true })
     .click();
   await save();
   await expect(page.locator('.error-box')).toHaveCount(0);

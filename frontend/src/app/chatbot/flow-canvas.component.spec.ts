@@ -62,4 +62,22 @@ describe('FlowCanvasComponent', () => {
       { id: 'ask', x: 40, y: 90 },
     ]);
   });
+
+  it('starts a drag or a link only with the main button, and ends it when the touch is cancelled', () => {
+    const f = mount();
+    const el = f.nativeElement as HTMLElement;
+    const press = (part: string, button: number) => {
+      el.querySelector(part)!.dispatchEvent(
+        new MouseEvent('pointerdown', { button, bubbles: true }),
+      );
+      f.detectChanges();
+    };
+    press('.port', 2);
+    expect(el.querySelector('.wire')).toBeNull();
+    press('.port', 0);
+    expect(el.querySelector('.wire')).not.toBeNull();
+    el.querySelector('svg')!.dispatchEvent(new MouseEvent('pointercancel'));
+    f.detectChanges();
+    expect(el.querySelector('.wire')).toBeNull();
+  });
 });

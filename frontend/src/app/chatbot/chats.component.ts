@@ -81,7 +81,9 @@ import { STATUS_LABELS, deliveryLabel, gone, whileInFront } from './live';
               >{{ status[c.status] }}{{ c.node_id ? ', at step ' + c.node_id : '' }}</span
             >
             @if (c.status === 'paused') {
-              <button matButton type="button" (click)="handBack(c)">Hand back to the bot</button>
+              <button matButton type="button" (click)="handBack(c)" [disabled]="busy()">
+                Hand back to the bot
+              </button>
             }
           </div>
           <ol class="lines" tabindex="0" aria-label="Chat, oldest first">
@@ -214,6 +216,7 @@ export class BotChatsComponent {
   protected readonly who = { visitor: 'Visitor', bot: 'Bot', staff: 'Staff, from the phone' };
   protected readonly waitingOnly = signal(false);
   protected readonly picked = signal(0);
+  protected readonly busy = signal(false);
   protected readonly chats = rxResource({
     params: () => ({ flow: this.flowId(), status: this.waitingOnly() ? 'paused' : '' }),
     stream: ({ params }) => this.api.conversations(params.flow, params.status),
@@ -244,17 +247,22 @@ export class BotChatsComponent {
   }
 
   protected handBack(c: Conversation): void {
+    if (this.busy()) return;
+    this.busy.set(true);
     this.api.handBack(c.id).subscribe({
       next: () => {
+        this.busy.set(false);
         this.refresh();
         this.snack.open('Handed back to the bot', 'OK', { duration: 3000 });
       },
-      error: (e: unknown) =>
+      error: (e: unknown) => {
+        this.busy.set(false);
         this.snack.open(
           (e instanceof HttpErrorResponse && e.error?.error) || 'Could not hand it back',
           'OK',
           { duration: 5000 },
-        ),
+        );
+      },
     });
   }
 }

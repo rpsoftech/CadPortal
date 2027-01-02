@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -247,7 +248,9 @@ func (e *Engine) UpdateSettings(ctx context.Context, in SettingsInput) (Settings
 				if err != nil {
 					return invalidf("staff number %q: digits with the country code, such as 919876543210", n)
 				}
-				nums = append(nums, d)
+				if !slices.Contains(nums, d) {
+					nums = append(nums, d)
+				}
 			}
 			if len(nums) > 5 {
 				return invalidf("at most 5 staff numbers")

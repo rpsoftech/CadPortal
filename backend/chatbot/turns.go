@@ -30,22 +30,22 @@ func (t *turns) wait(ctx context.Context, num string) (func(), error) {
 // try takes the turn only when nobody has it.
 func (t *turns) try(num string) (func(), bool) {
 	t.mu.Lock()
-	busy := t.last[num] != nil
-	t.mu.Unlock()
-	if busy {
+	defer t.mu.Unlock()
+	if t.last[num] != nil {
 		return nil, false
 	}
-	before, done := t.join(num)
-	if before != nil { // someone came in between
-		go func() { <-before; done() }()
-		return nil, false
-	}
+	_, done := t.add(num)
 	return done, true
 }
 
 func (t *turns) join(num string) (before chan struct{}, done func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.add(num)
+}
+
+// add puts a new turn at the end of the number's line; the caller holds mu.
+func (t *turns) add(num string) (before chan struct{}, done func()) {
 	if t.last == nil {
 		t.last = map[string]chan struct{}{}
 	}

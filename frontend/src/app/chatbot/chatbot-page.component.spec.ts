@@ -36,6 +36,7 @@ describe('chat bot settings', () => {
     http.expectNone(url);
     ask.mockReturnValue(true);
     c.removeApiSecret('shop_key');
+    c.removeApiSecret('shop_key'); // pressed twice: asked once
     expect(http.expectOne(url).request.method).toBe('PUT');
     ask.mockRestore();
   });
